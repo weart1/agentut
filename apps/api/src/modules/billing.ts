@@ -94,6 +94,7 @@ export class Billing implements OnModuleInit {
   }
   /** The test provider plays the part of Stripe Billing: charges on the due day, then on days 1, 3, 5 and 7. */
   private async sandboxBilling() {
+    await this.applyPrices();
     const due = await this.db.s.q("select l.*, c.card from licenses l join payments p on p.order_id = l.first_order_id left join sandbox_charges c on c.payment_id = p.id where l.external_subscription_id like 'sub_test_%' and l.auto_renew and not l.cancel_at_period_end and l.status in ('active','past_due') and l.period_end <= app_now() and (l.past_due_since is null or l.past_due_since + make_interval(days => (array[0,1,3,5,7])[l.dunning_step + 1]) <= app_now()) and l.dunning_step < 5");
     for (const l of due) {
       if (l.dunning_step >= 4 && l.past_due_since > new Date(this.clock.ms() - 7 * DAY)) continue;
@@ -109,6 +110,7 @@ export class Billing implements OnModuleInit {
 
   // ---- subscription life ----
   async cycle() {
+    await this.applyPrices();
     // Yearly and prepaid plans get a fresh monthly run limit.
     await this.db.s.q("update licenses set runs_used = 0, runs_reset_at = runs_reset_at + interval '1 month' where runs_reset_at <= app_now() and status in ('active','trial','past_due') and (period_end is null or period_end > app_now())");
     for (const { id } of await this.db.s.q("select id from licenses where status = 'past_due' and past_due_since < app_now() - interval '7 days'")) await this.db.service(async (t) => {
@@ -137,7 +139,10 @@ export class Billing implements OnModuleInit {
     for (const l of soon) await this.notify.user(l.user_id, 'renewal.soon', { title: `${l.name} renews on ${fmtDate(l.period_end)}`, body: `${l.renew ? usd(Number(l.renew)) : usd(l.price_cents + l.tax_cents)} will be charged. You can cancel any time in Subscriptions`, link: '/subscriptions', dedupe: `renew:${l.id}:${l.period_end.toISOString()}` });
     // Prepaid with stablecoins: there is no automatic charge, so we remind 7, 3 and 1 days before the end.
     for (const l of await this.db.s.q("select l.*, a.name, ceil(extract(epoch from l.period_end - app_now()) / 86400)::int as days from licenses l join agents a on a.id = l.agent_id where l.status = 'active' and l.channel = 'stablecoin' and l.period_end between app_now() and app_now() + interval '7 days'")) { const d = l.days <= 1 ? 1 : l.days <= 3 ? 3 : 7; await this.notify.user(l.user_id, 'renewal.soon', { title: `${l.name} ends in ${d} ${d === 1 ? 'day' : 'days'}`, body: 'Pay for the next period to keep it working', link: `/subscriptions?renew=${l.id}`, dedupe: `prepaid:${l.id}:${l.period_end.toISOString()}:${d}` }); }
-    // Announced price rises reach existing subscriptions only after 30 days.
+    await this.applyPrices();
+  }
+  /** Announced price rises reach existing subscriptions only after 30 days, and always before the renewal is counted. */
+  private async applyPrices() {
     for (const c of await this.db.s.q('select * from price_changes where applied_at is null and effective_at <= app_now()')) await this.db.service(async (t) => {
       const ok = await t.one('update price_changes set applied_at = app_now() where id = $1 and applied_at is null returning *', [c.id]); if (!ok) return;
       await t.q('update plans set price_month = coalesce($2, price_month), price_year = coalesce($3, price_year) where id = $1', [c.plan_id, c.price_month, c.price_year]);

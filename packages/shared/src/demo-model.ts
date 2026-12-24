@@ -87,7 +87,7 @@ function freeTime(events: { title: string; start: string; end: string }[], syste
   for (const d of [...new Set(events.map((e) => e.start.slice(0, 10)))].slice(0, 2)) {
     let at = Date.parse(`${d}T${String(from).padStart(2, '0')}:00:00Z`); const end = Date.parse(`${d}T${String(to).padStart(2, '0')}:00:00Z`); const slots: string[] = []; const push = (a: number, b: number) => { if (b - a >= 1800_000) slots.push(`${clock(a)} to ${clock(b)}`); };
     for (const e of events.filter((x) => x.start.startsWith(d)).sort((a, b) => a.start.localeCompare(b.start))) { push(at, Math.min(Date.parse(e.start), end)); at = Math.max(at, Date.parse(e.end)); }
-    push(at, end); lines.push(`- ${when(`${d}T00:00:00Z`).split(',')[0]}: free ${slots.join(' and ') || 'time is not left'}`);
+    push(at, end); lines.push(`- ${when(`${d}T00:00:00Z`).split(',')[0]}: free time ${slots.join(' and ') || 'is not left'}`);
   }
   return lines.join('\n');
 }

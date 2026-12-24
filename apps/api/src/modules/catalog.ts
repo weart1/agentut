@@ -145,7 +145,7 @@ export class Catalog implements OnModuleInit {
   }
 
   async categories() {
-    const n = await this.db.s.q("select category, count(*)::int as n from agents a join suppliers s on s.id = a.supplier_id where a.status = 'selling' and s.status = 'active' and a.private_org_id is null group by category");
+    const n = await this.db.s.q("select a.category, count(*)::int as n from agents a join suppliers s on s.id = a.supplier_id where a.status = 'selling' and s.status = 'active' and a.private_org_id is null group by a.category");
     const rows = await this.db.s.q('select * from categories where not hidden order by position');
     return rows.map((r) => { const c = CATEGORY_MAP.get(r.slug); return { slug: r.slug, name: r.name, kind: r.kind, icon: c?.icon ?? 'spark', tone: c?.tone ?? 'blue', tasks: c?.tasks ?? [], connections: c?.connections ?? [], rule: c?.rule ?? null, sensitive: c?.sensitive ?? false, agents: n.find((x) => x.category === r.slug)?.n ?? 0 }; });
   }
@@ -259,7 +259,8 @@ export class CatalogController {
   @Api({ m: 'POST', path: '/v1/ads/:id/click', access: 'public', limit: 30, summary: 'Count a click on an advertisement', hidden: true })
   click(@C() ctx: Ctx | null, @In() i: any, @Req() r: Request) { return this.cat.adClick(i.params.id, ctx?.userId ?? r.ip ?? ''); }
   @Api({ m: 'POST', path: '/v1/events', access: 'public', hidden: true, limit: 120, summary: 'Product analytics without personal data', body: z.strictObject({ event: z.enum(['checkout_start', 'grant_accept', 'setup_done', 'agent_view', 'search']), agent_id: uuid.optional(), anon_id: z.string().max(64).optional() }) })
-  async event(@C() ctx: Ctx | null, @In() i: any) { await this.cat.track(i.body.event, { user: ctx?.userId, anon: i.body.anon_id, agent: i.body.agent_id }); return { ok: true }; }
+  /** A European is counted only after a yes, everybody else until a no (EU-5). Cookies of the site follow the same choice. */
+  async event(@C() ctx: Ctx | null, @In() i: any) { if (ctx) { const c = await this.cat['db'].s.one("select granted from consents where user_id = $1 and kind = 'analytics' order by created_at desc limit 1", [ctx.userId]); if (!(c ? c.granted : regionOf(ctx.country) !== 'eu')) return { ok: true }; } await this.cat.track(i.body.event, { user: ctx?.userId, anon: i.body.anon_id, agent: i.body.agent_id }); return { ok: true }; }
   /** The home page is built from blocks an editor can change without a release (A-12). */
   @Api({ m: 'GET', path: '/v1/storefront', access: 'public', summary: 'Home page blocks' })
   async storefront(@C() ctx: Ctx | null) {

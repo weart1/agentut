@@ -17,7 +17,7 @@ import { first } from './common.js';
 export const SETTINGS: Record<string, { title: string; about: string; schema: z.ZodType; fallback: unknown }> = {
   commission: { title: 'Commission by lifetime sales', about: 'Steps from 10% to 15%. Applies to sales after the start date', schema: z.array(z.strictObject({ from: z.number().int().min(0), bps: z.number().int().min(1000).max(1500), level: z.string().max(40) })).min(1).max(8).refine((l) => l[0].from === 0 && l.every((x, i) => !i || x.from > l[i - 1].from), 'Steps start at 0 and grow'), fallback: COMMISSION_LADDER },
   min_payout_cents: { title: 'Smallest payout', about: 'In cents', schema: z.number().int().min(1000).max(100_000), fallback: 5000 },
-  hold_days: { title: 'Days before the money of a sale is available', about: 'New suppliers and tested ones', schema: z.strictObject({ new: z.number().int().min(7).max(60), proven: z.number().int().min(1).max(30) }), fallback: { new: 14, proven: 7 } },
+  hold_days: { title: 'Days before the money of a sale is available', about: 'New suppliers and tested ones', schema: z.strictObject({ new: z.number().int().min(14).max(90), proven: z.number().int().min(7).max(60) }), fallback: { new: 30, proven: 14 } },
   category_rules: { title: 'Limits of fields', about: 'Fields closed for new agents', schema: z.strictObject({ closed: z.array(z.enum(CATEGORIES.map((c) => c.slug) as [string, ...string[]])) }), fallback: { closed: [] } },
 };
 const EU_LEGAL = 'The lawyer confirms the terms for this country';

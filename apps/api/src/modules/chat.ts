@@ -104,11 +104,11 @@ export class Chat implements OnModuleInit {
 
   // ---- live connection ----
   /** The browser asks for a ticket over the usual protected request and uses it once within 30 seconds. */
-  async ticket(ctx: Ctx) { const raw = token(24); const until = this.clock.ms() + 30_000; await this.db.s.q("insert into settings (key, value) values ($1, $2)", [`ws:${sha256(raw)}`, JSON.stringify({ user: ctx.userId, sid: ctx.sessionId, until })]); return raw; }
+  async ticket(ctx: Ctx) { const raw = token(24); const until = this.clock.ms() + 30_000; await this.db.s.q("insert into short_state (key, value) values ($1, $2)", [`ws:${sha256(raw)}`, JSON.stringify({ user: ctx.userId, sid: ctx.sessionId, until })]); return raw; }
   async upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     const no = (code: number) => { socket.end(`HTTP/1.1 ${code} ${code === 401 ? 'Unauthorized' : 'Forbidden'}\r\nconnection: close\r\n\r\n`); };
     try {
-      const u = new URL(req.url ?? '/', 'http://x'); if (u.pathname !== '/v1/ws') return no(403); if (req.headers.origin && !allowedOrigins().has(req.headers.origin)) return no(403); const raw = u.searchParams.get('ticket') ?? ''; const row = raw ? await this.db.s.one('delete from settings where key = $1 returning value', [`ws:${sha256(raw)}`]) : null; if (!row || row.value.until < this.clock.ms()) return no(401);
+      const u = new URL(req.url ?? '/', 'http://x'); if (u.pathname !== '/v1/ws') return no(403); if (req.headers.origin && !allowedOrigins().has(req.headers.origin)) return no(403); const raw = u.searchParams.get('ticket') ?? ''; const row = raw ? await this.db.s.one('delete from short_state where key = $1 returning value', [`ws:${sha256(raw)}`]) : null; if (!row || row.value.until < this.clock.ms()) return no(401);
       const ctx = await this.sessions.bySession(row.value.user, row.value.sid); if (!ctx) return no(401); this.wss.handleUpgrade(req, socket, head, (ws) => this.connected(ws, ctx));
     } catch { no(403); }
   }

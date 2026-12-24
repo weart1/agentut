@@ -160,7 +160,7 @@ export class Runs implements OnModuleInit {
       if (m?.id === undefined && (m?.method === 'progress' || m?.method === 'log')) { chain = chain.then(() => this.gateway.call(r, 1, m.method, m.params)).catch(() => {}); return; }
       chain = chain.then(async () => h.send({ id: m.id, ...(await this.gateway.call(r, Number(m.id), String(m.method), m.params)) })).catch((e) => { fail!(e); h.kill('stopped'); });
     });
-    const watch = setInterval(() => void this.gateway.alive(r).catch((e) => { if (e instanceof RunStop) { fail!(e); h.kill('stopped'); } }), 3000); const off = this.bus.on(`run:${r.run.id}:stop`, () => { fail!(new RunStop('cancelled', 'You stopped this task', 'buyer', 'cancelled')); h.kill('stopped'); });
+    const look = () => void this.gateway.alive(r).catch((e) => { if (e instanceof RunStop) { fail!(e); h.kill('stopped'); } }); const watch = setInterval(look, 3000); const off = this.bus.on(`run:${r.run.id}:stop`, look);
     h.send({ method: 'start', params: { ...(await this.input(r, input)), instructions: undefined, run: { id: r.run.id, trigger: r.run.trigger, test: r.run.test_mode }, tools: r.man.permissions.map((p) => p.scope) } });
     void h.done.then(async (x) => {
       if (x.stderr.trim() && x.reason !== 'stopped') await this.trace(r, x.stderr);
