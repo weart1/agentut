@@ -1,0 +1,74 @@
+import { z } from 'zod';
+
+const bool = z.enum(['true', 'false', '1', '0']).transform((v) => v === 'true' || v === '1');
+const schema = z.object({
+  NODE_ENV: z.string().default('development'),
+  PORT: z.coerce.number().default(4000),
+  ADMIN_PORT: z.coerce.number().default(4001),
+  WEB_URL: z.string().url().default('http://localhost:3000'),
+  ADMIN_URL: z.string().url().default('http://localhost:3001'),
+  API_URL: z.string().url().default('http://localhost:4000'),
+  CONTENT_URL: z.string().url().default('http://localhost:4000'),
+  DATABASE_URL: z.string().default('postgres://agentut_app:app_dev@localhost:5432/agentut'),
+  DATABASE_SERVICE_URL: z.string().default('postgres://agentut_service:service_dev@localhost:5432/agentut'),
+  DATABASE_VAULT_URL: z.string().default('postgres://agentut_vault:vault_dev@localhost:5432/agentut'),
+  DATABASE_ADMIN_URL: z.string().default('postgres://postgres:postgres@localhost:5432/postgres'),
+  CONTENT_DB_US: z.string().default('postgres://agentut_service:service_dev@localhost:5432/agentut_content_us'),
+  CONTENT_DB_EU: z.string().default('postgres://agentut_service:service_dev@localhost:5432/agentut_content_eu'),
+  /** 32 bytes, base64. In production the wrapping key stays in KMS and this value is not set. */
+  KMS_LOCAL_KEY: z.string().default('ZGV2LW9ubHkta2V5LWRldi1vbmx5LWtleS0zMmJ5dGU='),
+  KMS_KEY_ARN: z.string().optional(),
+  JWT_SECRET: z.string().min(32).default('dev-only-jwt-secret-dev-only-jwt-secret'),
+  SIGNING_BUILD_KEY: z.string().optional(),
+  SIGNING_RELEASE_KEY: z.string().optional(),
+  PAYMENT_MODE: z.enum(['stripe', 'sandbox']).default('sandbox'),
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().default('whsec_dev_only'),
+  STRIPE_TAX: bool.default(false),
+  CRYPTO_ENABLED: bool.default(false),
+  CRYPTO_PARTNER_URL: z.string().optional(),
+  CRYPTO_WEBHOOK_SECRET: z.string().default('crypto_dev_only'),
+  APPLE_BUNDLE_ID: z.string().default('com.digitaldemons.agentut'),
+  APPLE_ROOT_CERT_SHA256: z.string().default('63343abfb89a6a03ebb57e9b3f5fa7be7c4f5c756f3017b3a8c488c3653e9179'),
+  GOOGLE_PLAY_TOKEN: z.string().optional(),
+  ANTHROPIC_API_KEY: z.string().optional(),
+  ANTHROPIC_BASE_URL: z.string().default('https://api.anthropic.com'),
+  OPENAI_COMPATIBLE_URL: z.string().optional(),
+  OPENAI_COMPATIBLE_KEY: z.string().optional(),
+  SANDBOX_DRIVER: z.enum(['bubblewrap', 'firecracker']).default('bubblewrap'),
+  FIRECRACKER_KERNEL: z.string().optional(),
+  FIRECRACKER_ROOTFS: z.string().optional(),
+  GOOGLE_CLIENT_ID: z.string().optional(), GOOGLE_CLIENT_SECRET: z.string().optional(),
+  APPLE_CLIENT_ID: z.string().optional(), APPLE_CLIENT_SECRET: z.string().optional(),
+  MICROSOFT_CLIENT_ID: z.string().optional(), MICROSOFT_CLIENT_SECRET: z.string().optional(),
+  SLACK_CLIENT_ID: z.string().optional(), SLACK_CLIENT_SECRET: z.string().optional(),
+  HUBSPOT_CLIENT_ID: z.string().optional(), HUBSPOT_CLIENT_SECRET: z.string().optional(),
+  GITHUB_CLIENT_ID: z.string().optional(), GITHUB_CLIENT_SECRET: z.string().optional(),
+  MAIL_API_URL: z.string().optional(), MAIL_API_KEY: z.string().optional(), MAIL_FROM: z.string().default('Agentut <no-reply@agentut.example>'),
+  PUSH_RELAY_URL: z.string().optional(),
+  CLAMAV_HOST: z.string().optional(),
+  RUN_WORKERS: z.coerce.number().default(4),
+  INLINE_WORKER: bool.default(true),
+  /** Shows sign-in codes on the page. Refused in production. */
+  DEV_LOGIN: bool.default(false),
+});
+export type Config = z.infer<typeof schema>;
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const clean = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== ''));
+  const c = schema.parse(clean);
+  if (c.NODE_ENV === 'production') {
+    const bad: string[] = [];
+    if (c.DEV_LOGIN) bad.push('DEV_LOGIN');
+    if (c.JWT_SECRET.startsWith('dev-only')) bad.push('JWT_SECRET');
+    if (!c.KMS_KEY_ARN && !env.KMS_LOCAL_KEY) bad.push('KMS_KEY_ARN');
+    if (c.PAYMENT_MODE === 'sandbox') bad.push('PAYMENT_MODE');
+    if (c.STRIPE_WEBHOOK_SECRET === 'whsec_dev_only') bad.push('STRIPE_WEBHOOK_SECRET');
+    if (c.CRYPTO_ENABLED && c.CRYPTO_PARTNER_URL && c.CRYPTO_WEBHOOK_SECRET === 'crypto_dev_only') bad.push('CRYPTO_WEBHOOK_SECRET');
+    if (!c.SIGNING_BUILD_KEY || !c.SIGNING_RELEASE_KEY) bad.push('SIGNING_*_KEY');
+    if (bad.length) throw new Error(`Refusing to start in production with development values: ${bad.join(', ')}`);
+  }
+  return c;
+}
+export const config = loadConfig();
+export const isProd = config.NODE_ENV === 'production';

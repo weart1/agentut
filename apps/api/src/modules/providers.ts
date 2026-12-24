@@ -1,0 +1,141 @@
+import { Injectable } from '@nestjs/common';
+import Stripe from 'stripe';
+import { randomBytes, X509Certificate } from 'node:crypto';
+import { decodeProtectedHeader, importX509, jwtVerify } from 'jose';
+import { channelFee } from '@agentut/shared';
+import { config } from '../core/config.js';
+import { hmac, safeEqual, sha256 } from '../core/crypto.js';
+import { Db } from '../core/db.js';
+import { bad } from '../core/errors.js';
+
+export interface CreateInput { paymentId: string; orderNumber: string; title: string; supplier: string | null; totalCents: number; taxCents: number; method: 'card' | 'stablecoin' | 'invoice'; recurring: 'month' | 'year' | null; email: string; idempotencyKey: string; successUrl: string; cancelUrl: string }
+export interface Created { externalId: string; url: string; expiresAt: Date | null; details?: Record<string, unknown> }
+export interface State { state: 'open' | 'processing' | 'paid' | 'failed' | 'expired'; amountCents: number; currency: string; feeCents: number; chargeId: string | null; subscriptionId: string | null; payer: { country?: string; fingerprint?: string; email?: string } }
+export interface ProviderEvent { id: string; type: string; object: any }
+export interface ReportLine { externalId: string; kind: 'charge' | 'refund'; amountCents: number; feeCents: number }
+
+/** The rest of the system does not know who took the money. */
+export interface PaymentProvider {
+  readonly id: string;
+  create(p: CreateInput): Promise<Created>;
+  status(externalId: string): Promise<State>;
+  refund(p: { chargeId: string; externalId: string; amountCents: number; key: string }): Promise<{ externalId: string }>;
+  verifyWebhook(raw: Buffer, headers: Record<string, string | undefined>): ProviderEvent;
+  report(day: string): Promise<ReportLine[]>;
+}
+
+const stripeClient = () => new Stripe(config.STRIPE_SECRET_KEY ?? 'sk_test_unset');
+
+/** Stripe: Checkout, Billing, Connect Express, stablecoins. Card data never reaches our servers. */
+export class StripeProvider implements PaymentProvider {
+  readonly id = 'stripe'; private readonly s = stripeClient();
+  async create(p: CreateInput): Promise<Created> {
+    const sub = p.recurring && p.method === 'card';
+    const session = await this.s.checkout.sessions.create({
+      mode: sub ? 'subscription' : 'payment', client_reference_id: p.paymentId, customer_email: p.email, currency: 'usd',
+      line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: p.totalCents, product_data: { name: p.title, description: p.supplier ? `Supplier: ${p.supplier}. Sold by Digital Demons LLC` : 'Sold by Digital Demons LLC' }, ...(sub ? { recurring: { interval: p.recurring! } } : {}) } }],
+      payment_method_types: p.method === 'stablecoin' ? ['crypto'] : p.method === 'invoice' ? ['customer_balance'] : undefined,
+      metadata: { payment_id: p.paymentId, order: p.orderNumber }, ...(sub ? { subscription_data: { metadata: { payment_id: p.paymentId } } } : { payment_intent_data: { metadata: { payment_id: p.paymentId } } }),
+      success_url: p.successUrl, cancel_url: p.cancelUrl,
+    } as any, { idempotencyKey: p.idempotencyKey });
+    return { externalId: session.id, url: session.url!, expiresAt: new Date(session.expires_at * 1000) };
+  }
+  async status(id: string): Promise<State> {
+    const x: any = await this.s.checkout.sessions.retrieve(id, { expand: ['payment_intent.latest_charge.balance_transaction', 'subscription.latest_invoice.payments'] });
+    const charge = x.payment_intent?.latest_charge; const state = x.payment_status === 'paid' ? 'paid' : x.status === 'expired' ? 'expired' : x.status === 'complete' ? 'processing' : 'open';
+    return { state, amountCents: x.amount_total ?? 0, currency: x.currency ?? 'usd', feeCents: charge?.balance_transaction?.fee ?? channelFee('card', x.amount_total ?? 0), chargeId: charge?.id ?? null, subscriptionId: typeof x.subscription === 'string' ? x.subscription : x.subscription?.id ?? null, payer: { country: charge?.payment_method_details?.card?.country, fingerprint: charge?.payment_method_details?.card?.fingerprint, email: x.customer_details?.email } };
+  }
+  async refund(p: { chargeId: string; externalId: string; amountCents: number; key: string }) { const r = await this.s.refunds.create({ charge: p.chargeId, amount: p.amountCents }, { idempotencyKey: p.key }); return { externalId: r.id }; }
+  /** The signature is checked on the raw text, before anything reads it. */
+  verifyWebhook(raw: Buffer, h: Record<string, string | undefined>): ProviderEvent {
+    try { const e = this.s.webhooks.constructEvent(raw, h['stripe-signature'] ?? '', config.STRIPE_WEBHOOK_SECRET, 300); return { id: e.id, type: e.type, object: e.data.object }; } catch { throw bad('bad_signature', 'The signature is not valid'); }
+  }
+  async report(day: string): Promise<ReportLine[]> {
+    const from = Math.floor(Date.parse(`${day}T00:00:00Z`) / 1000); const out: ReportLine[] = [];
+    for await (const b of this.s.balanceTransactions.list({ created: { gte: from, lt: from + 86400 }, limit: 100, expand: ['data.source'] })) if (['charge', 'payment', 'refund', 'payment_refund'].includes(b.type)) out.push({ externalId: typeof b.source === 'string' ? b.source : b.source?.id ?? b.id, kind: b.type.includes('refund') ? 'refund' : 'charge', amountCents: Math.abs(b.amount), feeCents: b.fee });
+    return out;
+  }
+  // Connect Express
+  async createAccount(p: { country: string; kind: string; email: string }) { const a = await this.s.accounts.create({ type: 'express', country: p.country, email: p.email, business_type: p.kind === 'company' ? 'company' : 'individual', capabilities: { transfers: { requested: true } } } as Stripe.AccountCreateParams); return a.id; }
+  async onboardingLink(account: string, back: string) { return (await this.s.accountLinks.create({ account, type: 'account_onboarding', return_url: back, refresh_url: back })).url; }
+  async transfer(p: { account: string; amountCents: number; payoutId: string }) { const t = await this.s.transfers.create({ destination: p.account, amount: p.amountCents, currency: 'usd', metadata: { payout_id: p.payoutId } }, { idempotencyKey: `payout:${p.payoutId}` }); return t.id; }
+  async subscriptionCancel(id: string, atEnd: boolean) { if (atEnd) await this.s.subscriptions.update(id, { cancel_at_period_end: true }); else await this.s.subscriptions.cancel(id); }
+}
+
+/**
+ * Built-in test provider. It keeps its own small register and sends events in Stripe's format,
+ * signed the same way, so webhooks, repeats and ordering are tested on the real code path.
+ */
+export class SandboxProvider implements PaymentProvider {
+  readonly id = 'sandbox'; private readonly s = stripeClient();
+  constructor(private readonly db: Db) {}
+  async create(p: CreateInput): Promise<Created> {
+    const existing = await this.db.s.one('select session_id from sandbox_charges where payment_id = $1', [p.paymentId]);
+    const id = existing?.session_id ?? `cs_test_${randomBytes(16).toString('hex')}`;
+    if (!existing) await this.db.s.insert('sandbox_charges', { session_id: id, payment_id: p.paymentId, method: p.method, amount_cents: p.totalCents }, '');
+    return { externalId: id, url: `${config.WEB_URL}/pay/${id}`, expiresAt: null };
+  }
+  async status(id: string): Promise<State> {
+    const c = await this.db.s.one('select * from sandbox_charges where session_id = $1', [id]);
+    if (!c) throw new Error('Unknown test payment');
+    return { state: c.state, amountCents: c.amount_cents, currency: 'usd', feeCents: channelFee(c.method === 'stablecoin' ? 'stablecoin' : c.method === 'invoice' ? 'invoice' : 'card', c.amount_cents), chargeId: c.charge_id, subscriptionId: `sub_test_${id.slice(8, 24)}`, payer: { fingerprint: c.card ? sha256(c.card).slice(0, 16) : undefined } };
+  }
+  async refund(p: { chargeId: string; externalId: string; amountCents: number; key: string }) {
+    const c = await this.db.s.one('update sandbox_charges set refunded_cents = refunded_cents + $2 where session_id = $1 and refunded_cents + $2 <= amount_cents returning *', [p.externalId, p.amountCents]);
+    if (!c) throw new Error('The refund is larger than the payment');
+    return { externalId: `re_test_${sha256(p.key).slice(0, 20)}` };
+  }
+  verifyWebhook(raw: Buffer, h: Record<string, string | undefined>): ProviderEvent {
+    try { const e = this.s.webhooks.constructEvent(raw, h['stripe-signature'] ?? '', config.STRIPE_WEBHOOK_SECRET, 300); return { id: e.id, type: e.type, object: e.data.object }; } catch { throw bad('bad_signature', 'The signature is not valid'); }
+  }
+  /** Builds a signed event the way Stripe would. */
+  event(type: string, object: Record<string, unknown>, id = `evt_test_${randomBytes(12).toString('hex')}`): { raw: Buffer; signature: string; id: string } {
+    const payload = JSON.stringify({ id, object: 'event', type, created: Math.floor(Date.now() / 1000), data: { object } });
+    return { raw: Buffer.from(payload), signature: this.s.webhooks.generateTestHeaderString({ payload, secret: config.STRIPE_WEBHOOK_SECRET }), id };
+  }
+  async report(day: string): Promise<ReportLine[]> {
+    const rows = await this.db.s.q("select * from sandbox_charges where state = 'paid' and paid_at >= $1::date and paid_at < $1::date + 1", [day]);
+    return rows.map((c) => ({ externalId: c.charge_id, kind: 'charge' as const, amountCents: c.amount_cents, feeCents: channelFee(c.method === 'stablecoin' ? 'stablecoin' : c.method === 'invoice' ? 'invoice' : 'card', c.amount_cents) }));
+  }
+}
+
+export interface CryptoInvoice { id: string; address: string; amountCoin: number; expiresAt: string; pageUrl?: string }
+/** Backup partner, switched on only if Stripe refuses stablecoins. The partner holds, converts and screens; we never touch keys. */
+export class CryptoPartner {
+  readonly id = 'crypto';
+  get enabled() { return !!config.CRYPTO_PARTNER_URL; }
+  private async call(path: string, body: unknown): Promise<any> { const raw = JSON.stringify(body); const r = await fetch(`${config.CRYPTO_PARTNER_URL}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-signature': hmac(config.CRYPTO_WEBHOOK_SECRET, raw) }, body: raw, signal: AbortSignal.timeout(10_000) }); if (!r.ok) throw new Error(`Crypto partner answered ${r.status}`); return r.json(); }
+  createInvoice(p: { paymentId: string; usdCents: number; coin: string; network: string }): Promise<CryptoInvoice> { return this.call('/invoices', p); }
+  refund(p: { invoiceId: string; usdCents: number; key: string }): Promise<{ id: string }> { return this.call('/refunds', p); }
+  verify(raw: Buffer, sig: string | undefined): any { if (!sig || !safeEqual(sig, hmac(config.CRYPTO_WEBHOOK_SECRET, raw))) throw bad('bad_signature', 'The signature is not valid'); return JSON.parse(raw.toString()); }
+}
+
+export interface StorePurchase { store: 'apple' | 'google'; externalId: string; originalId: string; productId: string; expiresAt: Date | null; revoked: boolean; priceCents: number | null; currency: string | null; accountToken: string | null; sandbox: boolean }
+/** App Store: a signed transaction is accepted only when its certificate chain ends at Apple's root. */
+export async function verifyAppleTransaction(jws: string, now = new Date()): Promise<StorePurchase> {
+  const h = decodeProtectedHeader(jws); const chain = (h.x5c ?? []).map((c) => new X509Certificate(Buffer.from(c, 'base64')));
+  if (h.alg !== 'ES256' || chain.length !== 3) throw bad('store_signature', 'The store receipt is not valid');
+  const [leaf, mid, root] = chain;
+  const ok = leaf.verify(mid.publicKey) && mid.verify(root.publicKey) && root.verify(root.publicKey) && root.fingerprint256.replace(/:/g, '').toLowerCase() === config.APPLE_ROOT_CERT_SHA256 && chain.every((c) => new Date(c.validFrom) <= now && new Date(c.validTo) >= now);
+  if (!ok) throw bad('store_signature', 'The store receipt is not valid');
+  const { payload: p } = await jwtVerify(jws, await importX509(leaf.toString(), 'ES256'), { currentDate: now }) as any;
+  if (p.bundleId !== config.APPLE_BUNDLE_ID) throw bad('store_signature', 'The receipt belongs to another app');
+  return { store: 'apple', externalId: p.transactionId, originalId: p.originalTransactionId, productId: p.productId, expiresAt: p.expiresDate ? new Date(p.expiresDate) : null, revoked: !!p.revocationDate, priceCents: p.price != null ? Math.round(p.price / 10) : null, currency: p.currency ?? null, accountToken: p.appAccountToken ?? null, sandbox: p.environment !== 'Production' };
+}
+/** Google Play: the purchase token is checked with Google, the app is never trusted. */
+export async function verifyGooglePurchase(packageName: string, token: string): Promise<StorePurchase> {
+  if (!config.GOOGLE_PLAY_TOKEN) throw bad('store_unavailable', 'Google Play purchases are not switched on');
+  const r = await fetch(`https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(packageName)}/purchases/subscriptionsv2/tokens/${encodeURIComponent(token)}`, { headers: { authorization: `Bearer ${config.GOOGLE_PLAY_TOKEN}` } });
+  if (!r.ok) throw bad('store_signature', 'Google Play does not know this purchase');
+  const p = await r.json() as any; const line = p.lineItems?.[0]; const price = line?.autoRenewingPlan?.recurringPrice;
+  return { store: 'google', externalId: p.latestOrderId, originalId: token, productId: line?.productId, expiresAt: line?.expiryTime ? new Date(line.expiryTime) : null, revoked: ['SUBSCRIPTION_STATE_EXPIRED', 'SUBSCRIPTION_STATE_ON_HOLD'].includes(p.subscriptionState), priceCents: price ? Number(price.units ?? 0) * 100 + Math.round((price.nanos ?? 0) / 1e7) : null, currency: price?.currencyCode ?? null, accountToken: p.externalAccountIdentifiers?.obfuscatedExternalAccountId ?? null, sandbox: !!p.testPurchase };
+}
+
+@Injectable()
+export class Providers {
+  readonly stripe = new StripeProvider(); readonly sandbox: SandboxProvider; readonly crypto = new CryptoPartner();
+  constructor(db: Db) { this.sandbox = new SandboxProvider(db); }
+  /** Provider for new card payments. */
+  get main(): PaymentProvider { return config.PAYMENT_MODE === 'stripe' ? this.stripe : this.sandbox; }
+  byId(id: string): PaymentProvider { if (id === 'stripe') return this.stripe; if (id === 'sandbox') return this.sandbox; throw new Error(`Unknown provider ${id}`); }
+}

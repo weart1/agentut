@@ -1,0 +1,25 @@
+{
+  "name": "agentut",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Agentut: marketplace of AI agents",
+  "license": "UNLICENSED",
+  "packageManager": "pnpm@10.28.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "pnpm -r --workspace-concurrency=1 --filter '!@agentut/mobile' --filter '!@agentut/desktop' run build",
+    "build:packages": "pnpm -r --workspace-concurrency=1 --filter './packages/*' run build",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r --workspace-concurrency=1 run test",
+    "db:reset": "pnpm --filter @agentut/api run db:reset",
+    "db:seed": "pnpm --filter @agentut/api run db:seed",
+    "dev": "node scripts/dev.mjs",
+    "e2e": "pnpm --filter @agentut/e2e run e2e",
+    "check:design": "node scripts/check-design.mjs",
+    "check:secrets": "node scripts/check-secrets.mjs"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "@types/node": "^22.0.0"
+  }
+}

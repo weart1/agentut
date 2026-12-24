@@ -1,0 +1,314 @@
+import { Controller, Injectable } from '@nestjs/common';
+import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server';
+import type { Request, Response } from 'express';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { COUNTRY_MAP, regionOf } from '@agentut/shared';
+import { z } from 'zod';
+import { Api, uuid } from '../core/api.js';
+import { Audit } from '../core/audit.js';
+import { Clock, HOUR, MIN } from '../core/clock.js';
+import { config, isProd } from '../core/config.js';
+import { C, In, Req, Res, type Ctx } from '../core/context.js';
+import { base32, digits, sha256, token, totpOk } from '../core/crypto.js';
+import { Db } from '../core/db.js';
+import { bad, forbidden, tooMany, unauthorized } from '../core/errors.js';
+import { Notify } from '../core/notify.js';
+import { cookieNames, cookieOptions, SessionReader, type Audience, type Device, type IssuedTokens } from '../core/session.js';
+import { Vault } from '../core/vault.js';
+import { randomBytes } from 'node:crypto';
+
+const email = z.string().trim().toLowerCase().email().max(254);
+const device = z.object({ id: z.string().min(8).max(100), name: z.string().max(100).default('Browser'), platform: z.enum(['web', 'ios', 'android', 'macos', 'windows']).default('web') });
+const aud = z.enum(['app', 'staff']).default('app');
+type DeviceIn = z.infer<typeof device>;
+
+@Injectable()
+export class AuthService {
+  constructor(private readonly db: Db, private readonly sessions: SessionReader, private readonly notify: Notify, private readonly vault: Vault, private readonly clock: Clock, private readonly audit: Audit) {}
+
+  readonly rp = () => { const u = new URL(config.WEB_URL); return { id: u.hostname, origins: [config.WEB_URL, config.ADMIN_URL] }; };
+
+  /** After five failures the pause is 15 minutes and doubles every time. */
+  async throttle(key: string) {
+    const r = await this.db.s.one('select * from auth_throttle where key = $1', [key]);
+    if (r?.blocked_until && r.blocked_until > this.clock.now()) throw tooMany('Too many attempts. Try again in a few minutes', Math.ceil((r.blocked_until - this.clock.ms()) / 1000));
+  }
+  async failed(key: string) {
+    const r = await this.db.s.one('insert into auth_throttle (key, failures) values ($1, 1) on conflict (key) do update set failures = auth_throttle.failures + 1, updated_at = app_now() returning failures', [key]);
+    if (r!.failures % 5 === 0) await this.db.s.q('update auth_throttle set blocked_until = app_now() + make_interval(mins => $2) where key = $1', [key, 15 * 2 ** (r!.failures / 5 - 1)]);
+  }
+  async passed(key: string) { await this.db.s.q('delete from auth_throttle where key = $1', [key]); }
+
+  async sendCode(address: string, purpose: string): Promise<string> {
+    const code = digits(6);
+    await this.db.s.q('update email_codes set used_at = app_now() where email = $1 and purpose = $2 and used_at is null', [address, purpose]);
+    await this.db.s.insert('email_codes', { email: address, purpose, code_hash: sha256(`${address}:${code}`), expires_at: this.clock.in(10 * MIN) });
+    await this.notify.mail(address, `${code} is your Agentut code`, `Enter ${code} to continue. The code works for 10 minutes.\n\nIf this wasn’t you, ignore this email.`);
+    return code;
+  }
+  async checkCode(address: string, purpose: string, code: string) {
+    const key = `code:${address}`;
+    await this.throttle(key);
+    const r = await this.db.s.one('select * from email_codes where email = $1 and purpose = $2 and used_at is null and expires_at > app_now() order by created_at desc limit 1', [address, purpose]);
+    if (!r || r.code_hash !== sha256(`${address}:${code}`)) { await this.failed(key); throw bad('wrong_code', 'This code is wrong or has expired'); }
+    const used = await this.db.s.exec('update email_codes set used_at = app_now() where id = $1 and used_at is null', [r.id]);
+    if (!used) throw bad('wrong_code', 'This code is wrong or has expired');
+    await this.passed(key);
+  }
+
+  async findOrCreate(address: string, p: { name?: string; country?: string; timezone?: string; referrer?: string } = {}) {
+    let u = await this.db.s.one('select * from users where lower(email) = $1 and status <> $2', [address, 'deleted']);
+    if (u) return { user: u, created: false };
+    const country = p.country && COUNTRY_MAP.has(p.country) ? p.country : 'US';
+    const ref = p.referrer && uuid.safeParse(p.referrer).success ? await this.db.s.one('select id from users where id = $1', [p.referrer]) : null;
+    u = await this.db.s.insert('users', { email: address, name: p.name ?? address.split('@')[0], country, region: regionOf(country), timezone: p.timezone ?? 'America/New_York', referred_by: ref?.id });
+    if (ref) await this.db.s.insert('referrals', { referrer: ref.id, friend: u!.id }, 'on conflict do nothing');
+    return { user: u!, created: true };
+  }
+  /** Common end of every way to sign in. Email and social sign-in need the second factor when it is on. */
+  async finish(user: any, a: Audience, d: DeviceIn, req: Request, strong: boolean): Promise<{ mfa: string } | IssuedTokens> {
+    if (user.status === 'restricted') throw forbidden(`Your account is restricted: ${user.status_reason ?? 'contact support'}`);
+    if (a === 'staff') {
+      const s = await this.db.s.one('select * from staff where user_id = $1 and active', [user.id]);
+      if (!s) throw unauthorized('We couldn’t sign you in');
+      if (!strong && !config.DEV_LOGIN) throw forbidden('Employees sign in with a hardware key');
+    }
+    if (!strong && user.totp_enabled) {
+      const t = token(); await this.db.s.insert('auth_challenges', { user_id: user.id, kind: 'mfa', value: sha256(t), data: { a, d }, expires_at: this.clock.in(10 * MIN) });
+      return { mfa: t };
+    }
+    const country = req.header('x-geo-country') ?? null;
+    const known = await this.db.s.one('select count(*)::int as n, count(*) filter (where device_id = $2)::int as same from sessions where user_id = $1', [user.id, d.id]);
+    const dev: Device = { ...d, ip: req.ip ?? '', country };
+    const t = await this.sessions.issue(user.id, a, dev);
+    if (known!.n > 0 && known!.same === 0) await this.notify.user(user.id, 'login.new_device', { body: `${d.name} signed in to your account. If this wasn’t you, sign out everywhere.`, link: '/app/profile' });
+    await this.db.s.q("update users set last_login_at = app_now(), last_login_country = coalesce($2, last_login_country), status = case when status = 'deleting' then 'active' else status end, delete_at = null where id = $1", [user.id, country]);
+    await this.db.s.q('update org_members set last_seen_at = app_now() where user_id = $1', [user.id]);
+    await this.audit.log({ userId: user.id, audience: a, ip: req.ip } as Ctx, { action: 'account.sign_in', object: ['session', t.sessionId] });
+    return t;
+  }
+  respond(res: Response, a: Audience, t: IssuedTokens, platform: string, extra: Record<string, unknown> = {}) {
+    const n = cookieNames(a);
+    // A browser never sees the tokens; native apps keep them in the system key store.
+    if (platform === 'web') { res.cookie(n.at, t.access, cookieOptions(t.accessTtl)); res.cookie(n.rt, t.refresh, cookieOptions(t.refreshTtl, '/')); return { ok: true, ...extra }; }
+    return { ok: true, access_token: t.access, refresh_token: t.refresh, expires_in: t.accessTtl / 1000, ...extra };
+  }
+  async challenge(kind: string, value: string, userId: string | null, data: Record<string, unknown> = {}) { return (await this.db.s.insert('auth_challenges', { kind, value, user_id: userId ?? undefined, data, expires_at: this.clock.in(10 * MIN) })).id as string; }
+  async take(kind: string, by: { id?: string; value?: string }) {
+    const r = await this.db.s.one('update auth_challenges set used_at = app_now() where kind = $1 and ($2::uuid is null or id = $2) and ($3::text is null or value = $3) and used_at is null and expires_at > app_now() returning *', [kind, by.id ?? null, by.value ?? null]);
+    if (!r) throw bad('expired', 'This step has expired. Start again');
+    return r;
+  }
+  async checkTotp(userId: string, code: string) {
+    await this.throttle(`totp:${userId}`);
+    const u = await this.db.s.one('select totp_secret_id from users where id = $1', [userId]);
+    const ok = /^\d{6}$/.test(code) && u?.totp_secret_id && totpOk(await this.vault.get(u.totp_secret_id), code, this.clock.ms());
+    if (ok) { // one code works once
+      const n = await this.db.s.exec("insert into idempotency_keys (scope, key, request_hash) values ($1, $2, 'totp') on conflict do nothing", [`totp:${userId}`, `${code}:${Math.floor(this.clock.ms() / 90_000)}`]);
+      if (n) { await this.passed(`totp:${userId}`); return; }
+    }
+    const h = sha256(`${userId}:${code.replace(/\W/g, '').toLowerCase()}`);
+    if (await this.db.s.exec('update recovery_codes set used_at = app_now() where user_id = $1 and code_hash = $2 and used_at is null', [userId, h])) { await this.passed(`totp:${userId}`); return; }
+    await this.failed(`totp:${userId}`);
+    throw bad('wrong_code', 'This code is wrong or was already used');
+  }
+  async makeRecoveryCodes(userId: string): Promise<string[]> {
+    const codes = Array.from({ length: 10 }, () => randomBytes(5).toString('hex'));
+    await this.db.s.q('delete from recovery_codes where user_id = $1', [userId]);
+    for (const c of codes) await this.db.s.insert('recovery_codes', { user_id: userId, code_hash: sha256(`${userId}:${c}`) });
+    return codes.map((c) => `${c.slice(0, 5)}-${c.slice(5)}`);
+  }
+}
+
+interface Provider { authorize: string; token: string; jwks: string; issuer: string[]; id?: string; secret?: string; scope: string }
+const providers = (): Record<string, Provider> => ({
+  google: { authorize: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', jwks: 'https://www.googleapis.com/oauth2/v3/certs', issuer: ['https://accounts.google.com', 'accounts.google.com'], id: config.GOOGLE_CLIENT_ID, secret: config.GOOGLE_CLIENT_SECRET, scope: 'openid email profile' },
+  apple: { authorize: 'https://appleid.apple.com/auth/authorize', token: 'https://appleid.apple.com/auth/token', jwks: 'https://appleid.apple.com/auth/keys', issuer: ['https://appleid.apple.com'], id: config.APPLE_CLIENT_ID, secret: config.APPLE_CLIENT_SECRET, scope: 'openid email' },
+});
+
+@Controller()
+export class AuthController {
+  constructor(private readonly auth: AuthService, private readonly db: Db, private readonly sessions: SessionReader, private readonly notify: Notify, private readonly clock: Clock, private readonly audit: Audit, private readonly vault: Vault) {}
+
+  @Api({ m: 'GET', path: '/v1/auth/methods', access: 'public', summary: 'Ways to sign in that are switched on' })
+  methods() { const p = providers(); return { passkey: true, email: true, google: !!p.google.id, apple: !!p.apple.id, sso: true, dev: config.DEV_LOGIN }; }
+
+  @Api({ m: 'POST', path: '/v1/auth/email/start', access: 'public', limit: 20, summary: 'Send a sign-in code. The answer is the same for known and unknown addresses', body: z.object({ email, audience: aud }) })
+  async start(@In() i: { body: { email: string; audience: Audience } }) {
+    await this.auth.throttle(`code:${i.body.email}`);
+    const code = await this.auth.sendCode(i.body.email, 'login');
+    return { sent: true, expires_in: 600, ...(config.DEV_LOGIN && !isProd ? { dev_code: code } : {}) };
+  }
+  @Api({ m: 'POST', path: '/v1/auth/email/verify', access: 'public', limit: 30, summary: 'Sign in or create an account with the code', body: z.object({ email, code: z.string().regex(/^\d{6}$/, 'Enter the 6 digits from the email'), device, audience: aud, country: z.string().length(2).optional(), timezone: z.string().max(60).optional(), referrer: z.string().max(60).optional(), adult: z.boolean().optional() }) })
+  async verify(@In() i: any, @Req() req: Request, @Res() res: Response) {
+    const b = i.body; await this.auth.checkCode(b.email, 'login', b.code);
+    const { user, created } = await this.auth.findOrCreate(b.email, b);
+    if (created) await this.db.s.insert('consents', { user_id: user.id, kind: 'terms_and_age', granted: true, version: '1.0', meta: { adult: b.adult === true } });
+    return this.done(user, b.audience, b.device, req, res, false, { created });
+  }
+  private async done(user: any, a: Audience, d: DeviceIn, req: Request, res: Response, strong: boolean, extra: Record<string, unknown> = {}) {
+    const r = await this.auth.finish(user, a, d, req, strong);
+    const out = 'mfa' in r ? { mfa_required: true, ticket: r.mfa } : this.auth.respond(res, a, r, d.platform, extra);
+    res.json(out);
+  }
+  @Api({ m: 'POST', path: '/v1/auth/mfa', access: 'public', limit: 20, summary: 'Second step with an authenticator or recovery code', body: z.object({ ticket: z.string(), code: z.string().min(6).max(20) }) })
+  async mfa(@In() i: any, @Req() req: Request, @Res() res: Response) {
+    const c = await this.db.s.one("select * from auth_challenges where kind = 'mfa' and value = $1 and used_at is null and expires_at > app_now()", [sha256(i.body.ticket)]);
+    if (!c) throw bad('expired', 'This step has expired. Start again');
+    await this.auth.checkTotp(c.user_id, i.body.code); await this.auth.take('mfa', { id: c.id });
+    const u = await this.db.s.one('select * from users where id = $1', [c.user_id]);
+    await this.done(u, c.data.a, c.data.d, req, res, true);
+  }
+  @Api({ m: 'POST', path: '/v1/auth/passkey/options', access: 'public', summary: 'Start signing in with a passkey' })
+  async pkOptions() {
+    const o = await generateAuthenticationOptions({ rpID: this.auth.rp().id, userVerification: 'required' });
+    return { id: await this.auth.challenge('passkey_login', o.challenge, null), options: o };
+  }
+  @Api({ m: 'POST', path: '/v1/auth/passkey/verify', access: 'public', limit: 30, summary: 'Finish signing in with a passkey', body: z.object({ id: uuid, response: z.record(z.string(), z.any()), device, audience: aud }) })
+  async pkVerify(@In() i: any, @Req() req: Request, @Res() res: Response) {
+    const { key } = await this.assertPasskey(i.body.id, 'passkey_login', i.body.response);
+    if (i.body.audience === 'staff' && !key.hardware) throw forbidden('Employees sign in with a hardware key');
+    await this.done(await this.db.s.one('select * from users where id = $1', [key.user_id]), i.body.audience, i.body.device, req, res, true);
+  }
+  private async assertPasskey(id: string, kind: string, response: any) {
+    const c = await this.auth.take(kind, { id });
+    const key = await this.db.s.one('select * from passkeys where credential_id = $1', [String(response.id)]);
+    if (!key) throw unauthorized('We don’t know this passkey');
+    const v = await verifyAuthenticationResponse({ response, expectedChallenge: c.value, expectedOrigin: this.auth.rp().origins, expectedRPID: this.auth.rp().id, credential: { id: key.credential_id, publicKey: new Uint8Array(key.public_key), counter: key.counter, transports: key.transports }, requireUserVerification: true }).catch(() => null);
+    if (!v?.verified) throw unauthorized('We couldn’t check this passkey');
+    await this.db.s.q('update passkeys set counter = $2, last_used_at = app_now() where id = $1', [key.id, v.authenticationInfo.newCounter]);
+    return { key };
+  }
+  @Api({ m: 'POST', path: '/v1/me/passkeys/options', access: 'user', summary: 'Start adding a passkey', body: z.object({ hardware: z.boolean().default(false) }) })
+  async addOptions(@C() ctx: Ctx, @In() i: any) {
+    const mine = await this.db.s.q('select credential_id, transports from passkeys where user_id = $1', [ctx.userId]);
+    if (mine.length) this.fresh(ctx);
+    const o = await generateRegistrationOptions({ rpID: this.auth.rp().id, rpName: 'Agentut', userName: ctx.email, userDisplayName: ctx.name, userID: new TextEncoder().encode(ctx.userId), excludeCredentials: mine.map((k) => ({ id: k.credential_id, transports: k.transports })), authenticatorSelection: { residentKey: 'required', userVerification: 'required', ...(i.body.hardware ? { authenticatorAttachment: 'cross-platform' as const } : {}) } });
+    return { id: await this.auth.challenge('passkey_add', o.challenge, ctx.userId, { hardware: i.body.hardware }), options: o };
+  }
+  @Api({ m: 'POST', path: '/v1/me/passkeys', access: 'user', summary: 'Save a passkey', body: z.object({ id: uuid, name: z.string().trim().min(1).max(60).default('Passkey'), response: z.record(z.string(), z.any()) }) })
+  async add(@C() ctx: Ctx, @In() i: any) {
+    const c = await this.auth.take('passkey_add', { id: i.body.id });
+    if (c.user_id !== ctx.userId) throw forbidden();
+    const v = await verifyRegistrationResponse({ response: i.body.response, expectedChallenge: c.value, expectedOrigin: this.auth.rp().origins, expectedRPID: this.auth.rp().id, requireUserVerification: true }).catch(() => null);
+    if (!v?.verified || !v.registrationInfo) throw bad('passkey_failed', 'We couldn’t save this passkey. Try again');
+    const k = v.registrationInfo.credential;
+    const row = await this.db.s.insert('passkeys', { user_id: ctx.userId, credential_id: k.id, public_key: Buffer.from(k.publicKey), counter: k.counter, transports: k.transports ?? [], name: i.body.name, hardware: c.data.hardware === true && v.registrationInfo.credentialDeviceType === 'singleDevice' });
+    await this.notify.user(ctx.userId, 'account.changed', { body: 'A passkey was added to your account.', link: '/app/profile' });
+    return { id: row.id, name: row.name, created_at: row.created_at };
+  }
+  fresh(ctx: Ctx) { if (!ctx.reauthAt || this.clock.ms() - ctx.reauthAt > 10 * MIN) throw forbidden('Confirm it’s you to continue'); }
+
+  @Api({ m: 'POST', path: '/v1/auth/refresh', access: 'public', limit: 60, summary: 'Get a new access token. A refresh token works once', body: z.object({ refresh_token: z.string().optional(), device_id: z.string().max(100), audience: aud }) })
+  async refresh(@In() i: any, @Req() req: any, @Res() res: Response) {
+    const a: Audience = i.body.audience; const n = cookieNames(a); const native = !!i.body.refresh_token; const raw = i.body.refresh_token ?? req.cookies?.[n.rt];
+    if (!raw) throw unauthorized();
+    try { const t = await this.sessions.rotate(raw, i.body.device_id, a); res.json(this.auth.respond(res, a, t, native ? 'native' : 'web')); }
+    catch (e) { res.clearCookie(n.at, { path: '/' }); res.clearCookie(n.rt, { path: '/' }); throw e; }
+  }
+  @Api({ m: 'POST', path: '/v1/auth/logout', access: 'public', summary: 'Sign out on this device', body: z.object({ audience: aud }) })
+  async logout(@C() ctx: Ctx | null, @In() i: any, @Res() res: Response) {
+    if (ctx?.sessionId) await this.sessions.revoke(ctx.sessionId, 'signed_out');
+    const n = cookieNames(i.body.audience); res.clearCookie(n.at, { path: '/' }); res.clearCookie(n.rt, { path: '/' }); res.json({ ok: true });
+  }
+
+  @Api({ m: 'POST', path: '/v1/auth/reauth/start', access: 'user', summary: 'Start confirming it’s you', body: z.object({ method: z.enum(['passkey', 'email', 'totp']) }) })
+  async reauthStart(@C() ctx: Ctx, @In() i: any) {
+    if (i.body.method === 'passkey') {
+      const keys = await this.db.s.q('select credential_id, transports from passkeys where user_id = $1', [ctx.userId]);
+      const o = await generateAuthenticationOptions({ rpID: this.auth.rp().id, userVerification: 'required', allowCredentials: keys.map((k) => ({ id: k.credential_id, transports: k.transports })) });
+      return { id: await this.auth.challenge('passkey_reauth', o.challenge, ctx.userId), options: o };
+    }
+    if (i.body.method === 'totp') return { ok: true };
+    if (ctx.mfa) throw forbidden('Use your passkey or authenticator app');
+    const code = await this.auth.sendCode(ctx.email, 'reauth');
+    return { sent: true, ...(config.DEV_LOGIN && !isProd ? { dev_code: code } : {}) };
+  }
+  @Api({ m: 'POST', path: '/v1/auth/reauth', access: 'user', limit: 20, summary: 'Confirm it’s you before a sensitive action', body: z.object({ method: z.enum(['passkey', 'email', 'totp']), code: z.string().max(20).optional(), id: uuid.optional(), response: z.record(z.string(), z.any()).optional() }) })
+  async reauthDo(@C() ctx: Ctx, @In() i: any) {
+    const b = i.body;
+    if (b.method === 'passkey') { const { key } = await this.assertPasskey(b.id, 'passkey_reauth', b.response ?? {}); if (key.user_id !== ctx.userId) throw forbidden(); }
+    else if (b.method === 'totp') await this.auth.checkTotp(ctx.userId, b.code ?? '');
+    else { if (ctx.mfa) throw forbidden('Use your passkey or authenticator app'); await this.auth.checkCode(ctx.email, 'reauth', b.code ?? ''); }
+    await this.db.s.q('update sessions set reauth_at = app_now() where id = $1', [ctx.sessionId]);
+    return { ok: true, valid_for: 600 };
+  }
+
+  @Api({ m: 'POST', path: '/v1/me/totp/start', access: 'user', reauth: true, summary: 'Start turning on an authenticator app' })
+  async totpStart(@C() ctx: Ctx) {
+    const secret = base32(randomBytes(20)); const id = await this.vault.put(`user:${ctx.userId}`, 'totp', secret);
+    return { id: await this.auth.challenge('totp_setup', id, ctx.userId), secret, uri: `otpauth://totp/Agentut:${encodeURIComponent(ctx.email)}?secret=${secret}&issuer=Agentut` };
+  }
+  @Api({ m: 'POST', path: '/v1/me/totp', access: 'user', reauth: true, summary: 'Turn on an authenticator app', body: z.object({ id: uuid, code: z.string().regex(/^\d{6}$/) }) })
+  async totpOn(@C() ctx: Ctx, @In() i: any) {
+    const c = await this.db.s.one("select * from auth_challenges where id = $1 and kind = 'totp_setup' and user_id = $2 and used_at is null and expires_at > app_now()", [i.body.id, ctx.userId]);
+    if (!c) throw bad('expired', 'This step has expired. Start again');
+    if (!totpOk(await this.vault.get(c.value), i.body.code, this.clock.ms())) throw bad('wrong_code', 'This code is wrong. Check the time on your phone');
+    await this.auth.take('totp_setup', { id: c.id });
+    await this.db.s.q('update users set totp_secret_id = $2, totp_enabled = true where id = $1', [ctx.userId, c.value]);
+    await this.notify.user(ctx.userId, 'account.changed', { body: 'Two-step sign-in is on.', link: '/app/profile' });
+    return { ok: true, recovery_codes: await this.auth.makeRecoveryCodes(ctx.userId) };
+  }
+  @Api({ m: 'POST', path: '/v1/me/recovery-codes', access: 'user', reauth: true, summary: 'Make new recovery codes' })
+  async codes(@C() ctx: Ctx) { return { recovery_codes: await this.auth.makeRecoveryCodes(ctx.userId) }; }
+
+  // Recovery without a second device waits 72 hours; every old contact can cancel it.
+  @Api({ m: 'POST', path: '/v1/auth/recovery', access: 'public', limit: 5, summary: 'Ask to recover an account', body: z.object({ email, new_email: email.optional() }) })
+  async recovery(@In() i: any) {
+    const u = await this.db.s.one("select * from users where lower(email) = $1 and status = 'active'", [i.body.email]);
+    if (u && !(await this.db.s.one("select 1 from recovery_requests where user_id = $1 and status = 'waiting'", [u.id]))) {
+      const cancel = token();
+      await this.db.s.insert('recovery_requests', { user_id: u.id, cancel_token_hash: sha256(cancel), new_email: i.body.new_email, ready_at: this.clock.in(72 * HOUR) });
+      await this.notify.user(u.id, 'account.recovery', { body: 'Someone asked to recover your account. If this wasn’t you, cancel it.', link: `/recovery/cancel?token=${cancel}`, emailBody: `Someone asked to recover your account. It will be possible in 72 hours.\n\nIf this wasn’t you, cancel it: ${config.WEB_URL}/recovery/cancel?token=${cancel}` });
+    }
+    return { ok: true, message: 'If this account exists, recovery opens in 72 hours. We wrote to every contact we have' };
+  }
+  @Api({ m: 'POST', path: '/v1/auth/recovery/cancel', access: 'public', limit: 20, summary: 'Cancel a recovery request', body: z.object({ token: z.string() }) })
+  async recoveryCancel(@In() i: any) { const n = await this.db.s.exec("update recovery_requests set status = 'cancelled' where cancel_token_hash = $1 and status = 'waiting'", [sha256(i.body.token)]); if (!n) throw bad('expired', 'This request is already closed'); return { ok: true }; }
+  @Api({ m: 'POST', path: '/v1/auth/recovery/finish', access: 'public', limit: 10, summary: 'Finish recovery after 72 hours', body: z.object({ email, code: z.string().regex(/^\d{6}$/), device }) })
+  async recoveryFinish(@In() i: any, @Req() req: Request, @Res() res: Response) {
+    const r = await this.db.s.one("select r.*, u.email from recovery_requests r join users u on u.id = r.user_id where r.status = 'waiting' and r.ready_at <= app_now() and (lower(u.email) = $1 or lower(r.new_email) = $1)", [i.body.email]);
+    await this.auth.checkCode(i.body.email, 'login', i.body.code);
+    if (!r) throw bad('not_ready', 'Recovery isn’t open yet. It takes 72 hours');
+    if (await this.db.s.one("select 1 from supplier_members m join suppliers s on s.id = m.supplier_id where m.user_id = $1 and m.role = 'owner' and s.verification = 'verified'", [r.user_id])) await this.db.s.q("update suppliers set verification = 'action_needed', verification_note = 'Confirm your identity again after account recovery' where id in (select supplier_id from supplier_members where user_id = $1 and role = 'owner')", [r.user_id]);
+    await this.sessions.revokeAll(r.user_id, 'recovered');
+    await this.db.s.q('update users set totp_enabled = false, totp_secret_id = null, email = $2, payouts_blocked_until = $3 where id = $1', [r.user_id, i.body.email, this.clock.in(72 * HOUR)]);
+    await this.db.s.q('delete from passkeys where user_id = $1', [r.user_id]);
+    await this.db.s.q("update recovery_requests set status = 'done' where id = $1", [r.id]);
+    await this.done(await this.db.s.one('select * from users where id = $1', [r.user_id]), 'app', i.body.device, req, res, true, { recovered: true });
+  }
+
+  @Api({ m: 'GET', path: '/v1/auth/oauth/:provider/start', access: 'public', summary: 'Go to Google or Apple to sign in', query: z.object({ device_id: z.string().min(8).max(100), next: z.string().max(300).optional() }), hidden: true })
+  async oauthStart(@In() i: any, @Res() res: Response) {
+    const p = providers()[i.params.provider];
+    if (!p?.id) throw bad('not_available', 'This way to sign in is not switched on');
+    const nonce = token(16); const id = await this.auth.challenge('oauth_login', nonce, null, { provider: i.params.provider, device_id: i.query.device_id, next: safeNext(i.query.next) });
+    res.cookie('agt_oauth', id, { ...cookieOptions(10 * MIN), sameSite: i.params.provider === 'apple' ? 'none' : 'lax', secure: isProd || i.params.provider === 'apple' });
+    const u = new URL(p.authorize);
+    for (const [k, v] of Object.entries({ client_id: p.id, redirect_uri: `${config.WEB_URL}/api/v1/auth/oauth/${i.params.provider}/callback`, response_type: 'code', scope: p.scope, state: id, nonce, ...(i.params.provider === 'apple' ? { response_mode: 'form_post' } : {}) })) u.searchParams.set(k, v);
+    res.redirect(u.toString());
+  }
+  @Api({ m: 'GET', path: '/v1/auth/oauth/:provider/callback', access: 'public', summary: 'Return from Google', hidden: true, query: z.record(z.string(), z.any()) })
+  oauthBack(@In() i: any, @Req() req: any, @Res() res: Response) { return this.oauthFinish(i.params.provider, i.query, req, res); }
+  @Api({ m: 'POST', path: '/v1/auth/oauth/:provider/callback', access: 'public', summary: 'Return from Apple', hidden: true, body: z.record(z.string(), z.any()) })
+  oauthPost(@In() i: any, @Req() req: any, @Res() res: Response) { return this.oauthFinish(i.params.provider, i.body, req, res); }
+  private async oauthFinish(name: string, q: any, req: any, res: Response) {
+    const p = providers()[name]; const fail = (m: string) => res.redirect(`${config.WEB_URL}/sign-in?error=${encodeURIComponent(m)}`);
+    if (!p?.id || !q.state || q.state !== req.cookies?.agt_oauth) return fail('This sign-in has expired. Start again');
+    if (q.error || !q.code) return fail('Sign-in was cancelled');
+    try {
+      const c = await this.auth.take('oauth_login', { id: q.state });
+      const r = await fetch(p.token, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code: q.code, client_id: p.id, client_secret: p.secret!, redirect_uri: `${config.WEB_URL}/api/v1/auth/oauth/${name}/callback` }) });
+      const t = await r.json() as any;
+      const { payload } = await jwtVerify(t.id_token, createRemoteJWKSet(new URL(p.jwks)), { issuer: p.issuer, audience: p.id });
+      if (payload.nonce !== c.value || !payload.email || payload.email_verified === false || payload.email_verified === 'false') return fail('We couldn’t confirm your email');
+      const linked = await this.db.s.one('select u.* from identities i join users u on u.id = i.user_id where i.provider = $1 and i.subject = $2', [name, payload.sub]);
+      const user = linked ?? (await this.auth.findOrCreate(String(payload.email).toLowerCase(), { name: payload.name as string })).user;
+      if (!linked) await this.db.s.insert('identities', { user_id: user.id, provider: name, subject: payload.sub, email: payload.email });
+      const out = await this.auth.finish(user, 'app', { id: c.data.device_id, name: String(req.header('user-agent') ?? 'Browser').slice(0, 60), platform: 'web' }, req, false);
+      if ('mfa' in out) return res.redirect(`${config.WEB_URL}/sign-in?ticket=${out.mfa}`);
+      this.auth.respond(res, 'app', out, 'web'); res.redirect(`${config.WEB_URL}${c.data.next ?? '/app'}`);
+    } catch { fail('We couldn’t sign you in. Try again'); }
+  }
+}
+export const safeNext = (n?: string): string | undefined => (n && /^\/(?![/\\])[\w\-./?=&%#]*$/.test(n) ? n : undefined);

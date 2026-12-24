@@ -1,0 +1,30 @@
+import { createHmac } from 'node:crypto';
+import { sha256 } from './crypto.js';
+
+const h = (k: string | Buffer, v: string) => createHmac('sha256', k).update(v).digest();
+interface Creds { id: string; secret: string; token?: string; until: number }
+let cached: Creds | null = null;
+async function creds(): Promise<Creds> {
+  if (cached && cached.until > Date.now() + 60_000) return cached;
+  const e = process.env;
+  if (e.AWS_ACCESS_KEY_ID && e.AWS_SECRET_ACCESS_KEY) return { id: e.AWS_ACCESS_KEY_ID, secret: e.AWS_SECRET_ACCESS_KEY, token: e.AWS_SESSION_TOKEN, until: Infinity };
+  const url = e.AWS_CONTAINER_CREDENTIALS_FULL_URI ?? (e.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI ? `http://169.254.170.2${e.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI}` : null);
+  if (!url) throw new Error('No AWS credentials for this process');
+  const c = await (await fetch(url, { headers: e.AWS_CONTAINER_AUTHORIZATION_TOKEN ? { authorization: e.AWS_CONTAINER_AUTHORIZATION_TOKEN } : {} })).json() as any;
+  return (cached = { id: c.AccessKeyId, secret: c.SecretAccessKey, token: c.Token, until: Date.parse(c.Expiration) });
+}
+/** Signature Version 4 for the two services we call: KMS and S3. */
+export async function signAws(p: { service: string; region: string; method: string; url: string; body: string | Buffer; headers?: Record<string, string> }): Promise<Record<string, string>> {
+  const c = await creds(); const u = new URL(p.url);
+  const amz = new Date().toISOString().replace(/[:-]|\.\d{3}/g, ''); const day = amz.slice(0, 8); const hash = sha256(p.body as any);
+  const headers: Record<string, string> = { ...p.headers, host: u.host, 'x-amz-date': amz, 'x-amz-content-sha256': hash, ...(c.token ? { 'x-amz-security-token': c.token } : {}) };
+  const names = Object.keys(headers).map((k) => k.toLowerCase()).sort();
+  const get = (n: string) => headers[Object.keys(headers).find((k) => k.toLowerCase() === n)!].trim();
+  const query = [...u.searchParams].map(([k, v]) => [encodeURIComponent(k), encodeURIComponent(v)]).sort().map((x) => x.join('=')).join('&');
+  const canonical = [p.method, u.pathname, query, ...names.map((n) => `${n}:${get(n)}`), '', names.join(';'), hash].join('\n');
+  const scope = `${day}/${p.region}/${p.service}/aws4_request`;
+  const key = h(h(h(h(`AWS4${c.secret}`, day), p.region), p.service), 'aws4_request');
+  const sig = createHmac('sha256', key).update(['AWS4-HMAC-SHA256', amz, scope, sha256(canonical)].join('\n')).digest('hex');
+  delete headers.host;
+  return { ...headers, authorization: `AWS4-HMAC-SHA256 Credential=${c.id}/${scope}, SignedHeaders=${names.join(';')}, Signature=${sig}` };
+}

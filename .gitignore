@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.next/
+out/
+*.tsbuildinfo
+.env
+.env.local
+.data/
+target/
+.expo/
+coverage/
+test-results/
+playwright-report/
+__pycache__/
+*.pyc
+.DS_Store
+apps/desktop/src-tauri/gen/

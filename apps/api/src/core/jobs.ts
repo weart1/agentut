@@ -1,0 +1,77 @@
+import { Injectable, type OnModuleDestroy } from '@nestjs/common';
+import { Bus } from './bus.js';
+import { Clock } from './clock.js';
+import { Db, type Tx } from './db.js';
+
+type Handler = (payload: any, attempt: number) => Promise<void>;
+export interface JobOptions { runAt?: Date; dedupe?: string; max?: number; tx?: Tx }
+
+/**
+ * Durable work queue in PostgreSQL. A job is committed together with the change that caused it,
+ * so a crash never loses a payment, a schedule or an approval. See docs/adr/0002.
+ */
+@Injectable()
+export class Jobs implements OnModuleDestroy {
+  private readonly handlers = new Map<string, Handler>();
+  private readonly recurring = new Map<string, number>();
+  private readonly stops: (() => void)[] = []; private stopped = false; private active = 0;
+  constructor(private readonly db: Db, private readonly bus: Bus, private readonly clock: Clock) {}
+
+  handle(kind: string, fn: Handler) { if (this.handlers.has(kind)) throw new Error(`Two handlers for ${kind}`); this.handlers.set(kind, fn); }
+  every(kind: string, seconds: number, fn: () => Promise<unknown>) { this.recurring.set(kind, seconds); this.handle(kind, async () => { await fn(); }); }
+
+  async add(kind: string, payload: Record<string, unknown> = {}, o: JobOptions = {}) {
+    const t = o.tx ?? this.db.s;
+    await t.q('insert into jobs (kind, payload, run_at, dedupe_key, max_attempts) values ($1, $2, coalesce($3, app_now()), $4, $5) on conflict do nothing', [kind, JSON.stringify(payload), o.runAt ?? null, o.dedupe ?? null, o.max ?? 5]);
+    const wake = () => this.bus.publish('jobs.wake').catch(() => {});
+    if (!o.runAt) { if (o.tx) o.tx.onCommit(wake); else void wake(); }
+  }
+  private async claim(kinds?: string[]) {
+    // A worker that died keeps its lock for five minutes at most.
+    return this.db.s.one<{ id: number; kind: string; payload: any; attempts: number; max_attempts: number }>(
+      `update jobs set locked_at = app_now(), attempts = attempts + 1 where id = (
+         select id from jobs where done_at is null and failed_at is null and run_at <= app_now() and (locked_at is null or locked_at < app_now() - interval '5 minutes') and ($1::text[] is null or kind = any($1))
+         order by run_at, id limit 1 for update skip locked) returning id, kind, payload, attempts, max_attempts`, [kinds ?? null]);
+  }
+  private async runOne(kinds?: string[]): Promise<boolean> {
+    const j = await this.claim(kinds);
+    if (!j) return false;
+    const h = this.handlers.get(j.kind);
+    try {
+      if (!h) throw new Error(`No handler for ${j.kind}`);
+      await h(j.payload, j.attempts);
+      await this.db.s.q('update jobs set done_at = app_now(), locked_at = null, last_error = null where id = $1', [j.id]);
+      const again = this.recurring.get(j.kind);
+      if (again) await this.add(j.kind, {}, { runAt: this.clock.in(again * 1000), dedupe: 'recurring' });
+    } catch (e) {
+      const msg = String((e as Error).message).slice(0, 500);
+      if (process.env.JOB_DEBUG) console.error('job', j.kind, e);
+      if (j.attempts >= j.max_attempts) {
+        await this.db.s.q('update jobs set failed_at = app_now(), last_error = $2 where id = $1', [j.id, msg]);
+        await this.db.s.q("insert into security_events (kind, severity, details, action_taken) values ('job_failed', 'high', $1, 'on-call notified')", [JSON.stringify({ job: j.kind, id: j.id, error: msg })]);
+        const a = this.recurring.get(j.kind); if (a) await this.add(j.kind, {}, { runAt: this.clock.in(a * 1000), dedupe: 'recurring' });
+      } else await this.db.s.q('update jobs set locked_at = null, last_error = $2, run_at = app_now() + make_interval(secs => $3) where id = $1', [j.id, msg, Math.min(3600, 5 * 4 ** (j.attempts - 1))]);
+    }
+    return true;
+  }
+  /** Runs everything that is due. Tests and scripts use it instead of the loop. */
+  async drain(max = 500, kinds?: string[]): Promise<number> { let n = 0; while (n < max && await this.runOne(kinds)) n++; return n; }
+  async runNow(kind: string, payload: any = {}) { await this.handlers.get(kind)!(payload, 1); }
+
+  start(workers: number) {
+    for (const k of this.recurring.keys()) void this.add(k, {}, { dedupe: 'recurring' });
+    for (let i = 0; i < workers; i++) void this.loop();
+  }
+  private async loop() {
+    while (!this.stopped) {
+      let busy = false; this.active++;
+      try { busy = await this.runOne(); } catch (e) { console.error('worker', (e as Error).message); await new Promise((r) => setTimeout(r, 1000)); } finally { this.active--; }
+      if (!busy && !this.stopped) await new Promise<void>((r) => {
+        const off = this.bus.on('jobs.wake', () => done()); const t = setTimeout(() => done(), 1000);
+        const done = () => { off(); clearTimeout(t); r(); };
+        this.stops.push(done); if (this.stops.length > 100) this.stops.splice(0, 50);
+      });
+    }
+  }
+  async onModuleDestroy() { this.stopped = true; this.stops.forEach((s) => s()); for (let i = 0; i < 50 && this.active; i++) await new Promise((r) => setTimeout(r, 100)); }
+}
