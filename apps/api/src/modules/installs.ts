@@ -230,8 +230,8 @@ export class InstallsController {
   // ---- all access on one page ----
   @Api({ m: 'GET', path: '/v1/access', access: 'user', summary: 'All access of all my agents' })
   async access(@C() ctx: Ctx) {
-    const rows = await this.db.tenant(ctx, (t) => t.q(`${INST} where i.removed_at is null and i.user_id = $1 order by a.name`, [ctx.userId])); const plans = await this.db.s.q("select installation_id, count(*)::int as n from schedules where user_id = $1 and status = 'active' group by installation_id", [ctx.userId]);
-    return { items: await Promise.all(rows.map(async (x) => ({ installation_id: x.id, agent: x.agent_name, icon: x.icon, status: x.status, schedules: plans.find((p) => p.installation_id === x.id)?.n ?? 0, grants: (await this.ins.grants(this.db.s, x)).filter((g) => g.allowed) }))) };
+    const rows = await this.db.s.q(`${INST} where i.removed_at is null and i.user_id = $1 and (i.org_id is null or i.org_id = any($2)) order by a.name`, [ctx.userId, ctx.orgs.map((o) => o.id)]); const plans = await this.db.s.q("select installation_id, count(*)::int as n from schedules where user_id = $1 and status = 'active' group by installation_id", [ctx.userId]);
+    return { items: await Promise.all(rows.map(async (x) => ({ installation_id: x.id, agent: x.agent_name, slug: x.slug, icon: x.icon, cover: x.cover, status: x.status, schedules: plans.find((p) => p.installation_id === x.id)?.n ?? 0, grants: (await this.ins.grants(this.db.s, x)).filter((g) => g.allowed) }))) };
   }
   @Api({ m: 'POST', path: '/v1/access/revoke', access: 'user', summary: 'Revoke one, all or all writing access', body: z.strictObject({ installation_id: uuid.optional(), scope: z.string().max(40).optional(), read_only: z.boolean().default(false) }) })
   async revoke(@C() ctx: Ctx, @In() i: any) {

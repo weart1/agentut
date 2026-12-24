@@ -1,0 +1,5 @@
+import { Faq } from '@/components/faq';
+import { Pricing } from '@/components/pricing';
+
+export const metadata = { title: 'Pricing', description: 'Free for personal use. Team and Business plans with roles, limits and one invoice.' };
+export default function Page() { return <div className="wrap flex flex-col gap-14"><Pricing /><Faq items={[['Do I need a plan to buy an agent?', 'No. On the Free plan you buy and run any agent. A plan adds schedules, a longer log and tools for a team.'], ['Can I cancel?', 'Yes, at any time in two clicks. The plan works until the end of the paid period.'], ['Do you give refunds?', 'Yes, as the refund policy says. In the EU and the UK you can also withdraw from the contract within 14 days.'], ['How is a yearly plan charged?', 'Once, with the full amount that you see on the card. We remind you a week before the renewal.'], ['Is tax included?', 'Prices are shown without tax. The exact tax for your address is on the payment page, before you pay.']]} /></div>; }

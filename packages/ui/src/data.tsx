@@ -31,7 +31,7 @@ export function Note({ tone = 'info', title, children, action, className }: { to
 
 // ---- layout of cabinets ----
 export function Head({ title, about, children, back }: { title: ReactNode; about?: ReactNode; children?: ReactNode; back?: { href: string; label: string } }) {
-  return <header className="mb-6 flex flex-col gap-3">{back && <a href={back.href} className="inline-flex min-h-6 items-center gap-1 self-start text-sm text-muted hover:text-ink"><Icon name="left" size={16} />{back.label}</a>}<div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"><div className="min-w-0"><h1 className="text-page font-bold">{title}</h1>{about && <p className="mt-1 max-w-3xl text-sm text-muted">{about}</p>}</div>{children && <div className="flex flex-wrap items-center gap-2">{children}</div>}</div></header>;
+  return <header className="mb-6 flex flex-col gap-3">{back && <a href={back.href} className="inline-flex min-h-6 items-center gap-1 self-start text-sm text-muted hover:text-ink"><Icon name="left" size={16} />{back.label}</a>}<div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"><div className="min-w-0"><h1 className="text-title font-bold">{title}</h1>{about && <p className="mt-1 max-w-3xl text-sm text-muted">{about}</p>}</div>{children && <div className="flex flex-wrap items-center gap-2">{children}</div>}</div></header>;
 }
 export function Section({ title, about, children, action, className, id }: { title?: ReactNode; about?: ReactNode; children: ReactNode; action?: ReactNode; className?: string; id?: string }) {
   return <section id={id} className={cn('mb-10', className)}>{(title || action) && <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="min-w-0">{title && <h2 className="text-block font-bold">{title}</h2>}{about && <p className="mt-1 max-w-3xl text-sm text-muted">{about}</p>}</div>{action}</div>}{children}</section>;
@@ -42,7 +42,7 @@ export function Facts({ items, className }: { items: ([ReactNode, ReactNode] | f
   return <dl className={cn('grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm', className)}>{items.filter(Boolean).map((x, i) => { const [k, v] = x as [ReactNode, ReactNode]; return <Fragment key={i}><dt className="text-muted">{k}</dt><dd className="min-w-0 text-right sm:text-left">{v ?? 'Not set'}</dd></Fragment>; })}</dl>;
 }
 export function Stat({ label, value, about, tone, href }: { label: string; value: ReactNode; about?: ReactNode; tone?: Tone; href?: string }) {
-  const body = <><p className="text-sm text-muted">{label}</p><p className="mt-1 text-page font-bold">{value}</p>{about && <p className={cn('mt-1 text-sm', tone === 'success' ? 'text-success' : tone === 'warning' ? 'text-warning' : tone === 'danger' ? 'text-danger' : 'text-muted')}>{about}</p>}</>;
+  const body = <><p className="text-sm text-muted">{label}</p><p className="mt-1 text-title font-bold">{value}</p>{about && <p className={cn('mt-1 text-sm', tone === 'success' ? 'text-success' : tone === 'warning' ? 'text-warning' : tone === 'danger' ? 'text-danger' : 'text-muted')}>{about}</p>}</>;
   return href ? <a href={href} className="min-w-0 rounded-card border p-4 hover:bg-panel">{body}</a> : <div className="min-w-0 rounded-card border p-4">{body}</div>;
 }
 export const Stats = ({ children }: { children: ReactNode }) => <div className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">{children}</div>;
