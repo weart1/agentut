@@ -6,6 +6,7 @@ const schema = z.object({
   PORT: z.coerce.number().default(4000),
   ADMIN_PORT: z.coerce.number().default(4001),
   WEB_URL: z.string().url().default('http://localhost:3000'),
+  ANDROID_PASSKEY_ORIGIN: z.string().default(''), // android:apk-key-hash:… of the signing key of the app
   ADMIN_URL: z.string().url().default('http://localhost:3003'),
   STATUS_URL: z.string().url().default('http://localhost:3002'),
   API_URL: z.string().url().default('http://localhost:4000'),

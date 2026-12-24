@@ -339,7 +339,8 @@ export class RunsController {
       const a = await this.approval(ctx, i.params.id, t); await t.q('select 1 from approvals where id = $1 for update', [a.id]); const cur = (await t.one('select status, expires_at, chain_step from approvals where id = $1', [a.id]))!;
       if (!a.approvers.includes(ctx.userId)) throw forbidden('This decision belongs to another person'); if (cur.status !== 'pending') throw conflict('decided', 'This request is already closed'); if (cur.expires_at <= this.clock.now()) throw conflict('expired', 'This request has expired and counts as declined');
       if (b.decision === 'decline') { await t.q("update approvals set status = 'declined', decided_by = $2, decided_at = app_now(), decided_from = $3, decline_reason = $4 where id = $1", [a.id, ctx.userId, ctx.platform, b.reason ?? null]); await this.audit.log(ctx, { action: 'approval.decline', object: ['approval', a.id], org: a.org_id }, t); return { a, done: true, status: 'declined' }; }
-      if (a.needs_reauth && !(ctx.reauthAt && this.clock.ms() - ctx.reauthAt < 10 * MIN)) throw reauth();
+      // In the apps every approval is signed on the device: a phone left on a table must not approve anything.
+      const age = ctx.reauthAt ? this.clock.ms() - ctx.reauthAt : Infinity; if (i.body.decision === 'approve' && ctx.platform !== 'web' && age > 2 * MIN) throw reauth(); if (a.needs_reauth && age > 10 * MIN) throw reauth();
       let hash = a.payload_hash; let edited: string | null = a.edited_ref; let summary = a.summary; let recipient = a.recipient; const tool = TOOL_MAP.get(a.tool)!;
       if (b.payload) { // an edit changes the fingerprint, so exactly the edited text is executed
         const p = tool.params.safeParse(b.payload); if (!p.success) throw bad('invalid_input', p.error.issues[0].message, { fields: Object.fromEntries(p.error.issues.map((x) => [x.path.join('.'), x.message])) });

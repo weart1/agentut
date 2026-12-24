@@ -1,5 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, createPrivateKey, createPublicKey, randomBytes, randomInt, sign, timingSafeEqual, verify, type KeyObject } from 'node:crypto';
 
+/** Checks an Ed25519 signature made with a raw 32-byte public key. */
+export const signedBy = (raw: Buffer, text: string, signature: string) => { try { return verify(null, Buffer.from(text), createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), raw]), format: 'der', type: 'spki' }), Buffer.from(signature, 'base64url')); } catch { return false; } };
 export const sha256 = (v: string | Buffer): string => createHash('sha256').update(v).digest('hex');
 export const token = (bytes = 32): string => randomBytes(bytes).toString('base64url');
 export const digits = (n: number): string => Array.from({ length: n }, () => randomInt(10)).join('');

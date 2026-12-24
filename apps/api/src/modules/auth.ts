@@ -9,7 +9,7 @@ import { Audit } from '../core/audit.js';
 import { Clock, HOUR, MIN } from '../core/clock.js';
 import { config, isProd } from '../core/config.js';
 import { C, In, Req, Res, type Ctx } from '../core/context.js';
-import { base32, digits, sha256, token, totpOk } from '../core/crypto.js';
+import { base32, digits, sha256, signedBy, token, totpOk } from '../core/crypto.js';
 import { Db } from '../core/db.js';
 import { bad, forbidden, tooMany, unauthorized } from '../core/errors.js';
 import { Notify } from '../core/notify.js';
@@ -26,7 +26,7 @@ type DeviceIn = z.infer<typeof device>;
 export class AuthService {
   constructor(private readonly db: Db, private readonly sessions: SessionReader, private readonly notify: Notify, private readonly vault: Vault, private readonly clock: Clock, private readonly audit: Audit) {}
 
-  readonly rp = () => { const u = new URL(config.WEB_URL); return { id: u.hostname, origins: [config.WEB_URL, config.ADMIN_URL] }; };
+  readonly rp = () => { const u = new URL(config.WEB_URL); return { id: u.hostname, origins: [config.WEB_URL, config.ADMIN_URL, ...(config.ANDROID_PASSKEY_ORIGIN ? [config.ANDROID_PASSKEY_ORIGIN] : [])] }; };
 
   /** After five failures the pause is 15 minutes and doubles every time. */
   async throttle(key: string) {
@@ -216,7 +216,30 @@ export class AuthController {
     const n = cookieNames(i.body.audience); res.clearCookie(n.at, { path: '/' }); res.clearCookie(n.rt, { path: '/' }); res.json({ ok: true });
   }
 
-  @Api({ m: 'POST', path: '/v1/auth/reauth/start', access: 'user', summary: 'Start confirming it’s you', body: z.object({ method: z.enum(['passkey', 'email', 'totp']) }) })
+  @Api({ m: 'POST', path: '/v1/auth/device-key', access: 'user', summary: 'Keep the public key of this device. The private key stays behind Face ID, a fingerprint or a code', body: z.strictObject({ public_key: z.string().regex(/^[A-Za-z0-9+/_-]{43}=?$/, 'An Ed25519 key in base64') }) })
+  async deviceKey(@C() ctx: Ctx, @In() i: any) { this.fresh(ctx); if (ctx.platform === 'web') throw bad('not_available', 'Only the apps keep a key of the device'); const key = Buffer.from(i.body.public_key, 'base64url'); await this.db.s.q('update sessions set device_key = $2 where id = $1', [ctx.sessionId, key]); await this.audit.log(ctx, { action: 'account.device_key', object: ['session', ctx.sessionId!] }); return { ok: true }; }
+
+  // ---- an app signs in through the browser: a passkey, Apple, Google and the company sign-in work there the same way ----
+  @Api({ m: 'POST', path: '/v1/auth/device/start', access: 'public', limit: 10, status: 201, summary: 'An app asks to sign in through the browser', body: z.object({ device: device.extend({ platform: z.enum(['ios', 'android', 'macos', 'windows']) }) }) })
+  async deviceStart(@In() i: any) {
+    const secret = token(); const code = userCode(); const id = await this.auth.challenge('device_login', sha256(secret), null, { d: i.body.device, code });
+    return { id, secret, code, url: `${config.WEB_URL}/device?code=${code}`, expires_in: 600, interval: 2 };
+  }
+  private async deviceAsk(ctx: Ctx, code: string) {
+    await this.auth.throttle(`device:${ctx.userId}`); const r = await this.db.s.one("select * from auth_challenges where kind = 'device_login' and data->>'code' = $1 and used_at is null and expires_at > app_now() and user_id is null", [code.toUpperCase()]);
+    if (!r) { await this.auth.failed(`device:${ctx.userId}`); throw bad('expired', 'This code is wrong or has expired. Start again in the app'); } await this.auth.passed(`device:${ctx.userId}`); return r;
+  }
+  @Api({ m: 'GET', path: '/v1/auth/device/:code', access: 'user', limit: 20, summary: 'The app that asks to sign in' })
+  async deviceLook(@C() ctx: Ctx, @In() i: any) { const r = await this.deviceAsk(ctx, String(i.params.code)); return { name: r.data.d.name, platform: r.data.d.platform, email: ctx.email }; }
+  @Api({ m: 'POST', path: '/v1/auth/device/decision', access: 'user', limit: 20, summary: 'Let the app in or refuse', body: z.strictObject({ code: z.string().min(8).max(12), allow: z.boolean() }) })
+  async deviceDecide(@C() ctx: Ctx, @In() i: any) { const r = await this.deviceAsk(ctx, i.body.code); await this.db.s.q(i.body.allow ? 'update auth_challenges set user_id = $2 where id = $1 and user_id is null' : 'update auth_challenges set used_at = app_now() where id = $1 and $2::uuid is not null', [r.id, ctx.userId]); await this.audit.log(ctx, { action: i.body.allow ? 'account.device_allowed' : 'account.device_refused', object: ['device', r.data.d.id] }); return { ok: true }; }
+  @Api({ m: 'POST', path: '/v1/auth/device/token', access: 'public', limit: 400, summary: 'The app takes its session after the person agreed', body: z.object({ id: uuid, secret: z.string().max(200) }) })
+  async deviceToken(@In() i: any, @Req() req: any, @Res() res: Response) {
+    const r = await this.db.s.one("select * from auth_challenges where id = $1 and kind = 'device_login' and value = $2 and expires_at > app_now()", [i.body.id, sha256(i.body.secret)]); if (!r) throw bad('expired', 'This sign-in has expired. Start again'); if (r.used_at) throw forbidden('This sign-in was refused'); if (!r.user_id) return res.json({ pending: true });
+    await this.auth.take('device_login', { id: r.id }); const out = await this.auth.finish(await this.db.s.one('select * from users where id = $1', [r.user_id]), 'app', r.data.d, req, true, true); if ('mfa' in out) throw unauthorized(); res.json(this.auth.respond(res, 'app', out, r.data.d.platform));
+  }
+
+  @Api({ m: 'POST', path: '/v1/auth/reauth/start', access: 'user', summary: 'Start confirming it’s you', body: z.object({ method: z.enum(['passkey', 'email', 'totp', 'device']) }) })
   async reauthStart(@C() ctx: Ctx, @In() i: any) {
     if (i.body.method === 'passkey') {
       const keys = await this.db.s.q('select credential_id, transports from passkeys where user_id = $1', [ctx.userId]);
@@ -224,15 +247,17 @@ export class AuthController {
       return { id: await this.auth.challenge('passkey_reauth', o.challenge, ctx.userId), options: o };
     }
     if (i.body.method === 'totp') return { ok: true };
+    if (i.body.method === 'device') { if (!(await this.db.s.one('select 1 from sessions where id = $1 and device_key is not null', [ctx.sessionId]))) throw bad('no_key', 'This device has no key yet. Confirm another way'); const value = token(); return { id: await this.auth.challenge('device_reauth', value, ctx.userId), challenge: value }; }
     if (ctx.mfa) throw forbidden('Use your passkey or authenticator app');
     const code = await this.auth.sendCode(ctx.email, 'reauth');
     return { sent: true, ...(config.DEV_LOGIN && !isProd ? { dev_code: code } : {}) };
   }
-  @Api({ m: 'POST', path: '/v1/auth/reauth', access: 'user', limit: 20, summary: 'Confirm it’s you before a sensitive action', body: z.object({ method: z.enum(['passkey', 'email', 'totp']), code: z.string().max(20).optional(), id: uuid.optional(), response: z.record(z.string(), z.any()).optional() }) })
+  @Api({ m: 'POST', path: '/v1/auth/reauth', access: 'user', limit: 20, summary: 'Confirm it’s you before a sensitive action', body: z.object({ method: z.enum(['passkey', 'email', 'totp', 'device']), code: z.string().max(20).optional(), id: uuid.optional(), signature: z.string().max(200).optional(), response: z.record(z.string(), z.any()).optional() }) })
   async reauthDo(@C() ctx: Ctx, @In() i: any) {
     const b = i.body;
     if (b.method === 'passkey') { const { key } = await this.assertPasskey(b.id, 'passkey_reauth', b.response ?? {}); if (key.user_id !== ctx.userId) throw forbidden(); }
     else if (b.method === 'totp') await this.auth.checkTotp(ctx.userId, b.code ?? '');
+    else if (b.method === 'device') { const c = await this.auth.take('device_reauth', { id: b.id ?? '00000000-0000-0000-0000-000000000000' }); const s = await this.db.s.one('select device_key from sessions where id = $1', [ctx.sessionId]); if (c.user_id !== ctx.userId || !s?.device_key || !signedBy(s.device_key, `agentut-reauth:${c.value}`, b.signature ?? '')) throw unauthorized('We couldn’t check the key of this device'); }
     else { if (ctx.mfa) throw forbidden('Use your passkey or authenticator app'); await this.auth.checkCode(ctx.email, 'reauth', b.code ?? ''); }
     await this.db.s.q('update sessions set reauth_at = app_now() where id = $1', [ctx.sessionId]);
     return { ok: true, valid_for: 600 };
@@ -315,4 +340,6 @@ export class AuthController {
     } catch { fail('We couldn’t sign you in. Try again'); }
   }
 }
+/** Eight letters without look-alikes: a person reads them from one screen and types on another. */
+const userCode = () => { const abc = 'BCDFGHJKMPQRTVWXY2346789'; const s = [...randomBytes(8)].map((b) => abc[b % abc.length]).join(''); return `${s.slice(0, 4)}-${s.slice(4)}`; };
 export const safeNext = (n?: string): string | undefined => (n && /^\/(?![/\\])[\w\-./?=&%#]*$/.test(n) ? n : undefined);

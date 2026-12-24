@@ -35,7 +35,7 @@ export class Stand {
   async down() { await this.app?.close(); await this.admin?.end(); }
   get<T>(c: new (...a: any[]) => T): T { return this.app.get(c); }
   guest() { return new Person(this.url, { id: '' }); }
-  async sign(user: any, audience: 'app' | 'staff' = 'app', platform = 'macos') { const p = new Person(this.url, user); const s = await this.app.get(SessionReader).issue(user.id, audience, { id: `dev-${user.id}`, name: 'Test', platform, ip: '127.0.0.1' }); p.token = s.access; return p; }
+  async sign(user: any, audience: 'app' | 'staff' = 'app', platform = 'web') { const p = new Person(this.url, user); const s = await this.app.get(SessionReader).issue(user.id, audience, { id: `dev-${user.id}`, name: 'Test', platform, ip: '127.0.0.1' }); p.token = s.access; return p; }
   async person(o: { email?: string; name?: string; country?: string; state?: string; mfa?: boolean } = {}) { const u = await this.make.person(o.email ?? `person${++this.n}@test.example`, { name: o.name ?? `Person ${this.n}`, country: o.country, state: o.state }); if (o.mfa) await this.db.s.q('update users set totp_enabled = true where id = $1', [u.id]); return this.sign(u); }
   async employee(...roles: any[]) { return this.sign(await this.make.employee(`staff${++this.n}@agentut.example`, roles, `Staff ${this.n}`), 'staff'); }
   async supplier(o: Record<string, unknown> = {}) { const p = await this.person({ mfa: true, country: (o.country as string) ?? 'US' }); const s = await this.make.supplier(p.id, { name: `Studio ${++this.n}`, ...o } as any); p.supplierId = s.id; await this.renew(p); return Object.assign(p, { supplier: s }); }

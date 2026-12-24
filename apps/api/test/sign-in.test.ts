@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, generateKeyPairSync, sign } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { useKit } from './kit.js';
 
@@ -28,4 +28,14 @@ describe('sign-in', () => {
   });
   it('an access token lives ten minutes', async () => { const p = await k.person(); await p.get('/v1/me'); await k.travel(11 * 60_000); expect((await p.no('GET', '/v1/me')).status).toBe(401); });
   it('an app token does not open the console, and a removed employee loses access at once', async () => { const p = await k.person(); expect((await p.no('GET', '/v1/staff/me')).status).toBe(401); const e = await k.employee('support'); await e.get('/v1/staff/me'); await k.db.s.q('update staff set active = false where user_id = $1', [e.id]); expect((await e.no('GET', '/v1/staff/me')).status).toBeGreaterThanOrEqual(401); });
+  it('an app signs in through the browser, once, and only after the person agrees', async () => {
+    const g = k.guest(); const d = { id: 'mac-studio-1', name: 'MacBook of Kim', platform: 'macos' }; const s = await g.post('/v1/auth/device/start', { device: d }); expect(s.url).toContain(`/device?code=${s.code}`); expect(await g.post('/v1/auth/device/token', { id: s.id, secret: s.secret })).toEqual({ pending: true }); expect((await g.no('POST', '/v1/auth/device/token', { id: s.id, secret: 'guess' })).code).toBe('expired');
+    const p = await k.person(); expect(await p.get(`/v1/auth/device/${s.code}`)).toMatchObject({ name: 'MacBook of Kim', platform: 'macos' }); await p.post('/v1/auth/device/decision', { code: s.code, allow: true }); const t = await g.post('/v1/auth/device/token', { id: s.id, secret: s.secret }); g.token = t.access_token; expect((await g.get('/v1/me')).id).toBe(p.id); expect((await k.guest().no('POST', '/v1/auth/device/token', { id: s.id, secret: s.secret })).status).toBe(403);
+    const x = await k.guest().post('/v1/auth/device/start', { device: d }); await p.post('/v1/auth/device/decision', { code: x.code, allow: false }); expect((await k.guest().no('POST', '/v1/auth/device/token', { id: x.id, secret: x.secret })).message).toBe('This sign-in was refused');
+  });
+  it('APP-2: an app proves with the key of the device that the owner agreed right now', async () => {
+    const p = await k.person(); const app = await k.sign(p.user, 'app', 'ios'); const { publicKey, privateKey } = generateKeyPairSync('ed25519'); const raw = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64url'); expect((await p.no('POST', '/v1/auth/device-key', { public_key: raw })).code).toBe('not_available'); await app.post('/v1/auth/device-key', { public_key: raw }); await k.travel(5 * 60_000);
+    const c = await app.post('/v1/auth/reauth/start', { method: 'device' }); const other = generateKeyPairSync('ed25519').privateKey; const by = (key: typeof other, value: string) => sign(null, Buffer.from(`agentut-reauth:${value}`), key).toString('base64url'); expect((await app.no('POST', '/v1/auth/reauth', { method: 'device', id: c.id, signature: by(other, c.challenge) })).status).toBe(401); expect((await app.no('POST', '/v1/auth/reauth', { method: 'device', id: c.id, signature: by(privateKey, c.challenge) })).code).toBe('expired');
+    const n = await app.post('/v1/auth/reauth/start', { method: 'device' }); await app.post('/v1/auth/reauth', { method: 'device', id: n.id, signature: by(privateKey, n.challenge) }); expect((await k.db.s.one('select reauth_at from sessions where user_id = $1 and platform = $2', [p.id, 'ios']))!.reauth_at.getTime()).toBeGreaterThan(k.clock.ms() - 5000);
+  });
 });
