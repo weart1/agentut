@@ -1,0 +1,102 @@
+/* The only place with colors, sizes and shapes. Default Tailwind values are switched off, so a color outside this list can't be used. */
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import '@fontsource/unbounded/600.css';
+@source './**/*.tsx';
+
+@theme {
+  --color-*: initial;
+  --color-page: #ffffff;
+  --color-panel: #f2f4f7;
+  --color-accent: #e6f2ff;
+  --color-line: #e1e3e8;
+  --color-control: #7f899f;
+  --color-ink: #0b1230;
+  --color-muted: #5b6478;
+  --color-brand: #1453ff;
+  --color-brand-dark: #043edb;
+  --color-violet: #7424ff;
+  --color-success: #007a36;
+  --color-success-bg: #e0f6e8;
+  --color-warning: #8a4b00;
+  --color-warning-bg: #fff1d6;
+  --color-danger: #d6123f;
+  --color-tag-blue: #082166;
+  --color-tag-blue-bg: #dce6ff;
+  --color-tag-pink: #5a0e66;
+  --color-tag-pink-bg: #f9d3ff;
+  /* series of charts, checked for contrast and for color-blind readers */
+  --color-s1: #1453ff;
+  --color-s2: #d9620b;
+  --color-s3: #00806b;
+  --color-s4: #b13bc9;
+
+  --font-*: initial;
+  --font-sans: 'Inter Variable', Inter, system-ui, sans-serif;
+  --font-promo: Unbounded, 'Inter Variable', sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --text-*: initial;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-block: 1.125rem;
+  --text-block--line-height: 1.5rem;
+  --text-page: 1.5rem;
+  --text-page--line-height: 2rem;
+  --text-price: 1.75rem;
+  --text-price--line-height: 2.25rem;
+  --text-promo: 2.5rem;
+  --text-promo--line-height: 3rem;
+  --text-promo-sm: 1.75rem;
+  --text-promo-sm--line-height: 2.125rem;
+
+  --radius-*: initial;
+  --radius-tick: 0.25rem;
+  --radius-ctl: 0.75rem;
+  --radius-card: 1rem;
+  --radius-head: 1.25rem;
+  --radius-hero: 2rem;
+
+  --shadow-*: initial;
+  --shadow-pop: 0 0 56px rgb(0 0 0 / 0.08);
+
+  --breakpoint-*: initial;
+  --breakpoint-sm: 641px;
+  --breakpoint-lg: 1025px;
+  --breakpoint-xl: 1440px;
+
+  --animate-pulse: pulse 1.6s ease-in-out infinite;
+  @keyframes pulse { 50% { opacity: 0.55; } }
+}
+
+@layer base {
+  * { border-color: var(--color-line); }
+  html { background: var(--color-page); color: var(--color-ink); font-family: var(--font-sans); -webkit-text-size-adjust: 100%; scroll-padding-top: 6rem; }
+  body { min-height: 100dvh; overflow-wrap: break-word; }
+  :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; border-radius: 4px; }
+  button, [role='button'], summary, label:has(input) { cursor: pointer; }
+  button:disabled, [aria-disabled='true'] { cursor: not-allowed; }
+  a { color: inherit; text-decoration: none; }
+  dialog { margin: auto; color: inherit; }
+  dialog::backdrop { background: rgb(11 18 48 / 0.4); }
+  summary::-webkit-details-marker { display: none; }
+  input[type='number'] { appearance: textfield; }
+  ::placeholder { color: var(--color-muted); opacity: 1; }
+}
+
+@utility num { font-variant-numeric: tabular-nums; }
+@utility gradient-buy { background-image: linear-gradient(90deg, #8a2bf0, #5b3bf9 50%, #1453ff); }
+@utility gradient-hero { background-image: linear-gradient(90deg, #1453ff, #7424ff); }
+@utility cover-blue { background-image: linear-gradient(135deg, #1453ff, #00b4ff); }
+@utility cover-violet { background-image: linear-gradient(135deg, #d873ff, #7424ff); }
+@utility cover-teal { background-image: linear-gradient(135deg, #2f4bff, #22e6d6); }
+@utility cover-orange { background-image: linear-gradient(135deg, #ff6a0d, #ffd21f); }
+@utility wrap { width: 100%; max-width: 1440px; margin-inline: auto; padding-inline: 0.75rem; @variant sm { padding-inline: 1rem; } @variant lg { padding-inline: 1.25rem; } }
+@utility grid-agents { display: grid; gap: 1.5rem 0.75rem; grid-template-columns: repeat(2, minmax(0, 1fr)); @variant sm { gap: 2rem 1rem; grid-template-columns: repeat(3, minmax(0, 1fr)); } @variant lg { gap: 2rem 1.25rem; grid-template-columns: repeat(4, minmax(0, 1fr)); } @variant xl { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@utility scroll-x { overflow-x: auto; scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
+
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-property: opacity !important; scroll-behavior: auto !important; } }

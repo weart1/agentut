@@ -16,6 +16,9 @@ export class ToolError extends Error {
   get notAllowed() { return ['access_denied', 'undeclared_tool', 'undeclared_address', 'forbidden', 'org_policy'].includes(this.code); }
 }
 
+/** A refusal that the code of an agent did not handle is a normal end of the task, not a fault. */
+export const refusalText = (e: unknown): string | null => (e instanceof ToolError && e.declined ? `I stopped here. ${e.message.replace(/[.\s]*$/, '')}.` : null);
+
 /** Everything an agent may use. Nothing else reaches the outside: the sandbox has no network, no keys and no disk of its own. */
 export class Context {
   /** What the user asked for. */ readonly task: string;

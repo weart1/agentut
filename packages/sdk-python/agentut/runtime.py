@@ -125,6 +125,12 @@ def _serve(fn: Callable[[Context], Any]) -> None:
     try:
         output = fn(Context(start["params"], channel))
         channel.write({"method": "finish", "output": output if isinstance(output, str) else json.dumps(output, ensure_ascii=False, indent=2, default=str)})
+    except ToolError as error:
+        if error.declined:  # a refusal the code did not handle is a normal end of the task, not a fault
+            channel.write({"method": "finish", "output": "I stopped here. " + str(error).rstrip(". ") + "."})
+        else:
+            traceback.print_exc()
+            channel.write({"method": "fail", "message": str(error)})
     except Exception as error:  # noqa: BLE001 - the platform has to learn about any failure
         traceback.print_exc()
         channel.write({"method": "fail", "message": str(error) or type(error).__name__})

@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, createHmac, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, randomInt, sign, timingSafeEqual, verify, type KeyObject } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, createPrivateKey, createPublicKey, randomBytes, randomInt, sign, timingSafeEqual, verify, type KeyObject } from 'node:crypto';
 
 export const sha256 = (v: string | Buffer): string => createHash('sha256').update(v).digest('hex');
 export const token = (bytes = 32): string => randomBytes(bytes).toString('base64url');
@@ -27,8 +27,9 @@ export function open(key: Buffer, sealed: Buffer, context: string): Buffer {
 }
 
 export interface Signer { sign(data: string): string; verify(data: string, sig: string): boolean; publicKey: string }
-export function ed25519Signer(pemOrNull: string | undefined): Signer {
-  const priv: KeyObject = pemOrNull ? createPrivateKey(Buffer.from(pemOrNull, 'base64').toString('utf8')) : generateKeyPairSync('ed25519').privateKey;
+/** Without a key the development one is used: it is the same in every process, and production refuses to start without real keys. */
+export function ed25519Signer(pemOrNull: string | undefined, name = 'dev'): Signer {
+  const priv: KeyObject = pemOrNull ? createPrivateKey(Buffer.from(pemOrNull, 'base64').toString('utf8')) : createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), createHash('sha256').update(`agentut development key: ${name}`).digest()]), format: 'der', type: 'pkcs8' });
   const pub = createPublicKey(priv);
   return {
     sign: (d) => sign(null, Buffer.from(d), priv).toString('base64'),

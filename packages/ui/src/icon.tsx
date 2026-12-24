@@ -1,0 +1,13 @@
+import * as L from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+
+/** One set for the whole product: 24 px, a line of 2 px with round ends. */
+const ICONS: Record<string, LucideIcon> = {
+  spark: L.Sparkles, mail: L.Mail, calendar: L.CalendarDays, chat: L.MessageCircle, doc: L.FileText, chart: L.ChartColumn, headset: L.Headset, store: L.Store, cart: L.ShoppingCart, cup: L.Coffee, bed: L.BedDouble, scissors: L.Scissors, scale: L.Scale, receipt: L.ReceiptText, hammer: L.Hammer, dumbbell: L.Dumbbell, bag: L.ShoppingBag, book: L.BookOpen, car: L.Car, target: L.Target, brush: L.Brush, people: L.Users, pin: L.MapPin, code: L.CodeXml, home: L.House, film: L.Clapperboard, heart: L.HeartPulse, factory: L.Factory, leaf: L.Leaf, truck: L.Truck, cap: L.GraduationCap, wallet: L.Wallet, megaphone: L.Megaphone, folder: L.Folder, hands: L.HeartHandshake, import: L.PackageOpen,
+  search: L.Search, close: L.X, check: L.Check, plus: L.Plus, minus: L.Minus, down: L.ChevronDown, right: L.ChevronRight, left: L.ChevronLeft, up: L.ChevronUp, user: L.UserRound, bell: L.Bell, star: L.Star, saved: L.Bookmark, more: L.Ellipsis, menu: L.Menu, play: L.Play, pause: L.Pause, stop: L.Square, refresh: L.RefreshCw, undo: L.Undo2, edit: L.Pencil, trash: L.Trash2, lock: L.Lock, shield: L.ShieldCheck, key: L.KeyRound, eye: L.Eye, eyeoff: L.EyeOff, clock: L.Clock, warn: L.TriangleAlert, info: L.Info, error: L.CircleAlert, ok: L.CircleCheck, send: L.SendHorizontal, attach: L.Paperclip, download: L.Download, upload: L.Upload, link: L.Link2, external: L.ExternalLink, copy: L.Copy, filter: L.SlidersHorizontal, compare: L.GitCompareArrows, share: L.Share2, flag: L.Flag, settings: L.Settings, plug: L.Plug, card: L.CreditCard, coins: L.Coins, building: L.Building2, flow: L.Workflow, layers: L.Layers, award: L.Award, gift: L.Gift, phone: L.Smartphone, laptop: L.Laptop, globe: L.Globe, logout: L.LogOut, bug: L.Bug, rocket: L.Rocket, list: L.List, board: L.LayoutDashboard, drag: L.GripVertical, server: L.Server, question: L.CircleQuestionMark, archive: L.Archive, mute: L.BellOff, bank: L.Landmark, database: L.Database, history: L.History, ban: L.Ban, bolt: L.Zap, inbox: L.Inbox, apps: L.LayoutGrid, hand: L.Hand,
+};
+export type IconName = string;
+export function Icon({ name, size = 24, className, label }: { name: IconName; size?: number; className?: string; label?: string }) {
+  const I = ICONS[name] ?? L.Sparkles;
+  return <I size={size} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 ${className ?? ''}`} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })} />;
+}

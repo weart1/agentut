@@ -27,7 +27,7 @@ export function describe() {
     servers: [{ url: 'https://api.agentut.example' }], tags: [...new Set([...TAGS.map((t) => t[1]), 'General'])].map((name) => ({ name })), paths,
     components: {
       securitySchemes: { bearer: { type: 'http', scheme: 'bearer', description: 'An access token of a person (10 minutes) or a key of a supplier' } },
-      parameters: { IdempotencyKey: { name: 'Idempotency-Key', in: 'header', required: false, schema: { type: 'string', minLength: 8, maxLength: 100 }, description: 'Any unique text. Keep it when you repeat a call after a lost connection' }, Supplier: { name: 'x-supplier-id', in: 'header', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Which supplier you act for. Not needed with a key' } },
+      parameters: { IdempotencyKey: { name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string', minLength: 8, maxLength: 100 }, description: 'Any unique text. Keep it when you repeat a call after a lost connection' }, Supplier: { name: 'x-supplier-id', in: 'header', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Which supplier you act for. Not needed with a key' } },
       responses: { Error: { description: 'Error', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } } },
       schemas: { Error: { type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message', 'request_id'], properties: { code: { type: 'string' }, message: { type: 'string' }, request_id: { type: 'string' }, details: {} } } } } },
     },

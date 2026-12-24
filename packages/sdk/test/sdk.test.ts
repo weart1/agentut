@@ -21,6 +21,7 @@ describe('sandbox protocol', () => {
     expect(seen.map((m) => m.method)).toEqual(['progress', 'tools.call', 'model.complete', 'finish']); expect(seen.at(-1).output).toBe('short 2 Hi');
   });
   it('tells a declined action from an error', async () => { const seen = await play("import { agent } from '@agentut/sdk';\nagent(async (ctx) => { try { await ctx.tool('mail.send', {}); } catch (e) { return e.declined ? 'declined' : 'other'; } });", () => ({ ok: false, error: 'The user declined this action', code: 'declined' })); expect(seen.at(-1).output).toBe('declined'); });
+  it('ends the task calmly when a refusal is not handled', async () => { const seen = await play("import { agent } from '@agentut/sdk';\nagent(async (ctx) => { await ctx.tool('mail.send', {}); return 'sent'; });", () => ({ ok: false, error: 'The user declined this action', code: 'declined' })); expect(seen.at(-1)).toEqual({ method: 'finish', output: 'I stopped here. The user declined this action.' }); });
   it('reports a failure', async () => { const seen = await play("import { agent } from '@agentut/sdk';\nagent(() => { throw new Error('No column price'); });", () => ({})); expect(seen.at(-1)).toEqual({ method: 'fail', message: 'No column price' }); });
 });
 describe('remote agent', () => {

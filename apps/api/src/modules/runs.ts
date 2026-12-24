@@ -24,7 +24,7 @@ import { DEFAULT_LIMITS, Sandbox } from './sandbox.js';
 
 export const FINAL = ['succeeded', 'failed', 'cancelled', 'stopped'];
 const SANDBOX_MICROS_PER_SECOND = 20;
-export const buildSigner = ed25519Signer(config.SIGNING_BUILD_KEY); export const releaseSigner = ed25519Signer(config.SIGNING_RELEASE_KEY);
+export const buildSigner = ed25519Signer(config.SIGNING_BUILD_KEY, 'build'); export const releaseSigner = ed25519Signer(config.SIGNING_RELEASE_KEY, 'release');
 /** What both signatures cover: one changed byte of the package or the manifest breaks them (SEC-4). */
 export const signedPart = (v: { agent_id: string; version: string; package_hash: string | null; manifest: unknown }) => fingerprint({ agent: v.agent_id, version: v.version, package: v.package_hash, manifest: v.manifest });
 

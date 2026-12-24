@@ -1,6 +1,6 @@
 import { createPrivateKey, createPublicKey, sign, verify, type KeyObject } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Context, type AgentFunction, type StartParams } from './context.js';
+import { Context, refusalText, type AgentFunction, type StartParams } from './context.js';
 
 const key = (raw: string): KeyObject => raw.includes('BEGIN') ? createPublicKey(raw) : createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(raw, 'base64')]), format: 'der', type: 'spki' });
 /** Checks that a message really came from Agentut and is not older than a minute. */
@@ -24,7 +24,7 @@ export function remoteAgent(fn: AgentFunction, o: { platformKey: string; private
     if (p?.type === 'start') {
       const l: Live = { calls: [], waiting: new Map(), next: 0, done: null, wake: null, at: Date.now() }; live.set(id, l); const wake = () => { const w = l.wake; l.wake = null; w?.(); };
       const ctx = new Context(p as StartParams, (method, params) => new Promise((ok) => { const n = ++l.next; l.waiting.set(n, ok); l.calls.push({ id: n, method, params }); setImmediate(wake); }), () => {});
-      void Promise.resolve().then(() => fn(ctx)).then((x) => { l.done = { output: typeof x === 'string' ? x : JSON.stringify(x, null, 2) }; }, (e) => { l.done = { error: String(e?.message ?? e) }; }).finally(wake);
+      void Promise.resolve().then(() => fn(ctx)).then((x) => { l.done = { output: typeof x === 'string' ? x : JSON.stringify(x, null, 2) }; }, (e) => { const no = refusalText(e); l.done = no ? { output: no } : { error: String(e?.message ?? e) }; }).finally(wake);
       await settle(l); return answer(id, l);
     }
     const l = live.get(id); if (!l) throw new Error('This run is not here'); l.at = Date.now(); for (const r of p.results ?? []) { l.waiting.get(r.id)?.(r); l.waiting.delete(r.id); } await new Promise((ok) => setImmediate(ok)); await settle(l); return answer(id, l);

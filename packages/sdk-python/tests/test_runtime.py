@@ -62,6 +62,16 @@ class RuntimeTest(unittest.TestCase):
         """, [])
         self.assertEqual(seen[-1], {"method": "fail", "message": "No column price"})
 
+    def test_refusal_that_is_not_handled(self):
+        seen = play("""
+            from agentut import agent
+            @agent
+            def run(ctx):
+                ctx.tool("mail.send", {})
+                return "sent"
+        """, [{"ok": False, "error": "The user declined this action", "code": "declined"}])
+        self.assertEqual(seen[-1], {"method": "finish", "output": "I stopped here. The user declined this action."})
+
     def test_model(self):
         seen = play("""
             from agentut import agent
