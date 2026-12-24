@@ -1,7 +1,7 @@
 import { createParamDecorator, type ExecutionContext } from '@nestjs/common';
 import type { OrgLevel, OrgRight, OrgRole, Region, StaffRole, SupplierRole } from '@agentut/shared';
 
-export interface OrgMembership { id: string; role: OrgRole; department_id: string | null; overrides: Partial<Record<OrgRight, OrgLevel>> | null; plan: string; name: string; region: Region }
+export interface OrgMembership { id: string; role: OrgRole; department_id: string | null; overrides: Partial<Record<OrgRight, OrgLevel>> | null; plan: string; name: string; region: Region; require_mfa?: boolean }
 export interface SupplierMembership { id: string; role: SupplierRole; granted: string[]; name: string; slug: string; plan: string; status: string }
 export interface Ctx {
   userId: string; email: string; name: string; country: string; region: Region; timezone: string; mfa: boolean;

@@ -87,6 +87,7 @@ export class ApiGuard implements CanActivate {
     if (area === 'org') {
       const id = req.params.orgId as string; const m = ctx.orgs.find((x) => x.id === id);
       if (!m) { await this.foreign(ctx, 'org', id); throw notFound('This company'); }
+      if (m.require_mfa && !ctx.mfa && !(o.m === 'GET' && o.path === '/v1/orgs/:orgId')) throw new ApiError(403, 'mfa_required', 'Your company requires two-step sign-in. Turn it on in Profile');
       const level = right === 'member' ? 'own' : orgLevel(m.role, right as OrgRight, m.overrides);
       if (level === 'none' || (level === 'read' && o.m !== 'GET')) throw forbidden('Your role in this company doesn’t allow this');
       ctx.org = { ...m, level };

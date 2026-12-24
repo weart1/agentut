@@ -145,9 +145,9 @@ export class Ledger implements OnModuleInit {
   async unfreeze(t: Tx, orderId: string, ref: string) {
     const h = await t.one("select * from sale_holds where order_id = $1 and status = 'frozen' for update", [orderId]);
     if (!h) return;
-    const amount = h.supplier_cents - h.reversed_cents;
-    await this.post(t, { kind: 'dispute_release', ref: ['dispute', ref], supplier: h.supplier_id, order: orderId, dedupe: `unfreeze:${ref}`, lines: [{ account: 'supplier.frozen', owner: h.supplier_id, debit: amount }, { account: 'supplier.available', owner: h.supplier_id, credit: amount }] });
-    await t.q("update sale_holds set status = 'available' where id = $1", [h.id]);
+    const amount = h.supplier_cents - h.reversed_cents; const back = h.available_at > this.clock.now() ? 'pending' : 'available';
+    await this.post(t, { kind: 'dispute_release', ref: ['dispute', ref], supplier: h.supplier_id, order: orderId, dedupe: `unfreeze:${ref}`, lines: [{ account: 'supplier.frozen', owner: h.supplier_id, debit: amount }, { account: `supplier.${back}`, owner: h.supplier_id, credit: amount }] });
+    await t.q('update sale_holds set status = $2 where id = $1', [h.id, back]);
   }
 
   /** After the hold (14 or 30 days) the money can be withdrawn. Store money also waits for the store. */

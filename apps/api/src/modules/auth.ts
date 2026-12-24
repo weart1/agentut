@@ -66,8 +66,12 @@ export class AuthService {
     return { user: u!, created: true };
   }
   /** Common end of every way to sign in. Email and social sign-in need the second factor when it is on. */
-  async finish(user: any, a: Audience, d: DeviceIn, req: Request, strong: boolean): Promise<{ mfa: string } | IssuedTokens> {
+  async finish(user: any, a: Audience, d: DeviceIn, req: Request, strong: boolean, sso = false): Promise<{ mfa: string } | IssuedTokens> {
     if (user.status === 'restricted') throw forbidden(`Your account is restricted: ${user.status_reason ?? 'contact support'}`);
+    if (a === 'app' && !sso) { // the owner keeps an emergency way in
+      const e = await this.db.s.one("select o.name from org_security s join orgs o on o.id = s.org_id join org_members m on m.org_id = o.id where m.user_id = $1 and m.status = 'active' and m.role <> 'owner' and s.sso_enforced", [user.id]);
+      if (e) throw forbidden(`${e.name} asks you to sign in through the company`);
+    }
     if (a === 'staff') {
       const s = await this.db.s.one('select * from staff where user_id = $1 and active', [user.id]);
       if (!s) throw unauthorized('We couldn’t sign you in');
