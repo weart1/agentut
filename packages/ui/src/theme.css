@@ -81,6 +81,7 @@
   button, [role='button'], summary, label:has(input) { cursor: pointer; }
   button:disabled, [aria-disabled='true'] { cursor: not-allowed; }
   a { color: inherit; text-decoration: none; }
+  p a.text-brand, [data-note] a.text-brand, li > a.text-brand:not(:only-child) { text-decoration: underline; text-underline-offset: 2px; } /* a link inside a text is seen without color too */
   dialog { margin: auto; color: inherit; }
   dialog::backdrop { background: rgb(11 18 48 / 0.4); }
   summary::-webkit-details-marker { display: none; }

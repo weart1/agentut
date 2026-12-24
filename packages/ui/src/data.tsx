@@ -26,7 +26,7 @@ export function Offline() {
 }
 export function Note({ tone = 'info', title, children, action, className }: { tone?: 'info' | 'warning' | 'danger' | 'success'; title?: ReactNode; children?: ReactNode; action?: ReactNode; className?: string }) {
   const look = { info: 'bg-accent', warning: 'bg-warning-bg text-warning', danger: 'border border-danger bg-page text-danger', success: 'bg-success-bg text-success' }[tone];
-  return <div role={tone === 'danger' ? 'alert' : undefined} className={cn('flex flex-col gap-3 rounded-card p-4 text-sm sm:flex-row sm:items-center', look, className)}><Icon name={{ info: 'info', warning: 'warn', danger: 'error', success: 'ok' }[tone]} size={20} className="sm:self-start" /><div className="min-w-0 flex-1">{title && <p className="font-semibold">{title}</p>}{children && <div className={tone === 'info' ? 'text-ink' : ''}>{children}</div>}</div>{action}</div>;
+  return <div data-note role={tone === 'danger' ? 'alert' : undefined} className={cn('flex flex-col gap-3 rounded-card p-4 text-sm sm:flex-row sm:items-center', look, className)}><Icon name={{ info: 'info', warning: 'warn', danger: 'error', success: 'ok' }[tone]} size={20} className="sm:self-start" /><div className="min-w-0 flex-1">{title && <p className="font-semibold">{title}</p>}{children && <div className={tone === 'info' ? 'text-ink' : ''}>{children}</div>}</div>{action}</div>;
 }
 
 // ---- layout of cabinets ----

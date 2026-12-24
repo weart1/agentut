@@ -92,8 +92,14 @@ function freeTime(events: { title: string; start: string; end: string }[], syste
   return lines.join('\n');
 }
 
+/** Lines of the files the supplier gave to the agent that speak about the task. */
+function supplierKnowledge(system: string, task: string): string {
+  const words = keywords(task); const found = [...system.matchAll(/<file name="([^"]+)">\n([\s\S]*?)\n<\/file>/g)].flatMap(([, file, text]) => text!.split(/\n+|(?<=[.!?])\s+/).map((line) => ({ file, line, hits: words.filter((w) => line.toLowerCase().includes(w)).length }))).filter((x) => x.hits).sort((a, b) => b.hits - a.hits).slice(0, 3);
+  return found.length ? `**From the knowledge of this agent**\n${found.map((x) => `- ${x.file}: ${firstLine(x.line, 160)}`).join('\n')}` : '';
+}
+
 function summary(out: { tool: string; input: any; error: string | null; data: any }[], task: string, system = ''): string {
-  const s: string[] = [];
+  const s: string[] = []; const own = supplierKnowledge(system, task);
   for (const x of out) {
     const d = x.data; const t = TOOL_MAP.get(x.tool);
     if (t && t.kind !== 'read') { s.push(`**${x.error ? 'Not done' : d?.preview ? 'Would do' : 'Done'}:** ${t.summary(x.input)}${x.error ? `. ${x.error}` : ''}`); continue; }
@@ -105,10 +111,11 @@ function summary(out: { tool: string; input: any; error: string | null; data: an
     else if (d?.records) s.push(`**CRM**\n${d.records.slice(0, 6).map((r: any) => `- ${r.name}: ${Object.entries(r.fields).map(([k, v]) => `${k} ${v}`).join(', ')}`).join('\n')}`);
     else if (d?.orders) s.push(`**Orders**\n${d.orders.slice(0, 6).map((r: any) => `- Order ${r.id}, ${r.customer}: ${r.status}, $${r.total}${r.items?.length ? ` (${r.items.join(', ')})` : ''}`).join('\n')}${d.low_stock?.length ? `\n- Low stock: ${d.low_stock.map((l: any) => `${l.name} (${l.left} left)`).join(', ')}` : ''}`);
     else if (d?.issues) s.push(`**Issues**\n${d.issues.slice(0, 6).map((r: any) => `- No. ${r.number} ${r.title}`).join('\n')}`);
-    else if (d?.passages && (!d.passages.length || (keywords(task).length && !keywords(task).some((w) => JSON.stringify(d.passages).toLowerCase().includes(w))))) s.push('Your files do not hold the answer to this. Add a file about it, and I will use it next time.');
+    else if (d?.passages && (!d.passages.length || (keywords(task).length && !keywords(task).some((w) => JSON.stringify(d.passages).toLowerCase().includes(w))))) s.push(own || 'Your files do not hold the answer to this. Add a file about it, and I will use it next time.');
     else if (d?.passages?.length) s.push(`**From your files**\n${d.passages.slice(0, 3).map((r: any) => `- ${r.file}: ${firstLine(r.text, 160)}`).join('\n')}`);
     else if (d?.text) s.push(`**${d.name ?? 'File'}**\n${(/\.(csv|tsv)$/i.test(d.name ?? '') && tableAnswer(d.text, task)) || firstLine(d.text, 260)}`);
     else if (d?.files) s.push(`**Files**\n${d.files.slice(0, 12).map((f: any) => `- ${f.name}`).join('\n')}`);
   }
+  if (!s.length && own) s.push(own);
   return s.length ? s.join('\n\n') : `Here is a first version for “${firstLine(task, 120)}”:\n\n1. The goal in one sentence.\n2. The three facts that matter most.\n3. The next step and who takes it.`;
 }

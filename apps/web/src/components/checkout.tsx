@@ -1,6 +1,6 @@
 'use client';
 import { COUNTRIES, fmtDate, US_STATES, usd } from '@agentut/shared';
-import { A, api, Bones, Button, ButtonLink, Check, Chip, Cover, ErrorBox, Fail, Icon, Input, Note, Radios, Select, Tag, useAct, useApi } from '@agentut/ui';
+import { A, api, Bones, Button, ButtonLink, Check, Chip, Cover, ErrorBox, Fail, Icon, Input, Note, Radios, Select, Tag, TextArea, useAct, useApi } from '@agentut/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { track } from './cookies';
 import { NeedMe, type Me } from '@/lib/me';
@@ -57,8 +57,8 @@ function Form({ q: s, me }: { q: Buy; me: Me }) {
 }
 const Line = ({ n, c, green }: { n: string; c: number; green?: boolean }) => <div className={`flex justify-between gap-4 ${green ? 'text-success' : ''}`}><dt className="min-w-0">{n}</dt><dd>{usd(c)}</dd></div>;
 function Blocked({ fail, org, plan, onSelf }: { fail: Fail; org: string; plan?: string; onSelf?: () => void }) {
-  const { act, busy } = useAct(); const [sent, setSent] = useState(false);
-  if (fail.code === 'request_needed' && org) return <div className="mx-auto flex max-w-md flex-col gap-4"><h1 className="text-title font-bold">Ask your company</h1><p>{fail.message}.</p>{sent ? <Note tone="success" title="Request sent">You get a message when somebody decides.</Note> : <Button busy={busy === 'ask'} onClick={() => act('ask', async () => { await api.post(`/v1/orgs/${org}/requests`, { agent_id: (fail.details as any)?.agent_id, plan_id: plan }); setSent(true); })}>Send a request</Button>}{onSelf && <Button look="quiet" onClick={onSelf}>Buy for myself</Button>}</div>;
+  const { act, busy } = useAct(); const [sent, setSent] = useState(false); const [why, setWhy] = useState('');
+  if (fail.code === 'request_needed' && org) { const ask = (fail.details as any)?.agent_id; return <div className="mx-auto flex max-w-md flex-col gap-4"><h1 className="text-title font-bold">Ask your company</h1><p>{fail.message}.</p>{sent ? <Note tone="success" title="Request sent">You get a message when somebody decides.</Note> : ask && <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void act('ask', async () => { await api.post(`/v1/orgs/${org}/requests`, { kind: 'purchase', agent_id: ask, plan_id: plan, reason: why.trim() }); setSent(true); }); }}><TextArea label="Why do you need it" required rows={3} minLength={3} maxLength={1000} value={why} onChange={(e) => setWhy(e.target.value)} /><Button type="submit" busy={busy === 'ask'}>Send a request</Button></form>}{onSelf && <Button look="quiet" onClick={onSelf}>Buy for myself</Button>}</div>; }
   return <div className="mx-auto max-w-md"><ErrorBox what={fail.message} /><div className="mt-4 flex justify-center"><ButtonLink look="soft" href="/explore">Back to the catalog</ButtonLink></div></div>;
 }
 /** An order that was not paid: the page of the payment system was closed or the card was declined. */

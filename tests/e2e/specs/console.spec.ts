@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { ADMIN, call, demo, fresh, open } from '../lib';
+import { ADMIN, call, demo, fresh, open, saved } from '../lib';
 
-const staff = (b: Browser, name: string) => open(b, demo(name), { base: ADMIN, audience: 'staff' });
+const staff = async (b: Browser, name: string) => (await saved(b, name, { base: ADMIN })).newPage();
 /** Fills the reason, presses the button and passes the check of the person if it is asked. */
 async function confirm(p: Page, button: string | RegExp, reason?: string) {
   const d = p.getByRole('dialog').last(); if (reason) await d.getByLabel(/Reason/).last().fill(reason); await d.getByRole('button', { name: button }).click(); const again = p.getByRole('dialog', { name: 'Confirm it’s you' });

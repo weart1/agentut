@@ -1,0 +1,37 @@
+import { AxeBuilder } from '@axe-core/playwright';
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { ADMIN, call, saved, WEB } from '../lib';
+
+/**
+ * Looks at every page the same way: DES-01 to DES-07 and WCAG 2.2 AA.
+ * No sideways scroll at five widths, one main heading, one bright button, English and dollars only, no text below 12 px, no errors in the console.
+ */
+type Group = { who: string | null; staff?: boolean; pages: Record<string, string | ((p: Page) => Promise<string>)> };
+const first = (list: string, page: (id: string) => string, pick = (x: any) => x.id) => async (p: Page) => { const r = await call(p, 'GET', list); const x = (r.items ?? r)[0]; if (!x) throw new Error(`Nothing in ${list}`); return page(pick(x)); };
+const GROUPS: Record<string, Group> = {
+  guest: { who: null, pages: { home: '/', explore: '/explore', search: '/search?q=plan%20my%20day', category: '/categories/retail', categories: '/categories', agent: '/agents/inbox-brief', supplier: first('/v1/agents?limit=1', (s) => `/suppliers/${s}`, (x) => x.supplier.slug), compare: '/compare', business: '/business', pricing: '/pricing', sell: '/sell', security: '/security', help: '/help', contact: '/contact', apps: '/apps', legal: '/legal', terms: '/legal/terms', docs: '/docs', 'docs manifest': '/docs/manifest', 'docs api': '/docs/api', report: '/report', 'sign in': '/sign-in', 'sign up': '/sign-up', recovery: '/recovery', status: '/status', missing: '/no-such-page' } },
+  buyer: { who: 'maya', pages: { overview: '/app', agents: '/app/agents', agent: first('/v1/installations', (id) => `/agents/my/${id}`), 'agent settings': first('/v1/installations', (id) => `/agents/my/${id}/settings`), setup: first('/v1/installations', (id) => `/agents/my/${id}/setup`), approvals: '/approvals', activity: '/activity', run: first('/v1/runs', (id) => `/runs/${id}`), schedules: '/schedules', access: '/access', connections: '/connections', messages: '/messages', message: first('/v1/conversations', (id) => `/messages/${id}`), orders: '/orders', order: first('/v1/orders', (id) => `/orders/${id}`), subscriptions: '/subscriptions', balance: '/balance', saved: '/saved', projects: '/projects', notifications: '/app/notifications', profile: '/app/profile', data: '/app/data', support: '/support', 'support new': '/support/new', case: first('/v1/cases', (id) => `/support/${id}`) } },
+  company: { who: 'company', pages: Object.fromEntries(['', 'people', 'agents', 'approvals', 'spend', 'connections', 'knowledge', 'policies', 'processes', 'projects', 'reports', 'audit', 'billing', 'security', 'catalog', 'settings'].map((x) => [x || 'overview', `/company/${x}`.replace(/\/$/, '')])) },
+  supplier: { who: 'quiet', pages: { ...Object.fromEntries(['', 'agents', 'agents/new', 'analytics', 'awards', 'cases', 'demand', 'messages', 'onboarding', 'orders', 'profile', 'projects', 'promotion', 'refunds', 'reviews', 'sales', 'settings', 'team', 'wallet'].map((x) => [x || 'overview', `/supplier/${x}`.replace(/\/$/, '')])), agent: first('/v1/supplier/agents', (id) => `/supplier/agents/${id}`), edit: first('/v1/supplier/agents', (id) => `/supplier/agents/${id}/edit`), lab: first('/v1/supplier/agents', (id) => `/supplier/agents/${id}/lab`) } },
+  admin: { who: 'admin', staff: true, pages: Object.fromEntries(['', 'agents', 'suppliers', 'companies', 'users', 'storefront', 'security', 'models', 'settings', 'audit', 'people', 'requests', 'access'].map((x) => [x || 'overview', `/${x}`])) },
+  moderator: { who: 'moderator', staff: true, pages: { reviews: '/reviews', content: '/content', messages: '/messages' } },
+  finance: { who: 'finance', staff: true, pages: { orders: '/orders', refunds: '/orders?tab=refunds', payouts: '/payouts', cases: '/cases', fraud: '/fraud' } },
+};
+const sessions = new Map<string, Promise<BrowserContext>>();
+const session = (b: Browser, name: string, g: Group) => { if (!sessions.has(name)) sessions.set(name, saved(b, g.who, g.staff ? { base: ADMIN } : {})); return sessions.get(name)!; };
+
+const facts = () => {
+  const seen = (e: Element) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.display !== 'none'; }; const small = new Set<string>(); const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) { const t = walk.currentNode.textContent!.trim(); const e = walk.currentNode.parentElement!; if (t && !['SCRIPT', 'STYLE', 'NOSCRIPT'].includes(e.tagName) && seen(e) && parseFloat(getComputedStyle(e).fontSize) < 12) small.add(t.slice(0, 40)); }
+  return { h1: [...document.querySelectorAll('h1')].filter((e) => e.getClientRects().length).length, bright: [...document.querySelectorAll('a,button')].filter((e) => seen(e) && getComputedStyle(e).backgroundImage.includes('gradient')).map((e) => e.textContent), small: [...small], text: document.body.innerText };
+};
+for (const [name, g] of Object.entries(GROUPS)) test.describe(name, () => { for (const [title, path] of Object.entries(g.pages)) test(title, async ({ browser }) => {
+  const c = await session(browser, name, g); const p = await c.newPage(); const base = g.staff ? ADMIN : WEB; const bad: string[] = []; const log: string[] = []; p.on('console', (m) => { if (m.type() === 'error' && !(title === 'missing' && m.text().includes('404'))) log.push(m.text().slice(0, 200)); }); p.on('pageerror', (e) => log.push(String(e).slice(0, 200)));
+  try {
+    const at = typeof path === 'string' ? path : await path(await (async () => { await p.goto(`${base}/robots.txt`); return p; })()); log.length = 0; await p.setViewportSize({ width: 1440, height: 900 }); await p.goto(base + at); await p.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => null); await expect(p.locator('h1').first()).toBeVisible();
+    const axe = async (w: number) => { for (const v of (await new AxeBuilder({ page: p }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()).violations) bad.push(`${w}: ${v.id} ${v.nodes.slice(0, 2).map((n) => n.target.join(' ')).join(' ; ')} (${v.nodes.length}) ${v.nodes[0]!.any[0]?.message ?? v.help}`.slice(0, 420)); };
+    const f = await p.evaluate(facts); if (f.h1 !== 1) bad.push(`${f.h1} main headings`); if (f.bright.length > 1) bad.push(`bright buttons: ${f.bright.join(', ')}`); if (f.small.length) bad.push(`small text: ${f.small.slice(0, 4).join(' | ')}`); const cyr = f.text.match(/.{0,20}[\u0400-\u04FF]+.{0,20}/); if (cyr) bad.push(`not English: ${cyr[0]}`); const money = f.text.match(/[€£₽¥]\s?\d|\d\s?USD|USD\s?\d/); if (money) bad.push(`not dollars: ${money[0]}`); const words = f.text.match(/guaranteed|100% safe|risk-free|playerok/i); if (words) bad.push(`word: ${words[0]}`);
+    await axe(1440); for (const width of [1024, 768, 390, 320]) { await p.setViewportSize({ width, height: 844 }); await p.waitForTimeout(120); const over = await p.evaluate(() => { const w = document.documentElement.clientWidth; const by = document.documentElement.scrollWidth - w; return by > 0 ? `${by}px: ${[...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > w + 1).slice(-1).map((e) => `${e.tagName} ${String(e.className).slice(0, 60)}`)}` : ''; }); if (over) bad.push(`${width}: sideways scroll by ${over}`); if (width === 390) await axe(390); }
+    expect([...new Set([...bad, ...log.map((x) => `console: ${x}`)])]).toEqual([]);
+  } finally { await p.close(); }
+}); });

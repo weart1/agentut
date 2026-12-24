@@ -14,7 +14,7 @@ const ROWS: Row[] = [
 export function Compare() {
   const sp = useSearchParams(); const router = useRouter(); const ids = (sp.get('ids') ?? '').split(',').filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 4); const [only, setOnly] = useState(false); const q = useApi(ids.length ? `/v1/compare?ids=${ids.join(',')}` : null, { keepPreviousData: true }); const to = (l: string[]) => router.replace(`/compare${l.length ? `?ids=${l.join(',')}` : ''}`, { scroll: false });
   const drop = (id: string) => { to(ids.filter((x) => x !== id)); sessionStorage.setItem('agt_compare', JSON.stringify(ids.filter((x) => x !== id))); };
-  if (!ids.length) return <Empty icon="compare" text="Choose agents to compare" about="Press the compare sign on a card. You can compare up to four agents." action={{ label: 'Explore agents', href: '/explore' }} />;
+  if (!ids.length) return <><h1 className="text-title font-bold">Compare agents</h1><Empty icon="compare" text="Choose agents to compare" about="Press the compare sign on a card. You can compare up to four agents." action={{ label: 'Explore agents', href: '/explore' }} /></>;
   return <Load q={q}>{(d: any) => { const rows = ROWS.filter(([, f]) => !only || new Set(d.items.map(f)).size > 1); return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-title font-bold">Compare agents</h1>{d.items.length > 1 && <Switch on={only} onChange={setOnly} label="Show differences only" />}</div>

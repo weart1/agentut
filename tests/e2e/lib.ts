@@ -12,6 +12,9 @@ export async function signIn(c: BrowserContext, email: string, o: { base?: strin
   const s = await post('/v1/auth/email/start', { email, audience }); const r = await post('/v1/auth/email/verify', { email, code: s.dev_code, audience, device, country: 'US', timezone: 'America/New_York', adult: true }); if (r.mfa_required) await post('/v1/auth/mfa', { ticket: r.ticket, code: totp() });
 }
 export async function open(browser: Browser, email: string | null, o: { base?: string; audience?: 'app' | 'staff'; width?: number } = {}): Promise<Page> { const w = o.width ?? 1440; const c = await browser.newContext({ baseURL: o.base ?? WEB, viewport: { width: w, height: w < 700 ? 844 : 900 }, reducedMotion: 'reduce', timezoneId: 'America/New_York' }); await quiet(c); if (email) await signIn(c, email, o); return c.newPage(); }
+export const stateFile = (who: string) => `.auth/${who}.json`;
+/** Opens a context of an account that `auth.setup.ts` signed in. */
+export async function saved(browser: Browser, who: string | null, o: { base?: string; width?: number } = {}) { const w = o.width ?? 1440; const c = await browser.newContext({ baseURL: o.base ?? WEB, viewport: { width: w, height: w < 700 ? 844 : 900 }, reducedMotion: 'reduce', timezoneId: 'America/New_York', ...(who ? { storageState: stateFile(who) } : {}) }); await quiet(c); return c; }
 /** The cookie notice is answered once, so it doesn't cover the page. */
 export const quiet = (c: BrowserContext) => c.addInitScript(() => { localStorage.setItem('agt_consent', JSON.stringify({ analytics: false, marketing: false, at: '' })); });
 export const fresh = () => `e2e-${randomUUID().slice(0, 12)}@demo.agentut.example`;
