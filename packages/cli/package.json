@@ -1,0 +1,14 @@
+{
+  "name": "@agentut/cli",
+  "version": "1.0.0",
+  "description": "Create, test and publish agents on Agentut",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "agentut": "dist/main.js" },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist", "README.md"],
+  "scripts": { "build": "tsc -p tsconfig.json && node -e \"require('fs').chmodSync('dist/main.js',0o755)\"", "typecheck": "tsc -p tsconfig.json --noEmit", "test": "vitest run" },
+  "dependencies": { "@agentut/shared": "workspace:*", "yaml": "^2.9.1" },
+  "devDependencies": { "@agentut/sdk": "workspace:*", "@types/node": "^22.0.0", "typescript": "~5.9.3", "vitest": "^5.1.2" }
+}

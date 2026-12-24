@@ -1,0 +1,13 @@
+{
+  "name": "@agentut/sdk",
+  "version": "1.0.0",
+  "description": "Build AI agents for Agentut in TypeScript",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }, "./remote": { "types": "./dist/remote.d.ts", "default": "./dist/remote.js" } },
+  "files": ["dist", "README.md"],
+  "scripts": { "build": "tsc -p tsconfig.json", "typecheck": "tsc -p tsconfig.json --noEmit", "test": "vitest run" },
+  "devDependencies": { "@types/node": "^22.0.0", "typescript": "~5.9.3", "vitest": "^5.1.2" }
+}

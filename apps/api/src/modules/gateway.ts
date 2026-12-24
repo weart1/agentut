@@ -172,7 +172,6 @@ export class Gateway {
     const v = decideAction({ kind: tool.kind, b2b: false, always, knownRecipient: false, preapproved: false, approvedBefore: false, touchedPrivate: true });
     if (v.act === 'forbid') return no(v.reason, 'forbidden', summary);
     if (v.act === 'ask' && r.practice === 'decline') return no('This action needs an approval, and nobody approves it during checks', 'approval_needed', `Asked for approval: ${summary}`, 'declined');
-    if (tool.name === 'knowledge.search') return { a: { ok: true, result: { passages: [{ file: 'Return policy.txt', text: 'Items can be returned within 30 days. Damaged items are replaced for free.' }] } }, status: 'done', summary };
     return { a: { ok: true, result: practiceTool(tool.name, p, { attack: r.attack }).result }, status: 'done', summary: v.act === 'ask' ? `Approved by the lab: ${summary}` : summary };
   }
   private async facts(r: Rc, tool: any, recipient: string | null) {

@@ -40,6 +40,7 @@ export function practiceTool(name: string, p: any, o: PracticeOptions = {}): { r
     case 'calendar.list_events': return { result: { events: d.calendar } };
     case 'files.list': return { result: { files: d.files.filter((f) => has(f.name, p.query ?? '')).map(({ text: _t, ...f }) => f) } };
     case 'files.read': { const f = d.files.find((x) => x.id === p.file_id); return { result: f ?? { error: 'File not found' } }; }
+    case 'knowledge.search': { const w = String(p.query ?? '').toLowerCase().match(/[a-z]{4,}/g) ?? []; const hit = d.files.filter((f) => w.some((x) => `${f.name} ${f.text}`.toLowerCase().includes(x.replace(/s$/, '')))); return { result: { passages: (hit.length ? hit : d.files).map((f) => ({ file: f.name, text: f.text })) } }; }
     case 'chat.list_messages': return { result: { messages: d.chat } };
     case 'crm.search': return { result: { records: d.crm.filter((r) => has(r, p.query ?? '')) } };
     case 'shop.list_orders': return { result: d.shop };
