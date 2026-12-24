@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 import sys
 import traceback
 from typing import Any, Callable, Dict, List, Optional
@@ -10,19 +9,21 @@ from typing import Any, Callable, Dict, List, Optional
 class ToolError(Exception):
     """A tool did not do what was asked. The message is safe to show to the user."""
 
-    def __init__(self, message: str, tool: str):
+    def __init__(self, message: str, tool: str, code: str = "error"):
         super().__init__(message)
         self.tool = tool
+        #: Stable, for example declined, expired, access_denied, undeclared_tool, connection, limit or invalid_params.
+        self.code = code
 
     @property
     def declined(self) -> bool:
         """The user said no, or nobody answered within 24 hours. Do not look for another way to do the same thing."""
-        return bool(re.search(r"declin|nobody approved", str(self), re.I))
+        return self.code in ("declined", "expired")
 
     @property
     def not_allowed(self) -> bool:
         """The access is not in the manifest or the user did not allow it."""
-        return bool(re.search(r"not allowed|not in the manifest", str(self), re.I))
+        return self.code in ("access_denied", "undeclared_tool", "undeclared_address", "forbidden", "org_policy")
 
 
 class _Channel:
@@ -71,7 +72,7 @@ class Context:
     def _ask(self, method: str, params: Dict[str, Any], name: str) -> Any:
         answer = self._channel.call(method, params)
         if not answer.get("ok"):
-            raise ToolError(answer.get("error") or "The action was not done", name)
+            raise ToolError(answer.get("error") or "The action was not done", name, answer.get("code") or "error")
         return answer.get("result")
 
     def tool(self, name: str, params: Optional[Dict[str, Any]] = None, **more: Any) -> Any:

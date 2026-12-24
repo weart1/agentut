@@ -50,7 +50,7 @@ class RuntimeTest(unittest.TestCase):
                     ctx.tool("mail.send", to="a@b.co", subject="Hi", body="Hi")
                 except ToolError as e:
                     return "declined" if e.declined else "other"
-        """, [{"ok": False, "error": "The user declined this action"}])
+        """, [{"ok": False, "error": "The user declined this action", "code": "declined"}])
         self.assertEqual(seen[-1]["output"], "declined")
 
     def test_failure_is_reported(self):

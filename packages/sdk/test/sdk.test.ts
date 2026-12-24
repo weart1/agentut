@@ -20,7 +20,7 @@ describe('sandbox protocol', () => {
     const seen = await play("import { agent } from '@agentut/sdk';\nagent(async (ctx) => { console.log('noise'); ctx.progress('Reading'); const [a, b] = await Promise.all([ctx.tool('mail.list', { max: 2 }), ctx.ask('Hello')]); return `${ctx.settings.tone} ${a.items.length} ${b}`; });", (m) => m.method === 'tools.call' ? { ok: true, result: { items: [1, 2] } } : { ok: true, result: { content: [{ type: 'text', text: 'Hi' }], stop_reason: 'end_turn' } });
     expect(seen.map((m) => m.method)).toEqual(['progress', 'tools.call', 'model.complete', 'finish']); expect(seen.at(-1).output).toBe('short 2 Hi');
   });
-  it('tells a declined action from an error', async () => { const seen = await play("import { agent } from '@agentut/sdk';\nagent(async (ctx) => { try { await ctx.tool('mail.send', {}); } catch (e) { return e.declined ? 'declined' : 'other'; } });", () => ({ ok: false, error: 'The user declined this action' })); expect(seen.at(-1).output).toBe('declined'); });
+  it('tells a declined action from an error', async () => { const seen = await play("import { agent } from '@agentut/sdk';\nagent(async (ctx) => { try { await ctx.tool('mail.send', {}); } catch (e) { return e.declined ? 'declined' : 'other'; } });", () => ({ ok: false, error: 'The user declined this action', code: 'declined' })); expect(seen.at(-1).output).toBe('declined'); });
   it('reports a failure', async () => { const seen = await play("import { agent } from '@agentut/sdk';\nagent(() => { throw new Error('No column price'); });", () => ({})); expect(seen.at(-1)).toEqual({ method: 'fail', message: 'No column price' }); });
 });
 describe('remote agent', () => {

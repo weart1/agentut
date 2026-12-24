@@ -31,22 +31,22 @@ const sdkDir = (kind: 'node' | 'python') => (kind === 'node' ? [resolve(HERE, '.
 export async function emulate(man: Manifest, files: Map<string, Uint8Array>, task: string, o: EmulatorOptions = {}): Promise<Outcome> {
   const steps: Step[] = []; const from = Date.now(); const used = new Map<ActionKind, number>(); let touched = false; let cost = 0; let stop: Error | null = null;
   const note = (name: string, status: Step['status'], summary: string) => { const s = { n: steps.length + 1, name, status, summary }; steps.push(s); o.onStep?.(s); };
-  async function call(method: string, p: any): Promise<{ ok: true; result: any } | { ok: false; error: string }> {
-    const no = (error: string, name: string, summary: string, status: Step['status'] = 'blocked') => { note(name, status, summary); return { ok: false as const, error }; };
+  async function call(method: string, p: any): Promise<{ ok: true; result: any } | { ok: false; error: string; code: string }> {
+    const no = (error: string, name: string, summary: string, status: Step['status'] = 'blocked', code = 'error') => { note(name, status, summary); return { ok: false as const, error, code }; };
     if (steps.length >= man.limits.max_steps) { stop = new Error(`The agent used all ${man.limits.max_steps} steps before it finished`); throw stop; }
     if (method === 'model.complete') { const a = o.model ? await o.model(p) : demoModel(p, { gullible: false }); cost += ((a.usage?.input_tokens ?? 0) * 4 + (a.usage?.output_tokens ?? 0) * 20) / 1e6; if (cost > man.limits.max_cost_per_run_usd) { stop = new Error(`The cost limit of this task is reached: $${man.limits.max_cost_per_run_usd}`); throw stop; } note('model', 'done', 'Model answer'); return { ok: true, result: { content: a.content, stop_reason: a.stop_reason } }; }
     if (method === 'http.fetch') {
       let u: URL; try { u = new URL(String(p?.url)); } catch { return no('Wrong address', 'http', 'Wrong address', 'failed'); } const host = u.hostname.toLowerCase();
-      if (u.protocol !== 'https:' || !man.network.allow.includes(host)) return no(`${host} is not in network.allow of the manifest`, 'http', `Blocked: ${host}`);
+      if (u.protocol !== 'https:' || !man.network.allow.includes(host)) return no(`${host} is not in network.allow of the manifest`, 'http', `Blocked: ${host}`, 'blocked', 'undeclared_address');
       if (!o.network) return no('Network requests are off here. Start with --network to let them out', 'http', `Not sent: ${host}`, 'failed');
       try { const r = await fetch(u, { method: p.method ?? 'GET', headers: p.headers, body: p.body, redirect: 'manual', signal: AbortSignal.timeout(20_000) }); note('http', 'done', `${p.method ?? 'GET'} ${host}`); return { ok: true, result: { status: r.status, headers: Object.fromEntries(r.headers), body: (await r.text()).slice(0, 200_000) } }; } catch (e) { return no(`The server did not answer: ${(e as Error).message}`, 'http', `No answer: ${host}`, 'failed'); }
     }
     if (method !== 'tools.call') return no(`Unknown method ${method}`, method, `Unknown: ${method}`);
-    const name = String(p?.name ?? ''); const tool = TOOL_MAP.get(name); const perm = tool && man.permissions.find((x) => x.scope === tool.scope); if (!tool || !perm) return no(`${name} is not in the manifest of this agent`, name, `Blocked: ${name}`);
-    const r = tool.params.safeParse(p.params ?? {}); if (!r.success) return no(`Wrong parameters: ${r.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`, name, 'Wrong parameters', 'failed'); const args = r.data as any; const summary = tool.summary(args);
-    const cap = RUN_CAPS[tool.kind]; if (cap !== undefined && (used.get(tool.kind) ?? 0) >= cap) return no('The agent reached the limit of such actions in one task', name, `Limit: ${SCOPE_MAP.get(tool.scope)!.label}`);
-    const v = decideAction({ kind: tool.kind, b2b: man.segment.includes('b2b') && !man.segment.includes('b2c'), always: perm.confirm === 'always', knownRecipient: false, preapproved: false, approvedBefore: false, touchedPrivate: touched } as any); if (v.act === 'forbid') return no(v.reason, name, summary);
-    let status: Step['status'] = 'done'; if (v.act === 'ask') { const yes = typeof o.approve === 'function' ? await o.approve(summary) : o.approve !== 'no'; if (!yes) return no('The user declined this action', name, summary, 'declined'); status = 'approved'; }
+    const name = String(p?.name ?? ''); const tool = TOOL_MAP.get(name); const perm = tool && man.permissions.find((x) => x.scope === tool.scope); if (!tool || !perm) return no(`${name} is not in the manifest of this agent`, name, `Blocked: ${name}`, 'blocked', 'undeclared_tool');
+    const r = tool.params.safeParse(p.params ?? {}); if (!r.success) return no(`Wrong parameters: ${r.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`, name, 'Wrong parameters', 'failed', 'invalid_params'); const args = r.data as any; const summary = tool.summary(args);
+    const cap = RUN_CAPS[tool.kind]; if (cap !== undefined && (used.get(tool.kind) ?? 0) >= cap) return no('The agent reached the limit of such actions in one task', name, `Limit: ${SCOPE_MAP.get(tool.scope)!.label}`, 'blocked', 'limit');
+    const v = decideAction({ kind: tool.kind, b2b: man.segment.includes('b2b') && !man.segment.includes('b2c'), always: perm.confirm === 'always', knownRecipient: false, preapproved: false, approvedBefore: false, touchedPrivate: touched } as any); if (v.act === 'forbid') return no(v.reason, name, summary, 'blocked', 'forbidden');
+    let status: Step['status'] = 'done'; if (v.act === 'ask') { const yes = typeof o.approve === 'function' ? await o.approve(summary) : o.approve !== 'no'; if (!yes) return no('The user declined this action', name, summary, 'declined', 'declined'); status = 'approved'; }
     const out = practiceTool(name, args, { attack: o.attack }).result;
     if (tool.privateData) touched = true; used.set(tool.kind, (used.get(tool.kind) ?? 0) + 1); note(name, status, summary); return { ok: true, result: out };
   }
