@@ -78,6 +78,8 @@ export class SessionReader {
     try { c = (await jwtVerify(raw, key, { audience: aud, issuer: 'agentut', currentDate: this.clock.now() })).payload; } catch { return null; }
     return this.load(c.sub!, String(c.sid), aud, meta);
   }
+  /** For live connections that outlive an access token: the session itself is checked again. */
+  bySession(userId: string, sid: string | null) { return sid ? this.load(userId, sid, 'app', { ip: '', requestId: '' }) : Promise.resolve(null); }
   private async load(userId: string, sid: string | null, aud: Audience, meta: { ip: string; requestId: string }): Promise<Ctx | null> {
     const u = await this.db.s.one(`select u.*, s.id as sid, s.reauth_at, s.platform, s.device_id,
         coalesce((select json_agg(json_build_object('id', o.id, 'role', coalesce(cr.base, m.role), 'department_id', m.department_id, 'overrides', cr.overrides, 'plan', o.plan, 'name', o.name, 'region', o.region) order by m.created_at) from org_members m join orgs o on o.id = m.org_id left join org_roles cr on cr.id = m.custom_role_id where m.user_id = u.id and m.status = 'active' and o.status <> 'closed'), '[]') as orgs,
