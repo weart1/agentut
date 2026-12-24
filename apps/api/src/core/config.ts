@@ -6,7 +6,7 @@ const schema = z.object({
   PORT: z.coerce.number().default(4000),
   ADMIN_PORT: z.coerce.number().default(4001),
   WEB_URL: z.string().url().default('http://localhost:3000'),
-  ADMIN_URL: z.string().url().default('http://localhost:3001'),
+  ADMIN_URL: z.string().url().default('http://localhost:3003'),
   STATUS_URL: z.string().url().default('http://localhost:3002'),
   API_URL: z.string().url().default('http://localhost:4000'),
   CONTENT_URL: z.string().url().default('http://localhost:4000'),

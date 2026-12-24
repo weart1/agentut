@@ -1,7 +1,7 @@
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { createHmac, randomUUID } from 'node:crypto';
 
-export const WEB = process.env.WEB_URL ?? 'http://localhost:3000'; export const ADMIN = process.env.ADMIN_URL ?? 'http://localhost:3001';
+export const WEB = process.env.WEB_URL ?? 'http://localhost:3000'; export const ADMIN = process.env.ADMIN_URL ?? 'http://localhost:3003';
 export const demo = (name: string) => `${name}@demo.agentut.example`;
 const SECRET = 'JBSWY3DPEHPK3PXP';
 /** The code of the authenticator app for the demo accounts. */

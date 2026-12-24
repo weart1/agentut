@@ -53,6 +53,7 @@ create function forbid_change() returns trigger language plpgsql as $$ begin rai
 create function audit_chain() returns trigger language plpgsql security definer as $$
 declare last text; begin
   perform pg_advisory_xact_lock(7001);
+  new.id := nextval(pg_get_serial_sequence('audit_log', 'id')); -- the number is taken under the lock: parallel writers must not change the order of the chain
   select hash into last from audit_log order by id desc limit 1;
   new.prev_hash := coalesce(last, '');
   new.hash := encode(sha256(convert_to(concat_ws('|', new.prev_hash, new.at, new.actor_type, new.actor_id, new.org_id, new.action, new.object_type, new.object_id, new.result, new.reason, new.before::text, new.after::text), 'utf8')), 'hex');
