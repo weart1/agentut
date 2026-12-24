@@ -8,3 +8,7 @@ create table sandbox_charges (session_id text primary key, payment_id uuid, lice
 alter table sandbox_charges enable row level security;
 create policy service_all on sandbox_charges to agentut_service using (true) with check (true);
 grant select, insert, update, delete on sandbox_charges to agentut_service;
+alter table licenses add column runs_reset_at timestamptz;
+alter table licenses add column pending_price_cents int;
+alter table orders add column parent_id uuid references orders(id);
+create index on orders (parent_id) where parent_id is not null;

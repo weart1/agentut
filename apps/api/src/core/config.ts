@@ -25,6 +25,8 @@ const schema = z.object({
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().default('whsec_dev_only'),
   STRIPE_TAX: bool.default(false),
+  /** 'vies' asks the official EU and UK registers; 'offline' checks the format only and is refused in production. */
+  VAT_PROVIDER: z.enum(['vies', 'offline']).default('offline'),
   CRYPTO_ENABLED: bool.default(false),
   CRYPTO_PARTNER_URL: z.string().optional(),
   CRYPTO_WEBHOOK_SECRET: z.string().default('crypto_dev_only'),
@@ -63,6 +65,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (c.JWT_SECRET.startsWith('dev-only')) bad.push('JWT_SECRET');
     if (!c.KMS_KEY_ARN && !env.KMS_LOCAL_KEY) bad.push('KMS_KEY_ARN');
     if (c.PAYMENT_MODE === 'sandbox') bad.push('PAYMENT_MODE');
+    if (c.VAT_PROVIDER === 'offline') bad.push('VAT_PROVIDER');
     if (c.STRIPE_WEBHOOK_SECRET === 'whsec_dev_only') bad.push('STRIPE_WEBHOOK_SECRET');
     if (c.CRYPTO_ENABLED && c.CRYPTO_PARTNER_URL && c.CRYPTO_WEBHOOK_SECRET === 'crypto_dev_only') bad.push('CRYPTO_WEBHOOK_SECRET');
     if (!c.SIGNING_BUILD_KEY || !c.SIGNING_RELEASE_KEY) bad.push('SIGNING_*_KEY');

@@ -63,8 +63,8 @@ export class Ledger implements OnModuleInit {
   async isNewSupplier(id: string, t: Tx) { return !(await t.one("select 1 from payouts where supplier_id = $1 and status = 'paid' limit 1", [id])); }
 
   /** One sale of an agent, exactly as in the "Postings for a card payment" table. */
-  async postSale(t: Tx, o: any, p: { channel: Channel; feeCents: number; paymentId?: string | null; runReserveCents: number; periodEnd: Date | null; frozen?: boolean; storePaid?: boolean }) {
-    const rate = await this.rateFor(o.supplier_id, t);
+  async postSale(t: Tx, o: any, p: { channel: Channel; feeCents: number; paymentId?: string | null; runReserveCents: number; periodEnd: Date | null; frozen?: boolean; storePaid?: boolean; rateBps?: number; availableAt?: Date }) {
+    const rate = p.rateBps ?? await this.rateFor(o.supplier_id, t);
     const room = Math.max(0, o.total_cents - o.tax_cents - p.feeCents);
     const reserve = Math.min(p.runReserveCents, room);
     const s = splitSale({ gross: o.total_cents, tax: o.tax_cents, channelFee: p.feeCents, runCost: reserve, rateBps: rate });
@@ -77,7 +77,7 @@ export class Ledger implements OnModuleInit {
     });
     if (!posted) return null;
     const days = (await this.isNewSupplier(o.supplier_id, t)) ? HOLD_DAYS_NEW : HOLD_DAYS;
-    const hold = await t.insert('sale_holds', { order_id: o.id, payment_id: p.paymentId, supplier_id: o.supplier_id, agent_id: o.agent_id, channel: p.channel, gross_cents: o.total_cents, tax_cents: o.tax_cents, fee_cents: p.feeCents, run_reserve_cents: reserve, commission_cents: s.commission, supplier_cents: s.supplier, rate_bps: rate, available_at: this.clock.in(days * DAY), store_paid: p.storePaid ?? !cash.endsWith('store'), status: p.frozen ? 'frozen' : 'pending', period_end: p.periodEnd });
+    const hold = await t.insert('sale_holds', { order_id: o.id, payment_id: p.paymentId, supplier_id: o.supplier_id, agent_id: o.agent_id, channel: p.channel, gross_cents: o.total_cents, tax_cents: o.tax_cents, fee_cents: p.feeCents, run_reserve_cents: reserve, commission_cents: s.commission, supplier_cents: s.supplier, rate_bps: rate, available_at: p.availableAt ?? this.clock.in(days * DAY), store_paid: p.storePaid ?? !cash.endsWith('store'), status: p.frozen ? 'frozen' : 'pending', period_end: p.periodEnd });
     await this.addSales(t, o.supplier_id, o.total_cents - o.tax_cents);
     return { hold, split: s, rate };
   }
