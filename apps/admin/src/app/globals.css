@@ -1,0 +1,4 @@
+@import '@agentut/ui/theme.css';
+@source '../**/*.tsx';
+/* The console has no movement and no gradients. */
+@layer base { *, *::before, *::after { animation: none !important; transition: none !important; } }

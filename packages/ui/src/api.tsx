@@ -85,7 +85,7 @@ export function ApiProvider({ audience = 'app', children }: { audience?: Audienc
   return <Me.Provider value={{ aud: audience }}><SWRConfig value={{ revalidateOnFocus: true, shouldRetryOnError: (e: any) => e?.status === 0 || e?.status >= 500, errorRetryCount: 3, dedupingInterval: 1500 }}>{children}<Dialog open={!!ask} onClose={() => end(false)} title="Confirm it’s you">{ask && <Reauth onDone={() => end(true)} />}</Dialog></SWRConfig></Me.Provider>;
 }
 function Reauth({ onDone }: { onDone: () => void }) {
-  const me = useApi('/v1/me'); const [code, setCode] = useState(''); const [sent, setSent] = useState<{ dev_code?: string } | null>(null); const { act, busy, error } = useAct(); const totp = me.data?.totp_enabled; const keys = me.data?.passkeys > 0;
+  const staff = useAudience() === 'staff'; const me = useApi(staff ? '/v1/staff/me' : '/v1/me'); const [code, setCode] = useState(''); const [sent, setSent] = useState<{ dev_code?: string } | null>(null); const { act, busy, error } = useAct(); const totp = me.data?.totp_enabled; const keys = me.data?.passkeys > 0;
   const key = () => act('key', async () => { const o = await api.post('/v1/auth/reauth/start', { method: 'passkey' }); const response = await startAuthentication({ optionsJSON: o.options }); await api.post('/v1/auth/reauth', { method: 'passkey', id: o.id, response }); onDone(); }, { quiet: true });
   const send = () => act('send', async () => setSent(await api.post('/v1/auth/reauth/start', { method: 'email' })), { quiet: true });
   const check = () => act('check', async () => { await api.post('/v1/auth/reauth', { method: totp ? 'totp' : 'email', code: code.trim() }); onDone(); }, { quiet: true });

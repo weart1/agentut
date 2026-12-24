@@ -1,0 +1,8 @@
+{
+  "name": "@agentut/status",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Status page. It has no dependencies and runs on another host, so it works when the platform does not.",
+  "scripts": { "dev": "node src/server.mjs", "start": "node src/server.mjs", "test": "node --test \"test/*.test.mjs\"" }
+}
