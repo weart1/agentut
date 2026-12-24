@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { gunzipSync } from 'node:zlib';
+import { readTgz } from '@agentut/shared/pack';
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { config } from '../core/config.js';
 
@@ -17,29 +17,6 @@ export interface SandboxHandle { send(m: unknown): void; kill(why: ExitReason): 
 export interface SandboxDriver { readonly id: string; start(s: SandboxSpec, onMessage: (m: any) => void): Promise<SandboxHandle>; check(): Promise<string | null> }
 export const DEFAULT_LIMITS: SandboxLimits = { seconds: 120, memoryMb: 512, diskMb: 1024 };
 const MAX_LINE = 4_000_000;
-
-/** Reads a .tgz without running anything from it. Links, devices and paths that leave the folder are refused. */
-export function readTgz(tgz: Buffer, max = { files: 2000, bytes: 60_000_000 }): Map<string, Buffer> {
-  let tar: Buffer; try { tar = gunzipSync(tgz, { maxOutputLength: max.bytes + 10_000_000 }); } catch { throw new Error('The archive is damaged or too large'); }
-  const files = new Map<string, Buffer>(); let total = 0; let longName: string | null = null;
-  for (let at = 0; at + 512 <= tar.length;) {
-    const h = tar.subarray(at, at + 512); if (h.every((b) => b === 0)) break;
-    const str = (o: number, n: number) => { const s = h.subarray(o, o + n); const z = s.indexOf(0); return s.subarray(0, z < 0 ? n : z).toString('utf8'); };
-    const sum = h.reduce((a, b, i) => a + (i >= 148 && i < 156 ? 32 : b), 0); if (sum !== parseInt(str(148, 8).trim() || '0', 8)) throw new Error('The archive is damaged');
-    const size = parseInt(str(124, 12).trim() || '0', 8); const type = str(156, 1) || '0'; const magic = str(257, 5); if (!Number.isFinite(size) || size < 0 || at + 512 + size > tar.length) throw new Error('The archive is damaged');
-    const data = tar.subarray(at + 512, at + 512 + size); at += 512 + Math.ceil(size / 512) * 512;
-    if (type === 'L') { longName = data.toString('utf8').replace(/\0+$/, ''); continue; }
-    if (type === 'x' || type === 'g') { const p = /\d+ path=([^\n]+)\n/.exec(data.toString('utf8')); if (type === 'x' && p) longName = p[1]; continue; }
-    let name = longName ?? (magic === 'ustar' && str(345, 155) ? `${str(345, 155)}/${str(0, 100)}` : str(0, 100)); longName = null;
-    if (type === '5') continue;
-    if (type !== '0') throw new Error(`The archive holds a link or a special file: ${name}`);
-    name = name.replace(/^\.\//, '').replace(/^package\//, '');
-    if (!name || name.startsWith('/') || name.includes('\\') || name.split('/').some((p) => p === '..' || p === '') || /[\0-\x1f]/.test(name)) throw new Error(`The archive holds a wrong path: ${name.slice(0, 80)}`);
-    total += size; if (files.size >= max.files || total > max.bytes) throw new Error('The archive is too large');
-    files.set(name, Buffer.from(data));
-  }
-  return files;
-}
 
 /** The SDK that lives inside the sandbox. The package never brings its own copy. */
 const SDK_ROOT = [process.env.AGENTUT_SDK_DIR, resolve(dirname(fileURLToPath(import.meta.url)), '../../../../packages'), '/srv/sdk'].find((d) => d && existsSync(join(d, 'sdk'))) ?? '';
