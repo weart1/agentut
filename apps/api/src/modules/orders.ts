@@ -33,7 +33,7 @@ export const orderBody = z.strictObject({
 });
 export type OrderIn = z.infer<typeof orderBody>;
 interface Item { agent: any; plan: any; list: number; net: number; seats: number }
-export interface Quote { title: string; subtitle: string; model: PriceModel | 'credits' | 'platform_plan'; list_cents: number; discount_cents: number; discount_label: string | null; net_cents: number; tax_cents: number; tax_label: string; total_cents: number; tax_kind: TaxQuote['kind']; tax_rate_bps: number; period: 'month' | 'year' | null; months: number; seats: number; renews_at: string | null; renew_cents: number | null; country: string; state: string | null; region: string; withdrawal_right: boolean; vat: string | null; needs_payment: boolean; requires_run_credits: number | null; methods: { id: string; label: string; available: boolean; reason?: string }[]; usd_notice: string | null; items: { agent_id: string; name: string; net_cents: number }[] }
+export interface Quote { title: string; subtitle: string; model: PriceModel | 'credits' | 'platform_plan'; list_cents: number; discount_cents: number; discount_label: string | null; net_cents: number; tax_cents: number; tax_label: string; total_cents: number; tax_kind: TaxQuote['kind']; tax_rate_bps: number; period: 'month' | 'year' | null; months: number; seats: number; renews_at: string | null; renew_cents: number | null; country: string; state: string | null; region: string; withdrawal_right: boolean; vat: string | null; needs_payment: boolean; requires_run_credits: number | null; methods: { id: string; label: string; available: boolean; reason?: string }[]; usd_notice: string | null; items: { agent_id: string; name: string; net_cents: number; slug: string; icon: string; cover: string; cover_url: string | null; supplier: string; plan_id: string; plan: string; runs: number | null; overage_cents: number | null; trial_days: number }[] }
 
 @Injectable()
 export class Orders implements OnModuleInit {
@@ -126,7 +126,7 @@ export class Orders implements OnModuleInit {
       title, subtitle, model, list_cents: list, discount_cents: list - net, discount_label: label, net_cents: net, tax_cents: tax.taxCents, tax_label: tax.label, total_cents: tax.totalCents, tax_kind: tax.kind, tax_rate_bps: tax.rateBps,
       period: recurring ? i.period : null, months: i.months, seats: items[0]?.seats ?? i.seats, renews_at: renewsAt?.toISOString() ?? null, renew_cents: renew === null ? null : taxed(renew), country, state, region: regionOf(country), withdrawal_right: !business && hasWithdrawalRight(country), vat: number, needs_payment: tax.totalCents > 0,
       requires_run_credits: model === 'usage' || model === 'per_result' ? items[0].plan.price_month : null, methods: await this.methods(t, ctx, tax.totalCents, cn, !!org, items[0]?.agent ?? null, i),
-      usd_notice: country === 'US' ? null : 'Charged in USD. Your bank may convert the amount and add a fee', items: items.map((x) => ({ agent_id: x.agent.id, name: x.agent.name, net_cents: x.net })),
+      usd_notice: country === 'US' ? null : 'Charged in USD. Your bank may convert the amount and add a fee', items: items.map((x) => ({ agent_id: x.agent.id, name: x.agent.name, net_cents: x.net, slug: x.agent.slug, icon: x.agent.icon, cover: x.agent.cover, cover_url: x.agent.cover_url, supplier: x.agent.supplier_name, plan_id: x.plan.id, plan: x.plan.name, runs: x.plan.runs, overage_cents: x.plan.overage_credits ?? null, trial_days: x.plan.trial_days ?? 0 })),
     };
     return { q, items, promo: promo?.row ?? null, upgrade, vatState, org };
   }
@@ -321,7 +321,8 @@ export class Orders implements OnModuleInit {
     if (o.org_id) await t.q('insert into license_seats (license_id, user_id, assigned_by) values ($1,$2,$2) on conflict do nothing', [l.id, o.user_id]);
     await t.q('update agents set installs = installs + 1 where id = $1', [o.agent_id]);
     await this.sale(t, o, p, runs * (plan.model === 'run_pack' ? 1 : months), end);
-    return l.id;
+    // The bought agent appears in My agents on every device without a visit to the order page.
+    await this.jobs.add('installation.first', { license: l.id, user: o.user_id }, { tx: t }); return l.id;
   }
   private async applyPlatformPlan(t: Tx, o: any, p: { channel: Channel; feeCents: number }) {
     const until = addMonths(this.clock.now(), o.period === 'year' ? 12 : 1); const id = o.meta.platform_plan;

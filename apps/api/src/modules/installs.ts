@@ -31,6 +31,7 @@ export class Installs implements OnModuleInit {
   constructor(private readonly db: Db, private readonly clock: Clock, private readonly jobs: Jobs, private readonly notify: Notify, private readonly audit: Audit, private readonly content: ContentStore, private readonly runs: Runs, private readonly connectors: Connectors, private readonly bus: Bus) {}
   onModuleInit() {
     this.jobs.every('schedules.tick', 30, () => this.tick());
+    this.jobs.handle('installation.first', (p) => this.first(p.license, p.user));
     this.jobs.every('installations.updates', 900, () => this.updates());
   }
   /** The owner of an installation. In a company only people with the right level may change it. */
@@ -54,6 +55,12 @@ export class Installs implements OnModuleInit {
       const pin = l.org_id ? await t.one('select version from org_agent_policy where org_id = $1 and agent_id = $2 and version is not null', [l.org_id, l.agent_id]) : null; const pv = pin ? await t.one("select id from agent_versions where agent_id = $1 and version = $2 and status = 'released'", [l.agent_id, pin.version]) : null;
       return t.insert('installations', { user_id: ctx.userId, org_id: l.org_id, license_id: l.id, agent_id: l.agent_id, version_id: pv?.id ?? v.id, settings: { ...settingDefaults(v.manifest), ...(tpl?.settings ?? {}) }, region, retention_days: pol?.retention_days ?? u.history_days ?? null, department_id: l.org_id ? (await t.one('select department_id from org_members where org_id = $1 and user_id = $2', [l.org_id, ctx.userId]))?.department_id : null });
     });
+  }
+  /** Runs right after a payment. A buyer who was faster gets the same installation. */
+  private async first(license: string, user: string) {
+    const ctx = await this.db.s.one('select u.id, u.region, m.org_id from licenses l join users u on u.id = $2 left join org_members m on m.org_id = l.org_id and m.user_id = u.id where l.id = $1', [license, user]); if (!ctx) return;
+    try { await this.create({ userId: ctx.id, region: ctx.region, orgs: ctx.org_id ? [{ id: ctx.org_id }] : [] } as unknown as Ctx, license); } catch (e) { if (!(e instanceof ApiError)) throw e; }
+    this.bus.publish(`user:${user}`, { kind: 'order', id: license });
   }
   async history(t: Tx, i: any, by: string | null, before: unknown, after: unknown) { await t.insert('installation_history', { installation_id: i.id, user_id: i.user_id, org_id: i.org_id, changed_by: by, before, after }, ''); }
 

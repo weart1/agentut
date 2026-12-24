@@ -1,5 +1,6 @@
 import { storefrontBlocks, type StorefrontBlock } from '@agentut/shared';
 import { DAY } from '../core/clock.js';
+import { Vault } from '../core/vault.js';
 import { Billing } from '../modules/billing.js';
 import { Catalog } from '../modules/catalog.js';
 import { Ledger } from '../modules/ledger.js';
@@ -93,6 +94,8 @@ export async function seed(k: Stand, log: (s: string) => void) {
     { id: 'sell', type: 'sell', title: 'Build an agent and sell it here', text: 'Keep 90% of your first $10,000 in sales. We take care of payments, taxes and safe runs.', button: 'Start selling' },
   ]); await k.db.s.insert('storefront', { version: 1, blocks: JSON.stringify(blocks), status: 'published', author: staff.editor.id }); await q("insert into bundles (slug, name, about, category, agent_ids, discount_bps) values ('calm-morning', 'Calm morning', 'A plan for the day, a short look at your mail and a menu for the week.', 'planning', $1, 1500), ('small-shop', 'Small shop', 'Forecast stock, sort returns and answer shoppers.', 'online-stores', $2, 2000)", [['Daybreak', 'Inbox Brief', 'Meal Week'].map((x) => by(x).row.id), ['Shelf Forecast', 'Returns Desk', 'Counter Reply'].map((x) => by(x).row.id)]);
 
+  // The second step of demo accounts is an authenticator with a public secret, so a person can look at every cabinet.
+  for (const u of await k.db.s.q("select id from users where totp_enabled and totp_secret_id is null")) await k.db.s.q('update users set totp_secret_id = $2 where id = $1', [u.id, await k.get(Vault).put(`user:${u.id}`, 'totp', DEMO_TOTP)]);
   log('work for suppliers and employees'); await k.renew(quiet); await quiet.post('/v1/supplier/payouts', {}).catch(() => null); await quiet.post('/v1/supplier/promo-codes', { code: 'QUIET20', percent: 20, max_uses: 200, expires_at: new Date(k.clock.ms() + 120 * DAY).toISOString() });
   for (const p of ['finance', 'finance2']) await k.sign(staff[p].user, 'staff').then((x) => { staff[p].token = x.token; }); const batch = await staff.finance.post('/v1/staff/payout-batches', { reason: 'Weekly payouts' }).catch(() => null); if (batch?.request_id) { await staff.finance2.post(`/v1/staff/requests/${batch.request_id}`, { approve: true }); await k.work(); }
   await q("update model_providers set latency_ms = 900 where latency_ms is null"); await k.renew(quiet); const late = await k.person({ email: `new-supplier@${D}`, name: 'Gwen Parry', mfa: true }); const ns = await k.make.supplier(late.id, { name: 'Lantern Lab', verified: false }); void ns;
@@ -101,6 +104,8 @@ export async function seed(k: Stand, log: (s: string) => void) {
   for (let n = 0; n < 14; n++) { await k.travel(DAY); if (n % 7 === 6) await daily(); } await k.renew(maya); await k.run(maya, table.id, 'Book a table for eight on Saturday at 6').catch(() => null); await k.run(maya, day.id, 'Plan my day'); await k.run(maya, inbox.id, 'What did Dana write this week?');
   await submit(k, quiet); await k.get(Catalog).stats(); await k.back(); return { agents: agents.length, buyers: buyers.length, orders: (await k.db.s.one('select count(*)::int as n from orders'))!.n, runs: (await k.db.s.one('select count(*)::int as n from runs'))!.n };
 }
+/** Demo data only: never used outside of a development database. */
+export const DEMO_TOTP = 'JBSWY3DPEHPK3PXP';
 /** An agent of a supplier that waits for a moderator, and a draft that is not finished. */
 async function submit(k: Stand, p: Person) {
   await k.renew(p); const a = await p.post('/v1/supplier/agents', { name: 'Weekend Planner', category: 'planning', template: 'schedule' });

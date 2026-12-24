@@ -16,3 +16,5 @@ __pycache__/
 .DS_Store
 apps/desktop/src-tauri/gen/
 next-env.d.ts
+tests/e2e/results/
+tests/e2e/report/

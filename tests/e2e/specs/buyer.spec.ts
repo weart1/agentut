@@ -1,0 +1,25 @@
+import { expect, test } from '@playwright/test';
+import { call, fresh, open, quiet } from '../lib';
+
+test('a new person signs up, buys an agent, sets it up and gets the first result', async ({ page, context }) => {
+  test.setTimeout(120_000); await quiet(context); const email = fresh();
+  await page.goto('/sign-up'); await page.getByLabel('Email').fill(email); await page.getByLabel('I am 18 or older').check(); await page.getByRole('button', { name: 'Continue with email' }).click();
+  const hint = await page.getByText(/Development code: \d{6}/).textContent(); await page.getByLabel('Code from the email').fill(hint!.match(/\d{6}/)![0]); await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'What do you want to hand off?' })).toBeVisible(); await page.getByRole('button', { name: /mail|calendar|email/i }).first().click(); await page.getByRole('button', { name: 'Next', exact: true }).click(); await page.getByLabel(/Your name/).fill('Robin Vale'); await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /Start with one of these|You are ready/ })).toBeVisible();
+  await page.goto('/agents/inbox-brief'); await expect(page.getByRole('heading', { name: /What it can access/i })).toBeVisible(); await page.locator('a, button').filter({ hasText: /^(Subscribe for|Start free|Buy for)/ }).first().click();
+  await expect(page).toHaveURL(/\/checkout/); const pay = page.getByRole('button', { name: /^(Pay \$|Start free|Get it for)/ }); await page.getByLabel('State').selectOption('NY'); await expect(pay).toBeEnabled(); const label = await pay.textContent(); await pay.dblclick();
+  if (label!.startsWith('Pay')) { await expect(page).toHaveURL(/\/pay\//); await page.getByRole('button', { name: /^Pay \$/ }).click(); }
+  await expect(page.getByRole('link', { name: /Set up|Open agent/ }).first()).toBeVisible({ timeout: 20_000 }); await page.getByRole('link', { name: /Set up|Open agent/ }).first().click();
+  await expect(page.getByRole('heading', { name: /What .+ may do/ })).toBeVisible(); await page.getByRole('button', { name: 'Allow selected' }).click(); await expect(page.getByRole('heading', { name: 'Connect services' })).toBeVisible();
+  await page.getByRole('button', { name: /Practice/ }).first().click(); const dialog = page.getByRole('dialog'); if (await dialog.isVisible().catch(() => false)) await dialog.getByRole('button', { name: /Connect|Allow|Use/ }).first().click();
+  const next = page.getByRole('button', { name: 'Continue', exact: true }); await expect(next).toBeEnabled(); await next.click(); await page.getByRole('button', { name: 'Save and continue' }).click();
+  await page.getByLabel('First task').fill('What is important today?'); await page.getByRole('button', { name: 'Run now' }).click(); await expect(page.getByRole('heading', { name: 'Your agent did its first task' })).toBeVisible({ timeout: 30_000 });
+  // One purchase in the list, although the button was pressed twice (PAY-1).
+  await page.goto('/orders'); await expect(page.getByRole('row').filter({ hasText: 'Inbox Brief' })).toHaveCount(1);
+});
+
+test('a purchase made in one place opens on another device within ten seconds (APP-1)', async ({ browser }) => {
+  const email = fresh(); const a = await open(browser, email); const b = await open(browser, email); await b.goto('/app/agents'); await expect(b.getByRole('heading', { name: 'My agents' })).toBeVisible(); const { items } = await call(a, 'GET', '/v1/agents?max_price=0&limit=1'); const agent = await call(a, 'GET', `/v1/agents/${items[0].slug}`);
+  const at = Date.now(); const o = await call(a, 'POST', '/v1/orders', { kind: 'agent', plan_id: agent.plans[0].id, country: 'US', state: 'NY' }); expect(o.status).toBe('paid'); await expect(b.getByText(items[0].name).first()).toBeVisible({ timeout: 10_000 }); expect(Date.now() - at).toBeLessThan(10_000); await a.context().close(); await b.context().close();
+});
