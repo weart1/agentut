@@ -13,7 +13,7 @@ import { bad, conflict } from '../core/errors.js';
 import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
 import { pdf, type PdfLine } from '../core/pdf.js';
-import { needMfa } from './common.js';
+import { needMfa, setting } from './common.js';
 import { Hooks } from './hooks.js';
 import { Ledger } from './ledger.js';
 import { Providers } from './providers.js';
@@ -44,7 +44,7 @@ export class Payouts implements OnModuleInit {
     return this.db.service(async (t) => {
       const s = (await t.one('select * from suppliers where id = $1 for update', [supplierId]))!; const why = await this.blockers(t, s); if (why.length) throw conflict('payout_blocked', why[0], { reasons: why });
       const have = (await this.ledger.supplierBalance(supplierId, t)).available; const cents = amount ?? have;
-      if (cents < MIN_PAYOUT) throw bad('too_small', `The smallest payout is ${usd(MIN_PAYOUT)}`); if (cents > have) throw bad('not_enough', `You can withdraw up to ${usd(Math.max(0, have))}`);
+      const min = await setting(t, 'min_payout_cents', MIN_PAYOUT); if (cents < min) throw bad('too_small', `The smallest payout is ${usd(min)}`); if (cents > have) throw bad('not_enough', `You can withdraw up to ${usd(Math.max(0, have))}`);
       const known = await t.one('select * from payouts where supplier_id = $1 and idempotency_key = $2', [supplierId, key]); if (known) return known;
       const p = await t.insert('payouts', { supplier_id: supplierId, amount_cents: cents, requested_by: by?.userId, idempotency_key: key });
       await this.ledger.post(t, { kind: 'payout_queued', ref: ['payout', p.id], supplier: supplierId, dedupe: `payout:${p.id}`, lines: [{ account: 'supplier.available', owner: supplierId, debit: cents }, { account: 'payouts.in_transit', owner: supplierId, credit: cents }] });
@@ -56,7 +56,7 @@ export class Payouts implements OnModuleInit {
   async schedule() {
     const d = this.clock.now(); const monday = d.getUTCDay() === 1; const week = Math.floor(d.getTime() / (7 * DAY));
     const due = await this.db.s.q("select id from suppliers where verification = 'verified' and status = 'active' and ((payout_schedule = 'weekly' and $1) or (payout_schedule = 'biweekly' and $1 and $2) or (payout_schedule = 'monthly' and $3))", [monday, week % 2 === 0, d.getUTCDate() === 1]);
-    for (const s of due) if ((await this.ledger.supplierBalance(s.id)).available >= MIN_PAYOUT) await this.request(s.id, null, null, `auto:${d.toISOString().slice(0, 10)}`).catch(() => {});
+    const min = await setting(this.db.s, 'min_payout_cents', MIN_PAYOUT); for (const s of due) if ((await this.ledger.supplierBalance(s.id)).available >= min) await this.request(s.id, null, null, `auto:${d.toISOString().slice(0, 10)}`).catch(() => {});
   }
   private async send(id: string) {
     const p = await this.db.s.one("select p.*, s.connect_account_id from payouts p join suppliers s on s.id = p.supplier_id where p.id = $1 and p.status in ('in_batch','queued')", [id]); if (!p) return;

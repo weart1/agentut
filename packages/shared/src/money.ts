@@ -39,11 +39,11 @@ export const COMMISSION_MIN_BPS = 1000;
 export const COMMISSION_MAX_BPS = 1500;
 export const COMMISSION_WARN_AT: Cents = 800_000;
 
-export function commissionFor(lifetimeSales: Cents): { bps: number; level: string; nextAt: Cents | null; nextBps: number | null } {
+export function commissionFor(lifetimeSales: Cents, ladder: readonly { from: Cents; bps: number; level: string }[] = COMMISSION_LADDER): { bps: number; level: string; nextAt: Cents | null; nextBps: number | null } {
   let i = 0;
-  while (i + 1 < COMMISSION_LADDER.length && lifetimeSales >= COMMISSION_LADDER[i + 1].from) i++;
-  const next = COMMISSION_LADDER[i + 1];
-  return { bps: COMMISSION_LADDER[i].bps, level: COMMISSION_LADDER[i].level, nextAt: next?.from ?? null, nextBps: next?.bps ?? null };
+  while (i + 1 < ladder.length && lifetimeSales >= ladder[i + 1].from) i++;
+  const next = ladder[i + 1];
+  return { bps: ladder[i].bps, level: ladder[i].level, nextAt: next?.from ?? null, nextBps: next?.bps ?? null };
 }
 
 export interface Split { gross: Cents; tax: Cents; channelFee: Cents; runCost: Cents; base: Cents; commission: Cents; supplier: Cents }

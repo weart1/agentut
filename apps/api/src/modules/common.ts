@@ -16,3 +16,5 @@ export function addMonths(d: Date, n: number): Date { const x = new Date(d); con
 export const slugify = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'agent';
 /** Suppliers and owners of money need a second step on their account (SEC-12). */
 export function needMfa(ctx: Ctx) { if (!ctx.mfa) throw forbidden('Turn on two-step sign-in in Settings, Security to continue'); }
+/** A platform rule that is in force now. Staff changes it with a start date (A-15). */
+export async function setting<T>(t: Tx, key: string, fallback: T): Promise<T> { return (await t.one('select value from settings where key = $1 and effective_at <= app_now() order by effective_at desc, created_at desc limit 1', [key]))?.value ?? fallback; }

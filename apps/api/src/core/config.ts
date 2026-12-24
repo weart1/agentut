@@ -7,6 +7,7 @@ const schema = z.object({
   ADMIN_PORT: z.coerce.number().default(4001),
   WEB_URL: z.string().url().default('http://localhost:3000'),
   ADMIN_URL: z.string().url().default('http://localhost:3001'),
+  STATUS_URL: z.string().url().default('http://localhost:3002'),
   API_URL: z.string().url().default('http://localhost:4000'),
   CONTENT_URL: z.string().url().default('http://localhost:4000'),
   DATABASE_URL: z.string().default('postgres://agentut_app:app_dev@localhost:5432/agentut'),
@@ -50,6 +51,8 @@ const schema = z.object({
   PUSH_RELAY_URL: z.string().optional(),
   CLAMAV_HOST: z.string().optional(),
   RUN_WORKERS: z.coerce.number().default(4),
+  /** How many proxies stand in front of the API. The address of a person is taken from the last trusted one. */
+  TRUST_PROXY: z.coerce.number().int().min(0).default(1),
   INLINE_WORKER: bool.default(true),
   /** Shows sign-in codes on the page. Refused in production. */
   DEV_LOGIN: bool.default(false),

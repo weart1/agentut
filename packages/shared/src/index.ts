@@ -14,3 +14,4 @@ export * from './practice.js';
 export * from './demo-model.js';
 export * from './builder.js';
 export * from './templates.js';
+export * from './storefront.js';

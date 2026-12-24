@@ -1,9 +1,10 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import { bps, CHANNEL_FEES, channelFee, COMMISSION_WARN_AT, commissionFor, HOLD_DAYS, HOLD_DAYS_NEW, MICROS_PER_CENT, microsToCents, spendCredits, splitSale, usd, type Channel } from '@agentut/shared';
+import { bps, CHANNEL_FEES, channelFee, COMMISSION_LADDER, COMMISSION_WARN_AT, commissionFor, HOLD_DAYS, HOLD_DAYS_NEW, MICROS_PER_CENT, microsToCents, spendCredits, splitSale, usd, type Channel } from '@agentut/shared';
 import { Clock, DAY } from '../core/clock.js';
 import { Db, type Tx } from '../core/db.js';
 import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
+import { setting } from './common.js';
 
 export interface Line { account: string; owner?: string | null; debit?: number; credit?: number }
 export interface Posting { kind: string; ref?: [string, string]; supplier?: string | null; order?: string | null; memo?: string; dedupe?: string; reverses?: number; lines: Line[]; micros?: boolean }
@@ -49,7 +50,7 @@ export class Ledger implements OnModuleInit {
   }
   async rateFor(supplierId: string, t: Tx): Promise<number> {
     const s = await t.one('select lifetime_sales_cents, rate_override_bps from suppliers where id = $1 for update', [supplierId]);
-    return s!.rate_override_bps ?? commissionFor(s!.lifetime_sales_cents).bps;
+    return s!.rate_override_bps ?? commissionFor(s!.lifetime_sales_cents, await setting(t, 'commission', COMMISSION_LADDER as any)).bps;
   }
   /** Sales are counted for life, net of refunds. The new rate applies from the next sale. */
   async addSales(t: Tx, supplierId: string, cents: number) {
@@ -60,6 +61,7 @@ export class Ledger implements OnModuleInit {
       if (o) await this.notify.user(o.user_id, 'commission.change', { body: 'Your sales reached $8,000. After $10,000 the commission changes from 10% to 15%, then it goes down again as you grow.', link: '/supplier/awards' }, t);
     }
   }
+  private async holdDays(id: string, t: Tx) { const d = await setting(t, 'hold_days', { new: HOLD_DAYS_NEW, proven: HOLD_DAYS }); return (await this.isNewSupplier(id, t)) ? d.new : d.proven; }
   async isNewSupplier(id: string, t: Tx) { return !(await t.one("select 1 from payouts where supplier_id = $1 and status = 'paid' limit 1", [id])); }
 
   /** One sale of an agent, exactly as in the "Postings for a card payment" table. */
@@ -76,7 +78,7 @@ export class Ledger implements OnModuleInit {
         { account: 'income.commission', credit: s.commission }, { account: 'income.fee_recovery', credit: p.feeCents }, { account: 'tax.payable', credit: o.tax_cents }],
     });
     if (!posted) return null;
-    const days = (await this.isNewSupplier(o.supplier_id, t)) ? HOLD_DAYS_NEW : HOLD_DAYS;
+    const days = await this.holdDays(o.supplier_id, t);
     const hold = await t.insert('sale_holds', { order_id: o.id, payment_id: p.paymentId, supplier_id: o.supplier_id, agent_id: o.agent_id, channel: p.channel, gross_cents: o.total_cents, tax_cents: o.tax_cents, fee_cents: p.feeCents, run_reserve_cents: reserve, commission_cents: s.commission, supplier_cents: s.supplier, rate_bps: rate, available_at: p.availableAt ?? this.clock.in(days * DAY), store_paid: p.storePaid ?? !cash.endsWith('store'), status: p.frozen ? 'frozen' : 'pending', period_end: p.periodEnd });
     await this.addSales(t, o.supplier_id, o.total_cents - o.tax_cents);
     return { hold, split: s, rate };
@@ -89,7 +91,7 @@ export class Ledger implements OnModuleInit {
       { account: 'credits.reserved', owner: p.userId, debit: p.cents }, { account: 'provider.payable', credit: cost }, { account: 'income.fee_recovery', credit: fee },
       { account: 'income.commission', credit: s.commission }, { account: 'supplier.pending', owner: p.supplierId, credit: s.supplier }] });
     if (!id) return;
-    const days = (await this.isNewSupplier(p.supplierId, t)) ? HOLD_DAYS_NEW : HOLD_DAYS;
+    const days = await this.holdDays(p.supplierId, t);
     await t.insert('sale_holds', { run_id: p.runId, supplier_id: p.supplierId, agent_id: p.agentId, channel: 'credits', gross_cents: p.cents, tax_cents: 0, fee_cents: fee, run_reserve_cents: cost, commission_cents: s.commission, supplier_cents: s.supplier, rate_bps: rate, available_at: this.clock.in(days * DAY), reserve_released: true });
     await this.addSales(t, p.supplierId, p.cents);
   }
