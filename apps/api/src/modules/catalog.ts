@@ -36,7 +36,11 @@ const FROM = `from agents a join suppliers s on s.id = a.supplier_id left join a
 @Injectable()
 export class Catalog implements OnModuleInit {
   constructor(private readonly db: Db, private readonly clock: Clock, private readonly jobs: Jobs, private readonly notify: Notify, private readonly audit: Audit, private readonly ledger: Ledger) {}
+  /** How often each agent was on a list. Written once in 10 seconds as a sum, without people. */
+  private readonly seen = new Map<string, number>();
+  async flushSeen() { const all = [...this.seen]; this.seen.clear(); if (all.length) await this.db.s.q("insert into analytics_events (event, agent_id, props) select 'impression', x.id, jsonb_build_object('n', x.n) from unnest($1::uuid[], $2::int[]) as x(id, n) join agents a on a.id = x.id", [all.map((x) => x[0]), all.map((x) => x[1])]); }
   onModuleInit() {
+    setInterval(() => void this.flushSeen().catch(() => {}), 10_000).unref();
     this.jobs.every('catalog.stats', 3600, () => this.stats());
   }
 
@@ -87,6 +91,7 @@ export class Catalog implements OnModuleInit {
     const rows = await this.db.s.q(`select ${CARD}, p.any_trial, count(*) over ()::int as total ${FROM} where ${w.join(' and ')} order by ${order}, a.id limit ${f.limit} offset ${from}`, p);
     const items = rows.map((r) => this.card(r));
     if (f.sort === 'relevance' && items.length >= 3 && !f.supplier) { const ad = await this.ad(f, items.map((x) => x.id)); if (ad) items.splice(2, 0, ad); }
+    for (const x of items) this.seen.set(x.id, (this.seen.get(x.id) ?? 0) + 1);
     if (from === 0 && f.q) await this.track('search', { user: ctx?.userId, props: { words: words.length, found: rows[0]?.total ?? 0 } });
     return { items, total: rows[0]?.total ?? 0, next_cursor: rows.length === f.limit ? Buffer.from(String(from + f.limit)).toString('base64url') : null };
   }
@@ -208,8 +213,8 @@ export class CatalogController {
     const tasks = CATEGORIES.flatMap((c) => c.tasks.map((x) => ({ text: x, category: c.slug }))).filter((x) => x.text.toLowerCase().includes(q)).slice(0, 4);
     return { agents: rows, tasks, categories: CATEGORIES.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 3).map((c) => ({ slug: c.slug, name: c.name })) };
   }
-  @Api({ m: 'GET', path: '/v1/agents/:key', access: 'public', summary: 'Agent page: plans, access, security, versions, seller' })
-  async one(@C() ctx: Ctx | null, @In() i: any) { const a = await this.cat.detail(ctx, i.params.key); await this.cat.track('agent_view', { user: ctx?.userId, agent: a.id }); return a; }
+  @Api({ m: 'GET', path: '/v1/agents/:key', access: 'public', summary: 'Agent page: plans, access, security, versions, seller', query: z.object({ source: z.enum(['search', 'category', 'home', 'explore', 'supplier', 'compare', 'other site', 'direct', 'app']).optional(), q: z.string().max(120).optional() }) })
+  async one(@C() ctx: Ctx | null, @In() i: any) { const a = await this.cat.detail(ctx, i.params.key); await this.cat.track('agent_view', { user: ctx?.userId, agent: a.id, props: { ...(i.query.source ? { source: i.query.source } : {}), ...(i.query.q ? { q: i.query.q.trim().toLowerCase() } : {}) } }); return a; }
   @Api({ m: 'GET', path: '/v1/agents/:id/reviews', access: 'public', summary: 'Reviews of one agent', query: z.object({ rating: z.coerce.number().int().min(1).max(5).optional(), limit: z.coerce.number().int().min(1).max(100).default(20), cursor: z.string().max(200).optional() }) })
   async reviews(@C() ctx: Ctx | null, @In() i: any) {
     const from = i.query.cursor ? Number(Buffer.from(i.query.cursor, 'base64url').toString()) || 0 : 0;

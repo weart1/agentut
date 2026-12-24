@@ -2,7 +2,7 @@ import { Controller, Injectable, type OnModuleInit } from '@nestjs/common';
 import { CHANNEL_FEES, commissionFor, fmtDate, MIN_PAYOUT, PAYOUT_COUNTRIES, usd } from '@agentut/shared';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
-import { Api, cursorOf, page, readCursor } from '../core/api.js';
+import { Api, cursorOf, page, readCursor, uuid } from '../core/api.js';
 import { Audit } from '../core/audit.js';
 import { Clock, DAY } from '../core/clock.js';
 import { config } from '../core/config.js';
@@ -13,6 +13,7 @@ import { bad, conflict } from '../core/errors.js';
 import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
 import { pdf, type PdfLine } from '../core/pdf.js';
+import { Vault } from '../core/vault.js';
 import { needMfa, setting } from './common.js';
 import { Hooks } from './hooks.js';
 import { Ledger } from './ledger.js';
@@ -100,23 +101,33 @@ export class Payouts implements OnModuleInit {
 const range = z.object({ from: z.string().date().optional(), to: z.string().date().optional() });
 @Controller()
 export class WalletController {
-  constructor(private readonly db: Db, private readonly ledger: Ledger, private readonly payouts: Payouts, private readonly clock: Clock) {}
+  constructor(private readonly db: Db, private readonly ledger: Ledger, private readonly payouts: Payouts, private readonly clock: Clock, private readonly vault: Vault, private readonly audit: Audit) {}
   @Api({ m: 'GET', path: '/v1/supplier/balance', access: 'supplier:withdraw', summary: 'Balance, holds and payouts' })
   async balance(@C() ctx: Ctx) {
     return this.db.service(async (t) => {
       const s = (await t.one('select * from suppliers where id = $1', [ctx.supplier!.id]))!; const b = await this.ledger.supplierBalance(s.id, t); const c = commissionFor(s.lifetime_sales_cents); const bps = s.rate_override_bps ?? c.bps;
       const next = await t.one("select min(available_at) as at from sale_holds where supplier_id = $1 and status = 'pending'", [s.id]);
-      return { ...b, debt: Math.max(0, -b.available), next_release_at: next?.at ?? null, lifetime_sales_cents: s.lifetime_sales_cents, commission: { bps, level: c.level, next_at_cents: c.nextAt, next_bps: c.nextBps }, schedule: s.payout_schedule, bank_last4: s.bank_last4, minimum_cents: MIN_PAYOUT, blockers: await this.payouts.blockers(t, s), payouts: await t.q('select id, amount_cents, status, error, hold_reason, created_at, sent_at, paid_at from payouts where supplier_id = $1 order by created_at desc limit 50', [s.id]) };
+      return { ...b, debt: Math.max(0, -b.available), next_release_at: next?.at ?? null, lifetime_sales_cents: s.lifetime_sales_cents, commission: { bps, level: c.level, next_at_cents: c.nextAt, next_bps: c.nextBps }, schedule: s.payout_schedule, bank_last4: s.bank_last4, minimum_cents: MIN_PAYOUT, blockers: await this.payouts.blockers(t, s), paused_until: s.payout_paused_until, tax_form: { status: s.tax_form_status, type: s.tax_form?.type ?? null, last4: s.tax_form?.last4 ?? null, submitted_at: s.tax_form?.submitted_at ?? null }, since: s.created_at, payouts: await t.q('select id, amount_cents, status, error, hold_reason, created_at, sent_at, paid_at from payouts where supplier_id = $1 order by created_at desc limit 50', [s.id]) };
     });
   }
-  @Api({ m: 'GET', path: '/v1/supplier/sales', access: 'supplier:withdraw', summary: 'Every sale with the full calculation', query: page })
+  @Api({ m: 'GET', path: '/v1/supplier/sales', access: 'supplier:withdraw', summary: 'Every sale with the full calculation', query: page.extend({ agent_id: uuid.optional(), country: z.string().length(2).optional(), channel: z.string().max(20).optional(), status: z.enum(['pending', 'frozen', 'available', 'reversed']).optional(), from: z.string().date().optional(), to: z.string().date().optional(), q: z.string().trim().max(40).optional() }) })
   async sales(@C() ctx: Ctx, @In() i: any) {
-    const [at, id] = readCursor(i.query.cursor);
-    const rows = await this.db.s.q("select h.*, a.name as agent, coalesce(o.number, 'Usage') as order_number, o.status as order_status, o.country, o.discount_cents from sale_holds h left join orders o on o.id = h.order_id left join agents a on a.id = h.agent_id where h.supplier_id = $1 and ($2::timestamptz is null or (h.created_at, h.id) < ($2, $3::uuid)) order by h.created_at desc, h.id desc limit $4", [ctx.supplier!.id, at, id, i.query.limit]);
-    return { items: rows.map((h) => ({ id: h.id, created_at: h.created_at, agent: h.agent, order: h.order_number, status: h.status, available_at: h.available_at, channel: h.channel, channel_label: CHANNEL_FEES[h.channel as 'card']?.label ?? h.channel, gross_cents: h.gross_cents, tax_cents: h.tax_cents, channel_fee_cents: h.fee_cents, run_reserve_cents: h.run_reserve_cents, base_cents: h.gross_cents - h.tax_cents - h.fee_cents - h.run_reserve_cents, commission_bps: h.rate_bps, commission_cents: h.commission_cents, your_share_cents: h.supplier_cents, reversed_cents: h.reversed_cents, country: h.country })), next_cursor: rows.length === i.query.limit ? cursorOf(rows.at(-1)) : null };
+    const q = i.query; const [at, id] = readCursor(q.cursor); const where = "h.supplier_id = $1 and ($2::uuid is null or h.agent_id = $2) and ($3::text is null or o.country = $3) and ($4::text is null or h.channel = $4) and ($5::text is null or h.status = $5) and ($6::date is null or h.created_at >= $6::date) and ($7::date is null or h.created_at < $7::date + 1) and ($8::text is null or o.number = $8)"; const args = [ctx.supplier!.id, q.agent_id ?? null, q.country ?? null, q.channel ?? null, q.status ?? null, q.from ?? null, q.to ?? null, q.q || null];
+    const rows = await this.db.s.q(`select h.*, a.name as agent, coalesce(o.number, 'Usage') as order_number, o.status as order_status, o.kind as order_kind, o.period, o.country, o.discount_cents, p.name as plan, (select c.id from conversations c where c.supplier_id = h.supplier_id and c.user_id = o.user_id and (c.order_id = o.id or c.agent_id = h.agent_id) order by (c.order_id = o.id) desc nulls last limit 1) as conversation_id, (select coalesce(json_agg(json_build_object('amount_cents', r.amount_cents, 'status', r.status, 'at', r.created_at, 'reason', r.reason) order by r.created_at), '[]') from refunds r where r.order_id = o.id and r.status in ('done','processing')) as refunds from sale_holds h left join orders o on o.id = h.order_id left join agents a on a.id = h.agent_id left join plans p on p.id = o.plan_id where ${where} and ($9::timestamptz is null or (h.created_at, h.id) < ($9, $10::uuid)) order by h.created_at desc, h.id desc limit $11`, [...args, at, id, q.limit]);
+    const totals = at ? undefined : (await this.db.s.one(`select count(*)::int as n, coalesce(sum(h.gross_cents - h.tax_cents),0)::int as net_cents, coalesce(sum(h.commission_cents),0)::int as commission_cents, coalesce(sum(h.supplier_cents),0)::int as your_share_cents, coalesce(sum(h.reversed_cents),0)::int as reversed_cents, array_agg(distinct o.country) filter (where o.country is not null) as countries from sale_holds h left join orders o on o.id = h.order_id where ${where}`, args))!;
+    return { totals, items: rows.map((h) => ({ id: h.id, created_at: h.created_at, agent: h.agent, order: h.order_number, plan: h.plan, period: h.period, status: h.status, order_status: h.order_status, available_at: h.available_at, channel: h.channel, channel_label: CHANNEL_FEES[h.channel as 'card']?.label ?? h.channel, gross_cents: h.gross_cents, tax_cents: h.tax_cents, channel_fee_cents: h.fee_cents, run_reserve_cents: h.run_reserve_cents, base_cents: h.gross_cents - h.tax_cents - h.fee_cents - h.run_reserve_cents, commission_bps: h.rate_bps, commission_cents: h.commission_cents, your_share_cents: h.supplier_cents, reversed_cents: h.reversed_cents, country: h.country, conversation_id: h.conversation_id, refunds: h.refunds, can_refund: h.order_status === 'paid' && !['app_store', 'google_play'].includes(h.channel) })), next_cursor: rows.length === q.limit ? cursorOf(rows.at(-1)) : null };
   }
   @Api({ m: 'POST', path: '/v1/supplier/payouts', access: 'supplier:withdraw', idempotent: true, reauth: true, summary: 'Withdraw money', body: z.strictObject({ amount_cents: z.number().int().positive().optional() }) })
   async withdraw(@C() ctx: Ctx, @In() i: any, @Req() r: Request) { needMfa(ctx); const p = await this.payouts.request(ctx.supplier!.id, i.body.amount_cents ?? null, ctx, r.header('idempotency-key')!); return { id: p.id, amount_cents: p.amount_cents, status: p.status }; }
+  @Api({ m: 'POST', path: '/v1/supplier/tax-form', access: 'supplier:withdraw', reauth: true, summary: 'Submit a tax form. The number is kept in the vault and only the last digits are shown', body: z.strictObject({ type: z.enum(['W-9', 'W-8BEN', 'W-8BEN-E']), name: z.string().trim().min(2).max(120), tax_id: z.string().trim().regex(/^[A-Za-z0-9 -]{5,30}$/, 'Check the number'), certify: z.literal(true, { message: 'Confirm that the form is true' }) }) })
+  async taxForm(@C() ctx: Ctx, @In() i: any) {
+    needMfa(ctx); const b = i.body; return this.db.service(async (t) => {
+      const s = (await t.one('select id, country, tax_form from suppliers where id = $1 for update', [ctx.supplier!.id]))!; const digits = b.tax_id.replace(/[^A-Za-z0-9]/g, '');
+      if ((s.country === 'US') !== (b.type === 'W-9')) throw bad('invalid_input', s.country === 'US' ? 'Suppliers in the United States submit W-9' : 'Suppliers outside the United States submit W-8BEN or W-8BEN-E', { fields: { type: 'Choose the other form' } }); if (b.type === 'W-9' && !/^\d{9}$/.test(digits)) throw bad('invalid_input', 'SSN or EIN has 9 digits', { fields: { tax_id: 'SSN or EIN has 9 digits' } });
+      const vault_id = await this.vault.put(`supplier:${s.id}`, 'tax_form', JSON.stringify({ ...b, at: this.clock.now() })); const form = { type: b.type, name: b.name, last4: digits.slice(-4), submitted_at: this.clock.now(), vault_id };
+      await t.q("update suppliers set tax_form = $2, tax_form_status = 'accepted' where id = $1", [s.id, JSON.stringify(form)]); await this.vault.remove(s.tax_form?.vault_id); await this.audit.log(ctx, { action: 'payout.tax_form', object: ['supplier', s.id], supplier: s.id, after: { type: b.type } }, t); return { status: 'accepted', type: form.type, last4: form.last4 };
+    });
+  }
   @Api({ m: 'PATCH', path: '/v1/supplier/payout-settings', access: 'supplier:withdraw', reauth: true, summary: 'Payout schedule and bank account', body: z.strictObject({ schedule: z.enum(['weekly', 'biweekly', 'monthly']).optional(), bank_last4: z.string().regex(/^\d{4}$/).optional() }) })
   async settings(@C() ctx: Ctx, @In() i: any) {
     needMfa(ctx); await this.db.service(async (t) => {

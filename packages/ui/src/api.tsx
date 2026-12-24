@@ -62,7 +62,7 @@ export const useApi = <T = any,>(path: string | null, o?: SWRConfiguration<T, Fa
 export function useList<T = any>(path: string | null, o?: { first?: any; refresh?: number }) {
   const r = useSWRInfinite<any, Fail>((i, prev) => (!path ? null : i === 0 ? path : prev?.next_cursor ? `${path}${path.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(prev.next_cursor)}` : null), (p: string) => call('GET', p), { fallbackData: o?.first ? [o.first] : undefined, refreshInterval: o?.refresh, revalidateFirstPage: true, revalidateOnMount: !o?.first });
   const pages = r.data ?? []; const last = pages.at(-1);
-  return { items: pages.flatMap((p) => p.items ?? []) as T[], head: pages[0], error: r.error, loading: !r.data && !r.error && !!path, more: last?.next_cursor ? () => void r.setSize((n) => n + 1) : null, loadingMore: r.isValidating && r.size > pages.length, mutate: r.mutate };
+  return { items: pages.flatMap((p) => p.items ?? []) as T[], head: pages[0], data: r.data, error: r.error, loading: !r.data && !r.error && !!path, more: last?.next_cursor ? () => void r.setSize((n) => n + 1) : null, loadingMore: r.isValidating && r.size > pages.length, mutate: r.mutate };
 }
 /** Runs a change: shows that it is in progress, a message at the end, and the error of the platform in plain words. */
 export function useAct() {

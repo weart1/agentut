@@ -37,6 +37,8 @@ export const manifestSchema = z.object({
   runtime: z.enum(['python', 'node']).optional(),
   entry: z.string().regex(/^[\w./-]{1,120}$/).optional(),
   instructions: z.string().max(20_000).optional(),
+  /** Files of the supplier that every buyer's agent knows: price rules, a style guide, common answers. */
+  knowledge: z.array(z.object({ name: z.string().trim().min(1).max(120), text: z.string().min(1).max(40_000) })).max(10).refine((k) => k.reduce((n, f) => n + f.text.length, 0) <= 80_000, { message: 'Knowledge files can hold up to 80,000 characters together' }).optional(),
   customization: z.enum(CUSTOMIZATION_LEVELS).default('parameters'),
   resale_allowed: z.boolean().default(false),
   languages: z.array(z.string().max(40)).min(1).default(['English']),

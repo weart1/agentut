@@ -87,7 +87,7 @@ export class AuthService {
     const t = await this.sessions.issue(user.id, a, dev);
     if (known!.n > 0 && known!.same === 0) await this.notify.user(user.id, 'login.new_device', { body: `${d.name} signed in to your account. If this wasn’t you, sign out everywhere.`, link: '/app/profile' });
     await this.db.s.q("update users set last_login_at = app_now(), last_login_country = coalesce($2, last_login_country), status = case when status = 'deleting' then 'active' else status end, delete_at = null where id = $1", [user.id, country]);
-    await this.db.s.q('update org_members set last_seen_at = app_now() where user_id = $1', [user.id]);
+    await this.db.s.q('update org_members set last_seen_at = app_now() where user_id = $1', [user.id]); await this.db.s.q('update supplier_members set last_seen_at = app_now() where user_id = $1', [user.id]);
     await this.audit.log({ userId: user.id, audience: a, ip: req.ip } as Ctx, { action: 'account.sign_in', object: ['session', t.sessionId] });
     return t;
   }

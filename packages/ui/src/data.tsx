@@ -45,7 +45,7 @@ export function Stat({ label, value, about, tone, href }: { label: string; value
   const body = <><p className="text-sm text-muted">{label}</p><p className="mt-1 text-title font-bold">{value}</p>{about && <p className={cn('mt-1 text-sm', tone === 'success' ? 'text-success' : tone === 'warning' ? 'text-warning' : tone === 'danger' ? 'text-danger' : 'text-muted')}>{about}</p>}</>;
   return href ? <a href={href} className="min-w-0 rounded-card border p-4 hover:bg-panel">{body}</a> : <div className="min-w-0 rounded-card border p-4">{body}</div>;
 }
-export const Stats = ({ children }: { children: ReactNode }) => <div className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">{children}</div>;
+export const Stats = ({ children, className = 'mb-8' }: { children: ReactNode; className?: string }) => <div className={cn('grid grid-cols-2 gap-3 lg:grid-cols-4', className)}>{children}</div>;
 export function Meter({ value, max, label, about }: { value: number; max: number | null; label: string; about?: ReactNode }) {
   const p = max ? Math.min(100, (value / max) * 100) : 0;
   return <div><div className="mb-1.5 flex justify-between gap-3 text-sm"><span>{label}</span>{about && <span className="num text-muted">{about}</span>}</div><div role="meter" aria-label={label} aria-valuenow={Math.round(p)} aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded-full bg-accent"><div className={cn('h-full rounded-full', p >= 100 ? 'bg-danger' : p >= 80 ? 'bg-warning' : 'bg-brand')} style={{ width: `${p}%` }} /></div></div>;
@@ -66,7 +66,7 @@ export function Table<T>({ cols, rows, id, href, onRow, dense, caption, empty, s
           <tr key={id(r)} aria-selected={selected === undefined ? undefined : selected === id(r)} className={cn('border-t max-sm:block max-sm:rounded-card max-sm:border max-sm:p-4', dense ? 'sm:h-10' : 'sm:h-13', (link || onRow) && 'relative hover:bg-panel', selected === id(r) && 'bg-accent')}>
             {show.map((c, i) => <td key={c.key} className={cn('max-sm:flex max-sm:justify-between max-sm:gap-4 max-sm:py-1 sm:px-4', dense ? 'sm:py-1.5' : 'sm:py-2.5', c.right && 'num sm:whitespace-nowrap sm:text-right', c.wide && 'sm:min-w-56')}>
               {i > 0 && <span className="shrink-0 text-muted sm:hidden">{c.title}</span>}
-              <span className={cn('min-w-0 max-sm:text-right', i === 0 && 'font-medium max-sm:text-left')}>{i === 0 && link ? <a href={link} className="after:absolute after:inset-0">{c.cell(r)}</a> : i === 0 && onRow ? <button type="button" onClick={() => onRow(r)} className="text-left after:absolute after:inset-0">{c.cell(r)}</button> : c.cell(r)}</span>
+              <span className={cn('min-w-0', i === 0 ? 'font-medium' : 'max-sm:text-right')}>{i === 0 && link ? <a href={link} className="after:absolute after:inset-0">{c.cell(r)}</a> : i === 0 && onRow ? <button type="button" onClick={() => onRow(r)} className="text-left after:absolute after:inset-0">{c.cell(r)}</button> : c.cell(r)}</span>
             </td>)}
           </tr>); })}</tbody>
       </table>

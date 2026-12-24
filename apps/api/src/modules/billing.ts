@@ -129,7 +129,7 @@ export class Billing implements OnModuleInit {
     await t.q("update installations set status = 'stopped', status_reason = 'subscription' where license_id = $1 and removed_at is null", [id]);
     await t.q("update schedules set status = 'paused', pause_reason = 'subscription' where installation_id in (select id from installations where license_id = $1) and status = 'active'", [id]);
     await t.q('update agents set installs = greatest(0, installs - 1) where id = $1', [l.agent_id]);
-    await t.insert('analytics_events', { event: 'cancel', user_id: l.user_id, agent_id: l.agent_id }, '');
+    if (!l.cancel_at_period_end) await t.insert('analytics_events', { event: 'cancel', user_id: l.user_id, agent_id: l.agent_id, props: { reason: 'not said' } }, '');
     const a = (await t.one('select name from agents where id = $1', [l.agent_id]))!;
     await this.notify.user(l.user_id, 'renewal.soon', { title: `${a.name} has ended`, body: 'You can download your data for 30 days', link: '/subscriptions', dedupe: `ended:${id}` }, t);
     if (l.external_subscription_id?.startsWith('sub_') && !l.external_subscription_id.startsWith('sub_test_')) t.onCommit(() => this.providers.stripe.subscriptionCancel(l.external_subscription_id, false).catch(() => {}));
@@ -163,6 +163,7 @@ export class Billing implements OnModuleInit {
       if (['app_store', 'google_play'].includes(l.channel)) throw conflict('store_subscription', `Cancel this subscription in ${l.channel === 'app_store' ? 'the App Store' : 'Google Play'}. The store manages the payment`);
       const now = !l.period_end || ['past_due', 'paused'].includes(l.status);
       await t.q('update licenses set cancel_at_period_end = true, auto_renew = false where id = $1', [l.id]);
+      await t.insert('analytics_events', { event: 'cancel', user_id: l.user_id, agent_id: l.agent_id, props: { reason: reason ?? 'not said' } }, '');
       if (now) await this.end(t, l.id, 'cancelled');
       await this.audit.log(ctx, { action: 'subscription.cancel', object: ['license', l.id], org: l.org_id, reason }, t);
       const e = l.external_subscription_id; if (!now && e && !e.startsWith('sub_test_')) t.onCommit(() => this.providers.stripe.subscriptionCancel(e, true).catch(() => this.jobs.add('payments.stripe_cancel', { id: e })));

@@ -1,0 +1,29 @@
+'use client';
+import { A, api, Button, ButtonLink, Card, Head, Icon, Input, Load, Note, Section, Tabs, TabPanel, TextArea, useAct, useApi } from '@agentut/ui';
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { useMe } from '@/lib/me';
+import { Messages, Project, Projects } from './chat';
+import { Allowed, useSupplier } from './supplier-shell';
+import { Business, Identity } from './supplier-start';
+import { Webhooks } from './webhooks';
+
+// ---- S-20 ----
+export function SupplierSettings() {
+  const { s, can } = useSupplier(); const { me } = useMe(); const [tab, setTab] = useState('account'); useEffect(() => { const h = location.hash.slice(1); if (h === 'webhooks' || h === 'developers') setTab('developers'); }, []); const safe = !!me?.totp_enabled || !!me?.passkeys;
+  return <><Head title="Settings" /><Tabs label="Settings" value={tab} onChange={setTab} tabs={[{ id: 'account', label: 'Account' }, { id: 'answers', label: 'Quick answers' }, { id: 'developers', label: 'Developers' }]} /><TabPanel id={tab}>{tab === 'account' ? <div><Identity /><Business />
+    <Section title="Protection"><Card className="flex flex-wrap items-center gap-4"><Icon name={safe ? 'shield' : 'warn'} className={safe ? 'text-success' : 'text-warning'} /><p className="min-w-0 flex-1 text-sm">{safe ? 'The second step is on. You need it to publish versions and to change payout details.' : 'Turn on the second step. Without it you can’t publish versions or change payout details.'}</p><ButtonLink size="md" look={safe ? 'quiet' : 'main'} href="/app/profile">{safe ? 'Change' : 'Turn on'}</ButtonLink></Card></Section>
+    <Section title="Notifications"><Card className="flex flex-wrap items-center gap-4"><Icon name="bell" /><p className="min-w-0 flex-1 text-sm">Sales, reviews, requests and checks go to your account notifications. Choose email, phone or silence for each kind.</p><ButtonLink size="md" look="quiet" href="/app/notifications">Choose</ButtonLink></Card></Section></div>
+    : tab === 'answers' ? <Quick /> : <Developers id={s.id} edit={can('code')} />}</TabPanel></>;
+}
+function Quick() {
+  const { can } = useSupplier(); const q = useApi(can('reply') ? '/v1/supplier/quick-replies' : null); const [f, setF] = useState({ title: '', body: '' }); const { act, busy, error } = useAct();
+  return <Allowed right="reply"><div className="flex max-w-3xl flex-col gap-6"><p className="text-muted">Ready texts for frequent questions. In a conversation they are under the Quick answers button.</p><Load q={q}>{(d) => <ul className="flex flex-col gap-3">{d.items.map((r: any) => <li key={r.id}><Card className="flex items-start gap-3 p-4"><div className="min-w-0 flex-1"><b className="text-sm">{r.title}</b><p className="whitespace-pre-wrap text-sm">{r.body}</p></div><Button size="sm" look="text" busy={busy === r.id} onClick={() => act(r.id, async () => { await api.del(`/v1/supplier/quick-replies/${r.id}`); await q.mutate(); })}>Delete</Button></Card></li>)}</ul>}</Load>
+    <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void act('a', async () => { await api.post('/v1/supplier/quick-replies', { title: f.title.trim(), body: f.body.trim() }); setF({ title: '', body: '' }); await q.mutate(); }, { done: 'Saved', quiet: true }); }}><Input label="Name" required maxLength={60} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="How to connect the mail" /><TextArea label="Text" required rows={4} maxLength={2000} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} />{error && <Note tone="danger">{error.message}</Note>}<Button type="submit" size="md" className="self-start" busy={busy === 'a'}>Save the answer</Button></form></div></Allowed>;
+}
+const DOCS = [{ href: '/docs/quick-start', icon: 'rocket', title: 'Quick start', about: 'From zero to a tested agent' }, { href: '/docs/manifest', icon: 'doc', title: 'Manifest', about: 'Access, limits and settings' }, { href: '/docs/sdk', icon: 'code', title: 'SDK', about: 'TypeScript and Python' }, { href: '/docs/examples', icon: 'layers', title: 'Example agents', about: 'Six agents to copy' }, { href: '/docs/webhooks', icon: 'plug', title: 'Webhooks', about: 'Events and signatures' }, { href: '/docs/changes', icon: 'history', title: 'API changes', about: 'We write 90 days before a breaking change' }];
+const Developers = ({ id, edit }: { id: string; edit: boolean }) => <div><Section title="Documentation" action={<ButtonLink size="md" look="quiet" href="/docs">Open docs</ButtonLink>}><ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{DOCS.map((d) => <li key={d.href}><Link href={d.href} className="flex h-full items-start gap-3 rounded-card border p-4 hover:border-ink"><Icon name={d.icon} /><span><b className="block text-sm">{d.title}</b><span className="text-sm text-muted">{d.about}</span></span></Link></li>)}</ul></Section><Section title="Start in a terminal" about="Keys are on the Team and keys page"><pre className="scroll-x rounded-card bg-panel p-4 text-sm"><code>{'npx agentut init my-agent\ncd my-agent\nnpx agentut test\nnpx agentut push'}</code></pre></Section>{edit && <Webhooks owner={{ supplier: id }} edit />}<p className="text-sm text-muted">Something is missing? <A href="/support/new">Write to us</A></p></div>;
+// ---- S-21, S-22 and S-16 ----
+export function SupplierMessages({ id }: { id?: string }) { const { s } = useSupplier(); return <Allowed right="reply"><Messages id={id} side="supplier" supplier={s.id} /></Allowed>; }
+export function SupplierProjects() { const { s } = useSupplier(); return <Allowed right="reply"><Projects side="supplier" supplier={s.id} /></Allowed>; }
+export const SupplierProject = ({ id }: { id: string }) => <Allowed right="reply"><Project id={id} side="supplier" /></Allowed>;

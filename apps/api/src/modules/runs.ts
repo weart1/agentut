@@ -143,7 +143,7 @@ export class Runs implements OnModuleInit {
       const [a, b] = await Promise.all([this.content.get(r.region, r.owner, x.input_ref), this.content.get(r.region, r.owner, x.output_ref)]); if (a?.task && b?.text) history.push({ role: 'user', content: a.task }, { role: 'assistant', content: b.text });
     }
     const tz = (await this.db.s.one('select timezone from users where id = $1', [r.run.user_id]))?.timezone ?? 'UTC';
-    return { task: input.task, settings: r.settings, instructions: r.man.instructions ?? '', own_instructions: r.man.customization === 'closed' ? '' : r.inst?.own_instructions, now: r.run.started_at?.toISOString() ?? this.clock.now().toISOString(), timezone: tz, history, untrusted: input.data ? JSON.stringify(input.data).slice(0, 30_000) : undefined };
+    return { task: input.task, settings: r.settings, instructions: [r.man.instructions ?? '', ...(r.man.knowledge ?? []).map((k) => `<file name=${JSON.stringify(k.name)}>\n${k.text}\n</file>`)].join('\n\n'), own_instructions: r.man.customization === 'closed' ? '' : r.inst?.own_instructions, now: r.run.started_at?.toISOString() ?? this.clock.now().toISOString(), timezone: tz, history, untrusted: input.data ? JSON.stringify(input.data).slice(0, 30_000) : undefined };
   }
   private async builder(r: Rc, input: any): Promise<string> {
     let seq = 0; const limit = this.clockOf(r);
