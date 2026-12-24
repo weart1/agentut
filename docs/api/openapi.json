@@ -667,6 +667,34 @@
       "schema": {
        "type": "string"
       }
+     },
+     {
+      "name": "source",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "search",
+        "category",
+        "home",
+        "explore",
+        "supplier",
+        "compare",
+        "other site",
+        "direct",
+        "app"
+       ]
+      }
+     },
+     {
+      "name": "q",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 120
+      }
      }
     ],
     "responses": {
@@ -2372,6 +2400,79 @@
     ],
     "responses": {
      "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/contact": {
+   "post": {
+    "operationId": "postContact",
+    "tags": [
+     "General"
+    ],
+    "summary": "Write to Agentut without an account",
+    "description": "No sign-in is needed",
+    "security": [
+     {},
+     {
+      "bearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "topic": {
+          "type": "string",
+          "enum": [
+           "sales",
+           "support",
+           "vulnerability",
+           "accessibility",
+           "legal"
+          ]
+         },
+         "email": {
+          "type": "string",
+          "maxLength": 200,
+          "format": "email",
+          "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+         },
+         "name": {
+          "default": "",
+          "type": "string",
+          "maxLength": 100
+         },
+         "company": {
+          "default": "",
+          "type": "string",
+          "maxLength": 120
+         },
+         "text": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 4000
+         }
+        },
+        "required": [
+         "topic",
+         "email",
+         "text"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
       "description": "Success"
      },
      "default": {
@@ -12983,6 +13084,69 @@
     }
    }
   },
+  "/v1/supplier/agents/{id}/knowledge": {
+   "post": {
+    "operationId": "postSupplierAgentsIdKnowledge",
+    "tags": [
+     "Suppliers"
+    ],
+    "summary": "Read the text of a file that the agent will always know",
+    "description": "Supplier role with the right “code”. Send x-supplier-id",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/Supplier"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+         },
+         "content_base64": {
+          "type": "string",
+          "maxLength": 14000000
+         }
+        },
+        "required": [
+         "name",
+         "content_base64"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/v1/supplier/agents/{id}/lab": {
    "post": {
     "operationId": "postSupplierAgentsIdLab",
@@ -14480,7 +14644,7 @@
     "tags": [
      "Suppliers"
     ],
-    "summary": "What needs attention today",
+    "summary": "What needs attention today, sales by day and the state of agents",
     "description": "Supplier role with the right “view”. Send x-supplier-id",
     "security": [
      {
@@ -14488,6 +14652,30 @@
      }
     ],
     "parameters": [
+     {
+      "name": "days",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "default": "30",
+       "type": "string",
+       "enum": [
+        "7",
+        "30",
+        "90"
+       ]
+      }
+     },
+     {
+      "name": "agent_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+     },
      {
       "$ref": "#/components/parameters/Supplier"
      }
@@ -15360,6 +15548,43 @@
     }
    }
   },
+  "/v1/supplier/reviews/{id}/task": {
+   "post": {
+    "operationId": "postSupplierReviewsIdTask",
+    "tags": [
+     "Suppliers"
+    ],
+    "summary": "Make a task for developers from a review",
+    "description": "Supplier role with the right “code”. Send x-supplier-id",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/Supplier"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/v1/supplier/sales": {
    "get": {
     "operationId": "getSupplierSales",
@@ -15395,11 +15620,149 @@
       }
      },
      {
+      "name": "agent_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+     },
+     {
+      "name": "country",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "minLength": 2,
+       "maxLength": 2
+      }
+     },
+     {
+      "name": "channel",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 20
+      }
+     },
+     {
+      "name": "status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "pending",
+        "frozen",
+        "available",
+        "reversed"
+       ]
+      }
+     },
+     {
+      "name": "from",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "date",
+       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+      }
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "date",
+       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+      }
+     },
+     {
+      "name": "q",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 40
+      }
+     },
+     {
       "$ref": "#/components/parameters/Supplier"
      }
     ],
     "responses": {
      "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/supplier/sales/{id}/refund": {
+   "post": {
+    "operationId": "postSupplierSalesIdRefund",
+    "tags": [
+     "Suppliers"
+    ],
+    "summary": "Return the money of a sale without waiting for a request",
+    "description": "Supplier role with the right “reply”. Send x-supplier-id. Needs a fresh confirmation of the person. Repeating a call with the same Idempotency-Key returns the first answer",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     },
+     {
+      "$ref": "#/components/parameters/Supplier"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "amount_cents": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+         },
+         "reason": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 1000
+         }
+        },
+        "required": [
+         "reason"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
       "description": "Success"
      },
      "default": {
@@ -15459,6 +15822,74 @@
       "$ref": "#/components/parameters/Supplier"
      }
     ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/supplier/tax-form": {
+   "post": {
+    "operationId": "postSupplierTaxForm",
+    "tags": [
+     "Suppliers"
+    ],
+    "summary": "Submit a tax form. The number is kept in the vault and only the last digits are shown",
+    "description": "Supplier role with the right “withdraw”. Send x-supplier-id. Needs a fresh confirmation of the person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/Supplier"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "type": {
+          "type": "string",
+          "enum": [
+           "W-9",
+           "W-8BEN",
+           "W-8BEN-E"
+          ]
+         },
+         "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+         },
+         "tax_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9 -]{5,30}$"
+         },
+         "certify": {
+          "type": "boolean",
+          "const": true
+         }
+        },
+        "required": [
+         "type",
+         "name",
+         "tax_id",
+         "certify"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "description": "Success"
@@ -16267,7 +16698,7 @@
    "IdempotencyKey": {
     "name": "Idempotency-Key",
     "in": "header",
-    "required": false,
+    "required": true,
     "schema": {
      "type": "string",
      "minLength": 8,

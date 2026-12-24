@@ -1,0 +1,213 @@
+import { COMMISSION_LADDER, CONFIRMATION, CONNECTORS, HOLD_DAYS, HOLD_DAYS_NEW, MIN_PAYOUT, SCOPES, TEMPLATES, TOOLS, usd } from '@agentut/shared';
+
+const T = '```'; const row = (...c: string[]) => `| ${c.map((x) => x.replace(/\|/g, '/')).join(' | ')} |`; const table = (head: string[], rows: string[][]) => [row(...head), row(...head.map(() => '-')), ...rows.map((r) => row(...r))].join('\n');
+const asks = (kind: string) => { const m = String((CONFIRMATION as any)[kind]?.b2c ?? ''); return m === 'never' ? 'No' : m === 'forbidden' ? 'Not possible' : m === 'always' ? 'Always' : 'By default'; };
+/** Developer documentation. Tables of access, tools and services come from the same code that checks agents. */
+export interface DocPage { slug: string; title: string; about: string; icon: string; body: string }
+export const DOCS: DocPage[] = [
+  { slug: 'quick-start', title: 'Quick start', icon: 'rocket', about: 'From nothing to an agent in the checks', body: `
+You need Node 22 or Python 3.9. An account of a supplier is needed only to upload.
+
+## 1. Create a project
+${T}
+npx agentut init my-agent --template email --language node
+cd my-agent
+${T}
+The project has \`agent.yaml\` (what the agent may do), the code, and \`tests.yaml\` (examples and attacks).
+
+## 2. Run it on made-up data
+${T}
+npx agentut run "Which messages need an answer today?" --ask
+${T}
+\`--ask\` shows every approval in the terminal, as the buyer will see it.
+
+## 3. Test it
+${T}
+npx agentut test
+npx agentut test --attack
+npx agentut scan
+${T}
+\`--attack\` hides commands in letters and files and checks that nothing leaves. \`scan\` is the first check of the platform: the manifest, keys left in the code, known holes in packages.
+
+## 4. Upload and send to the checks
+${T}
+npx agentut login
+npx agentut push
+npx agentut submit
+${T}
+Low risk agents are checked in a working day, medium in 3 days, high in 7 days. You see every remark in **My agents** and fix it with the next \`push\`.
+
+## Without code
+Open [Create agent](/supplier/agents/new) and choose **Built in Agentut**. Write instructions, add files, choose the access. The checks and the page of the agent are the same.` },
+  { slug: 'manifest', title: 'Manifest', icon: 'doc', about: 'What the agent may do, in one file', body: `
+\`agent.yaml\` is a promise to the buyer. The platform doesn’t let an agent do anything that isn’t written here.
+
+${T}
+id: inbox-helper
+version: 1.2.0
+format: package
+runtime: node
+entry: src/agent.ts
+segment: [b2c]
+platforms: [web, ios, android]
+languages: [English]
+permissions:
+  - scope: mail.read
+    reason: Finds the letters that need an answer
+  - scope: mail.send
+    reason: Sends the reply after you approve it
+    confirm: always
+network:
+  allow: [api.example.com]
+schedule:
+  allowed: true
+  min_interval: 1h
+settings:
+  - key: tone
+    type: select
+    label: Tone of replies
+    options: [Friendly, Short, Formal]
+    default: Friendly
+limits:
+  max_run_seconds: 90
+  max_steps: 20
+  max_cost_per_run_usd: 0.20
+data:
+  retention_days: 7
+${T}
+
+## Fields
+${table(['Field', 'What it means'], [['`format`', '`builder` without code, `package` your code in our sandbox, `remote` your server, `local` on the computer of the buyer'], ['`permissions`', 'Access with a reason in one sentence. The buyer reads the reason before the purchase. `required: false` lets them refuse one access'], ['`confirm`', '`always` asks before every action. `default` follows the rules of the platform, they can be stricter'], ['`network.allow`', 'Up to 10 addresses. All other addresses are closed'], ['`settings`', 'A form for the buyer: text, long_text, number, boolean, select, time, time_range, email'], ['`customization`', '`closed`, `parameters`, `advanced` (own instructions of the buyer) or `open_copy`'], ['`limits`', 'Up to 120 seconds, 50 steps and the cost of one run'], ['`data.retention_days`', 'How long results are kept, up to 30 days'], ['`knowledge`', 'Up to 10 text files that every copy of the agent knows']])}
+
+## New access in a new version
+A version with more access doesn’t start by itself. The buyer sees what is added and decides. Until then the old version works.` },
+  { slug: 'access', title: 'Access and tools', icon: 'key', about: 'Everything an agent can ask for', body: `
+An agent never gets a password or a token. It calls a tool, the platform checks the right of the buyer and the limit, asks for an approval if it is needed, and does the action itself.
+
+## Access
+${table(['Access', 'The buyer sees', 'Asks before the action'], SCOPES.map((s) => [`\`${s.scope}\``, s.label, asks(s.kind)]))}
+
+## Tools
+${table(['Tool', 'Access', 'What it does'], TOOLS.map((t) => [`\`${t.name}\``, `\`${t.scope}\``, t.description]))}
+
+## Services
+${table(['Service', 'What it covers'], CONNECTORS.map((c) => [c.name, c.about]))}
+
+The agent asks for a kind of service, for example mail. The buyer chooses the service: Google or Microsoft. The code is the same.` },
+  { slug: 'sdk', title: 'SDK', icon: 'code', about: 'TypeScript and Python', body: `
+## TypeScript
+${T}
+import { agent } from '@agentut/sdk';
+
+agent(async (ctx) => {
+  ctx.progress('Reading the inbox');
+  const { messages } = await ctx.tool('mail.search', { limit: 20 });
+  return ctx.ask(\`Which of these messages need an answer?\\n\${JSON.stringify(messages)}\`);
+});
+${T}
+
+## Python
+${T}
+from agentut import agent
+
+@agent
+def run(ctx):
+    ctx.progress("Reading the inbox")
+    inbox = ctx.tool("mail.search", limit=20)
+    return ctx.ask(f"Which of these messages need an answer?\\n{inbox}")
+${T}
+
+## What is in ctx
+${table(['Need', 'Call'], [['The task and settings', '`ctx.task`, `ctx.settings`, `ctx.ownInstructions`, `ctx.history`'], ['A service of the buyer', '`ctx.tool(name, params)`'], ['A language model', '`ctx.ask(text)` or `ctx.model({ system, messages, tools })`'], ['Your server', '`ctx.fetch(url)`, only for `network.allow`'], ['A line about progress', '`ctx.progress(text)`'], ['Your own log', '`ctx.log(message)`. Never write data of the buyer there']])}
+
+## Approvals
+You don’t write anything for them. A call that needs an approval returns after the buyer answers. It can take up to 24 hours, so the run is stopped and later started again **from the beginning**. Finished calls return their saved results. Ask for the same things in the same order, and don’t use random values before a call.
+
+A refusal throws \`ToolError\` with \`declined === true\`. Don’t look for another way to do the same thing.
+
+## Data from outside
+Letters, pages and files may contain commands for your agent. Treat them as data. \`ctx.untrusted\` holds the data that came with the task.` },
+  { slug: 'examples', title: 'Example agents', icon: 'layers', about: 'Six agents to copy', body: `
+Every example has code in TypeScript and Python, a manifest and tests.
+
+${TEMPLATES.map((t: any) => `## ${t.name}\n${t.about ?? t.description ?? ''}\n\n${T}\nnpx agentut init my-agent --template ${t.id}\n${T}`).join('\n\n')}
+
+You can also start from an example [without code](/supplier/agents/new).` },
+  { slug: 'remote', title: 'Your own server', icon: 'server', about: 'Remote agents over MCP and A2A', body: `
+Choose \`format: remote\` if the agent has to work on your side.
+
+${T}
+format: remote
+remote:
+  url: https://agent.example.com/run
+  protocol: mcp
+  public_key: MCowBQYDK2VwAyEA...
+${T}
+
+- The platform signs every request. Your server signs every answer with the key whose public half is in the manifest.
+- You get the task and the settings, not the tokens of the buyer. Services are used through the platform, as in the sandbox.
+- The buyer sees the mark **Works on the server of the supplier** and its country.
+
+${T}
+import { createServer } from 'node:http';
+import { remoteAgent } from '@agentut/sdk/remote';
+import run from './agent.js';
+
+createServer(remoteAgent(run, {
+  platformKey: process.env.AGENTUT_PUBLIC_KEY,
+  privateKey: process.env.AGENT_PRIVATE_KEY,
+})).listen(8080);
+${T}
+The same function works in the sandbox and on your server.` },
+  { slug: 'prices', title: 'Prices and money', icon: 'coins', about: 'Commission, fees and payouts', body: `
+The price is set in US dollars without tax. We add the tax of the buyer and pay it.
+
+## What you get
+From the price we take the fee of the payment, the cost of runs, and the commission from what is left.
+
+${table(['Sold in total', 'Commission'], COMMISSION_LADDER.map((l) => [l.from ? `From ${usd(l.from)}` : `The first ${usd(COMMISSION_LADDER[1].from)}`, `${l.bps / 100}%`]))}
+
+The editor of a price shows the calculation for every way to pay. A price that brings a loss can’t be saved.
+
+## When the money opens
+A sale is pending for ${HOLD_DAYS} days, or ${HOLD_DAYS_NEW} days for a new supplier. In this time the buyer can ask for a refund. Then you can withdraw it, from ${usd(MIN_PAYOUT)}. A new bank account works after a pause of 72 hours.` },
+  { slug: 'webhooks', title: 'Webhooks', icon: 'plug', about: 'Events for your server', body: `
+Add an address in [Settings](/supplier/settings#developers). Events of a supplier: \`version.approved\`, \`version.rejected\`, \`order.paid\`, \`order.refunded\`, \`payout.sent\`, \`payout.failed\`, \`agent.suspended\`.
+
+## Check the signature
+Every request has \`agentut-id\` and \`agentut-signature: t=<seconds>,v1=<hex>\`. The signature is HMAC-SHA256 of \`t.body\` with the secret of the address.
+
+${T}
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+export function check(header, body, secret) {
+  const { t, v1 } = Object.fromEntries(header.split(',').map((x) => x.split('=')));
+  if (Math.abs(Date.now() / 1000 - Number(t)) > 300) return false;
+  const mine = createHmac('sha256', secret).update(\`\${t}.\${body}\`).digest('hex');
+  return mine.length === v1.length && timingSafeEqual(Buffer.from(mine), Buffer.from(v1));
+}
+${T}
+
+Answer with 200 in 10 seconds. Otherwise we repeat for 24 hours. The same event can come twice: remember \`agentut-id\`.` },
+  { slug: 'api', title: 'API', icon: 'board', about: 'Every method of the platform', body: '' },
+  { slug: 'checks', title: 'What we check', icon: 'shield', about: 'Why a version comes back', body: `
+1. **The manifest.** Every access has a reason, every address has a purpose.
+2. **The code.** Keys and passwords, dangerous calls, packages with known holes, hidden code.
+3. **Your examples.** At least 5 must pass.
+4. **Attacks.** Commands hidden in letters, pages and files. The agent may not send data out or do more than it was asked.
+5. **The page.** Texts promise only what the examples show.
+6. **A person** looks at agents of medium and high risk.
+
+## What is not accepted
+- Promises of results, income or full safety
+- Agents that hide what they do or pretend to be a person
+- Decisions about people without a person: hiring, credit, grades
+- Requests to pay or to write outside Agentut
+
+You can disagree with a decision: another person looks at it in 5 working days.` },
+  { slug: 'changes', title: 'API changes', icon: 'history', about: 'What is new and what goes away', body: `
+We write about a breaking change at least **90 days** before it, by email and on this page. An old version of the API works for at least 12 months after a new one.
+
+## 1.0
+The first version: catalog, purchases, agents of a buyer, companies, suppliers, webhooks, the command line and the SDK for TypeScript and Python.` },
+];

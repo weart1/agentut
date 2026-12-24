@@ -33,7 +33,7 @@ export type NavItem = { href: string; icon: string; label: string; count?: numbe
 export type NavGroup = { title?: string; items: NavItem[] };
 export function Cabinet({ groups, top, children, label }: { groups: NavGroup[]; top?: ReactNode; children: ReactNode; label: string }) {
   const path = usePathname(); const [open, setOpen] = useState(false); useEffect(() => setOpen(false), [path]);
-  const all = groups.flatMap((g) => g.items.filter(Boolean)) as Exclude<NavItem, false | null | undefined>[]; const now = [...all].sort((a, b) => b.href.length - a.href.length).find((i) => path === i.href || path.startsWith(`${i.href}/`));
+  const all = groups.flatMap((g) => g.items.filter(Boolean)) as Exclude<NavItem, false | null | undefined>[]; const now = [...all].sort((a, b) => b.href.length - a.href.length).find((i) => path === i.href || (path.startsWith(`${i.href}/`) && !all.some((x) => x.href.startsWith(`${i.href}/`))));
   const list = <div className="flex flex-col gap-4">{groups.map((g, n) => <div key={n}>{g.title && <p className="mb-1 px-3 text-xs font-medium text-muted">{g.title}</p>}<ul className="flex flex-col gap-0.5">{(g.items.filter(Boolean) as typeof all).map((i) => <li key={i.href}><Link href={i.href} aria-current={now === i ? 'page' : undefined} className={cn('flex min-h-11 items-center gap-3 rounded-ctl px-3 text-sm', now === i ? 'bg-accent font-semibold text-violet' : 'hover:bg-panel')}><Icon name={i.icon} size={20} />{i.label}{!!i.count && <Count n={i.count} className="ml-auto" />}</Link></li>)}</ul></div>)}</div>;
   return (
     <div className="wrap flex flex-1 flex-col gap-4 pb-28 pt-4 sm:pb-12 lg:flex-row lg:gap-8 lg:pt-6">
