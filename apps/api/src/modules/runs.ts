@@ -132,7 +132,12 @@ export class Runs implements OnModuleInit {
     if (!['released', 'rolled_back'].includes(v.status)) throw new RunStop('stopped', 'This version can’t be started', 'agent', 'stopped');
     const part = signedPart(v); if (!v.signature_build || !v.signature_release || !buildSigner.verify(part, v.signature_build) || !releaseSigner.verify(part, v.signature_release)) { void this.audit.security('signature_mismatch', 'critical', { agent: r.agent.id, version: v.id, run: r.run.id, action: 'start refused' }); throw new RunStop('signature', 'The version did not pass the signature check, so it was not started', 'platform', 'stopped'); }
   }
+  /** What the agent receives is fixed at its first start. Settings and other tasks may change while it waits for an answer. */
   private async input(r: Rc, input: any): Promise<AgentInput> {
+    if (input.start) return input.start; const start = await this.gather(r, input); if (r.practice) return start;
+    const ref = await this.content.put(r.region, r.owner, 'run', { ...input, start }, { days: Math.max(1, r.days) }); const old = r.run.input_ref; await this.db.s.q('update runs set input_ref = $2 where id = $1', [r.run.id, ref]); r.run.input_ref = ref; input.start = start; if (old) await this.content.remove(r.region, r.owner, [old]); return start;
+  }
+  private async gather(r: Rc, input: any): Promise<AgentInput> {
     const history: AgentInput['history'] = [];
     if (r.run.trigger === 'chat' && r.inst) for (const x of (await this.db.s.q("select input_ref, output_ref from runs where installation_id = $1 and user_id = $2 and trigger = 'chat' and status = 'succeeded' and not test_mode and queued_at < $3 and queued_at > $3 - interval '1 day' order by queued_at desc limit 4", [r.inst.id, r.run.user_id, r.run.queued_at])).reverse()) {
       const [a, b] = await Promise.all([this.content.get(r.region, r.owner, x.input_ref), this.content.get(r.region, r.owner, x.output_ref)]); if (a?.task && b?.text) history.push({ role: 'user', content: a.task }, { role: 'assistant', content: b.text });

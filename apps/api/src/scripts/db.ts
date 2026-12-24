@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { parse } from 'yaml';
 import { CATEGORIES, COUNTRIES } from '@agentut/shared';
 import { config } from '../core/config.js';
 
@@ -50,6 +51,10 @@ async function reference(name: string) {
     const comps: [string, string][] = [['site', 'Website'], ['runs', 'Agent runs'], ['connections', 'Connections'], ['payments', 'Payments'], ['chat', 'Messages']];
     let p = 0; for (const [id, n] of comps) await c.query('insert into status_components (id, name, position) values ($1,$2,$3) on conflict (id) do nothing', [id, n, p++]);
     const flags: [string, boolean, number, string][] = [['crypto_checkout', false, 0, 'Stablecoin payments; opens to staff, then 5% of US buyers'], ['campaigns', true, 100, 'Sponsored places in the catalog'], ['workflows', true, 100, 'Chains of agents for companies'], ['remote_agents', true, 100, 'Agents on the supplier server']];
+    for (const f of readdirSync(join(root, 'documents')).filter((x) => x.endsWith('.md'))) {
+      const [, head, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(readFileSync(join(root, 'documents', f), 'utf8'))!; const d = parse(head);
+      await c.query('insert into documents (slug, title, version, summary, body, effective_at, requires_consent) values ($1,$2,$3,$4,$5,$6,$7) on conflict (slug, version) do nothing', [f.slice(0, -3), d.title, d.version, JSON.stringify(d.summary), body.trim(), d.effective_at, d.requires_consent]);
+    }
     for (const f of flags) await c.query('insert into feature_flags (key, enabled, percent, about) values ($1,$2,$3,$4) on conflict (key) do nothing', f);
   });
 }

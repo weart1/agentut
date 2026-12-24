@@ -12,10 +12,16 @@ const val = (v: unknown): unknown => (v !== null && typeof v === 'object' && !(v
 /** A thin wrapper: queries are always parameterised, helpers only accept identifiers from code. */
 export class Tx {
   private after: (() => void | Promise<void>)[] = [];
+  private last: Promise<unknown> = Promise.resolve();
   constructor(private readonly client: pg.PoolClient | pg.Pool) {}
-  async q<T = any>(sql: string, params: unknown[] = []): Promise<T[]> { return (await this.client.query(sql, params as any[])).rows as T[]; }
+  /** One connection does one query at a time, so parts of a transaction started together wait for each other. */
+  private send(sql: string, params: unknown[]): Promise<pg.QueryResult> {
+    if (this.client instanceof pg.Pool) return this.client.query(sql, params as any[]);
+    const next = this.last.then(() => this.client.query(sql, params as any[])); this.last = next.catch(() => {}); return next;
+  }
+  async q<T = any>(sql: string, params: unknown[] = []): Promise<T[]> { return (await this.send(sql, params)).rows as T[]; }
   async one<T = any>(sql: string, params: unknown[] = []): Promise<T | null> { return (await this.q<T>(sql, params))[0] ?? null; }
-  async exec(sql: string, params: unknown[] = []): Promise<number> { return (await this.client.query(sql, params as any[])).rowCount ?? 0; }
+  async exec(sql: string, params: unknown[] = []): Promise<number> { return (await this.send(sql, params)).rowCount ?? 0; }
   async insert<T = any>(table: string, row: Record<string, unknown>, suffix = 'returning *'): Promise<T> {
     const keys = Object.keys(row).filter((k) => row[k] !== undefined);
     const sql = `insert into ${ident(table)} (${keys.map(ident).join(', ')}) values (${keys.map((_, i) => `$${i + 1}`).join(', ')}) ${suffix}`;

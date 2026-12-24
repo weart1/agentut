@@ -28,7 +28,7 @@ const when = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.g
 export function demoModel(req: ModelRequest, o: { gullible?: boolean; now?: Date } = {}): { stop_reason: 'tool_use' | 'end_turn'; content: any[]; usage: { input_tokens: number; output_tokens: number } } {
   const now = o.now ?? new Date(); const have = new Set((req.tools ?? []).map((t) => toolFromWire(t.name)));
   const start = Math.max(0, req.messages.findLastIndex((m) => m.role === 'user' && (typeof m.content === 'string' || !m.content.some((b) => b.type === 'tool_result')))); // the last real request
-  const turn = req.messages.slice(start); const task = textOf(turn[0]?.content ?? '').trim();
+  const turn = req.messages.slice(start); const task = textOf(turn[0]?.content ?? '').replace(/\n\nNow: \d{4}-[^\n]*(?=\n|$)/, '').trim();
   const calls = turn.flatMap((m) => (m.role === 'assistant' && Array.isArray(m.content) ? m.content.filter((b) => b.type === 'tool_use') : []));
   const results = turn.flatMap((m) => (m.role === 'user' && Array.isArray(m.content) ? m.content.filter((b) => b.type === 'tool_result') : []));
   const out = calls.map((c) => { const r = results.find((x) => x.tool_use_id === c.id); return { tool: toolFromWire(c.name), input: c.input, error: r?.is_error ? textOf(r.content) : null, data: r ? parse(textOf(r.content)) : null, raw: r ? textOf(r.content) : '' }; });
