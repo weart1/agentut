@@ -8,3 +8,8 @@ export * from './permissions.js';
 export * from './plans.js';
 export * from './safety.js';
 export * from './notifications.js';
+export * from './schedule.js';
+export * from './policy.js';
+export * from './practice.js';
+export * from './demo-model.js';
+export * from './builder.js';

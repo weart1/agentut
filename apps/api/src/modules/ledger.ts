@@ -1,5 +1,5 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import { bps, CHANNEL_FEES, channelFee, COMMISSION_WARN_AT, commissionFor, HOLD_DAYS, HOLD_DAYS_NEW, MICROS_PER_CENT, microsToCents, splitSale, usd, type Channel } from '@agentut/shared';
+import { bps, CHANNEL_FEES, channelFee, COMMISSION_WARN_AT, commissionFor, HOLD_DAYS, HOLD_DAYS_NEW, MICROS_PER_CENT, microsToCents, spendCredits, splitSale, usd, type Channel } from '@agentut/shared';
 import { Clock, DAY } from '../core/clock.js';
 import { Db, type Tx } from '../core/db.js';
 import { Jobs } from '../core/jobs.js';
@@ -112,7 +112,7 @@ export class Ledger implements OnModuleInit {
     const total = p.order.total_cents; const part = (x: number) => Math.round((x * p.amount) / total);
     const tax = part(p.order.tax_cents);
     if (!h) { // credits or a platform plan
-      const acc = p.order.kind === 'credits' ? { account: 'credits.bought', owner: p.order.user_id } : { account: 'income.platform_plans' };
+      const acc = p.order.kind === 'credits' ? { account: 'credits.bought', owner: p.order.org_id ?? p.order.user_id } : { account: 'income.platform_plans' };
       return this.post(t, { kind: p.kind ?? 'refund', ref: ['refund', p.refundId], order: p.order.id, dedupe: `refund:${p.refundId}`, lines: [{ ...acc, debit: p.amount - tax }, { account: 'tax.payable', debit: tax }, { account: cash, credit: p.amount }] });
     }
     const reserveLeft = Math.floor(Math.max(0, await this.balance('run.reserve', p.order.id, t)) / MICROS_PER_CENT);
@@ -183,6 +183,17 @@ export class Ledger implements OnModuleInit {
     const g = (k: string) => Math.max(0, Math.floor((rows.find((r) => r.account === `credits.${k}`)?.b ?? 0) / MICROS_PER_CENT));
     const v = { free: g('free'), plan: g('plan'), bought: g('bought'), apple: g('apple') };
     return { ...v, total: v.free + v.plan + v.bought + v.apple };
+  }
+  /** Money for one run is set aside before it starts, in the order free, plan, bought. */
+  async reserveCredits(t: Tx, runId: string, owner: string, cents: number): Promise<boolean> {
+    await t.q("select pg_advisory_xact_lock(hashtext('credits:' || $1))", [owner]);
+    const parts = spendCredits(await this.creditBalance(owner, t), cents); if (!parts) return false;
+    await this.post(t, { kind: 'credits_reserved', ref: ['run', runId], dedupe: `reserve:${runId}`, lines: [...parts.map((p) => ({ account: `credits.${p.bucket}`, owner, debit: p.amount })), { account: 'credits.reserved', owner, credit: cents }] });
+    return true;
+  }
+  async releaseCredits(t: Tx, runId: string) {
+    const lines = await t.q("select l.* from ledger_lines l join ledger_tx x on x.id = l.tx_id where x.dedupe_key = $1", [`reserve:${runId}`]); if (!lines.length) return;
+    await this.post(t, { kind: 'credits_released', ref: ['run', runId], dedupe: `release_run:${runId}`, micros: true, lines: lines.map((l) => ({ account: l.account, owner: l.owner, debit: l.credit, credit: l.debit })) });
   }
   async grantCredits(t: Tx, userId: string, cents: number, bucket: 'free' | 'plan', dedupe: string, memo: string) {
     return this.post(t, { kind: 'credits_granted', ref: ['user', userId], dedupe, memo, lines: [{ account: 'expense.promo_credits', debit: cents }, { account: `credits.${bucket}`, owner: userId, credit: cents }] });

@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@agentut/shared": "workspace:*",
+    "@anthropic-ai/sdk": "^1.25.0",
     "@nestjs/common": "^12.7.6",
     "@nestjs/core": "^12.7.6",
     "@nestjs/platform-express": "^12.7.6",

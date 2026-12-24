@@ -102,9 +102,9 @@ export class ApiGuard implements CanActivate {
     if (ctx.apiKey && area !== 'supplier') throw forbidden('API keys work only with supplier methods');
   }
   /** Five attempts to open other people's objects within a minute close the session. */
-  private readonly misses = new Map<string, number[]>();
+  private readonly misses = new Map<string, [string, number][]>();
   async foreign(ctx: Ctx, type: string, id: string) {
-    const now = Date.now(); const list = (this.misses.get(ctx.userId) ?? []).filter((t) => now - t < 60_000); list.push(now); this.misses.set(ctx.userId, list);
+    const now = Date.now(); const list = (this.misses.get(ctx.userId) ?? []).filter(([x, t]) => now - t < 60_000 && x !== id); list.push([id, now]); this.misses.set(ctx.userId, list);
     if (list.length >= 5) { this.misses.delete(ctx.userId); await this.audit.security('foreign_object', 'high', { user: ctx.userId, details: { type, id }, action: 'session closed' }); if (ctx.sessionId) await this.sessions.revoke(ctx.sessionId, 'suspicious_access'); }
   }
 }
