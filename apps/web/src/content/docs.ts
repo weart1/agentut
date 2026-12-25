@@ -85,6 +85,8 @@ A version with more access doesn’t start by itself. The buyer sees what is add
   { slug: 'access', title: 'Access and tools', icon: 'key', about: 'Everything an agent can ask for', body: `
 An agent never gets a password or a token. It calls a tool, the platform checks the right of the buyer and the limit, asks for an approval if it is needed, and does the action itself.
 
+Letters, messages, posts and comments get the last line **Written by an AI agent.** The platform adds it before the approval, so the buyer sees the exact text. Leave room for it and don’t write such a line yourself.
+
 ## Access
 ${table(['Access', 'The buyer sees', 'Asks before the action'], SCOPES.map((s) => [`\`${s.scope}\``, s.label, asks(s.kind)]))}
 

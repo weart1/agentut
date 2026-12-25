@@ -1,5 +1,5 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import { CONNECTOR_MAP, practiceTool, SCOPE_MAP, TOOL_MAP } from '@agentut/shared';
+import { CONNECTOR_MAP, marked, practiceTool, SCOPE_MAP, TOOL_MAP } from '@agentut/shared';
 import { Clock, DAY, MIN } from '../core/clock.js';
 import { config } from '../core/config.js';
 import { hmac } from '../core/crypto.js';
@@ -30,7 +30,7 @@ export const scopesOf = (provider: string): string[] => { const s = CONNECTOR_MA
 const b64 = (s: string) => Buffer.from(s).toString('base64url');
 const clip = (s: string, n = 4000) => (s.length > n ? `${s.slice(0, n)}…` : s);
 const noBreaks = (s: string) => s.replace(/[\r\n]+/g, ' ').trim();
-export const mime = (to: string, subject: string, body: string, reply?: string) => b64([`To: ${noBreaks(to)}`, `Subject: =?UTF-8?B?${Buffer.from(noBreaks(subject)).toString('base64')}?=`, ...(reply ? [`In-Reply-To: ${noBreaks(reply)}`, `References: ${noBreaks(reply)}`] : []), 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', Buffer.from(body).toString('base64')].join('\r\n'));
+export const mime = (to: string, subject: string, body: string, reply?: string) => b64([`To: ${noBreaks(to)}`, `Subject: =?UTF-8?B?${Buffer.from(noBreaks(subject)).toString('base64')}?=`, ...(reply ? [`In-Reply-To: ${noBreaks(reply)}`, `References: ${noBreaks(reply)}`] : []), ...(marked(body) ? ['X-AI-Generated: true'] : []), 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', Buffer.from(body).toString('base64')].join('\r\n'));
 
 @Injectable()
 export class Connectors implements OnModuleInit {
@@ -102,12 +102,12 @@ export class Connectors implements OnModuleInit {
         if (tool === 'calendar.delete_event') { await g(`${cal}/${encodeURIComponent(p.event_id)}`, { method: 'DELETE' }); return one({ ok: true }); }
         if (tool === 'files.list') { const r = await g(`${drive}?pageSize=30&fields=files(id,name,mimeType,modifiedTime)&q=${encodeURIComponent(`trashed = false${p.query ? ` and name contains '${p.query.replace(/['\\]/g, '\\$&')}'` : ''}`)}`); return one({ files: (r.files ?? []).map((f: any) => ({ id: f.id, name: f.name, modified: f.modifiedTime })) }); }
         if (tool === 'files.read') { const id = encodeURIComponent(p.file_id); const m = await g(`${drive}/${id}?fields=id,name,mimeType`); const t = await g(m.mimeType.startsWith('application/vnd.google-apps') ? `${drive}/${id}/export?mimeType=text/plain` : `${drive}/${id}?alt=media`); return one({ id: m.id, name: m.name, text: clip(typeof t === 'string' ? t : JSON.stringify(t), 100_000) }); }
-        if (tool === 'files.write') { const bd = `agt${Math.random().toString(36).slice(2)}`; const r = await g('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', { method: 'POST', headers: { 'content-type': `multipart/related; boundary=${bd}` }, body: `--${bd}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ name: p.name, mimeType: 'text/plain' })}\r\n--${bd}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${p.content}\r\n--${bd}--` }); return one({ ok: true, file_id: r.id }, { tool: 'files.delete', args: { file_id: r.id, name: p.name } }); }
+        if (tool === 'files.write') { const bd = `agt${Math.random().toString(36).slice(2)}`; const r = await g('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', { method: 'POST', headers: { 'content-type': `multipart/related; boundary=${bd}` }, body: `--${bd}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ name: p.name, mimeType: 'text/plain', description: 'Made by an AI agent' })}\r\n--${bd}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${p.content}\r\n--${bd}--` }); return one({ ok: true, file_id: r.id }, { tool: 'files.delete', args: { file_id: r.id, name: p.name } }); }
         if (tool === 'files.delete' || tool === 'files.restore') { await g(`${drive}/${encodeURIComponent(p.file_id)}`, { method: 'PATCH', json: { trashed: tool === 'files.delete' } }); return one({ ok: true }, tool === 'files.delete' ? { tool: 'files.restore', args: p } : undefined); }
         break;
       }
       case 'microsoft': {
-        const g = (path: string, o: any = {}) => this.http(`https://graph.microsoft.com/v1.0/me${path}`, { token, hosts: ['graph.microsoft.com'], ...o }); const msg = (to: string[]) => ({ subject: p.subject, body: { contentType: 'Text', content: p.body }, toRecipients: to.map((address) => ({ emailAddress: { address } })) }); const id = encodeURIComponent(p.message_id ?? p.event_id ?? p.file_id ?? '');
+        const g = (path: string, o: any = {}) => this.http(`https://graph.microsoft.com/v1.0/me${path}`, { token, hosts: ['graph.microsoft.com'], ...o }); const msg = (to: string[]) => ({ subject: p.subject, body: { contentType: 'Text', content: p.body }, toRecipients: to.map((address) => ({ emailAddress: { address } })), ...(marked(p.body) ? { internetMessageHeaders: [{ name: 'X-AI-Generated', value: 'true' }] } : {}) }); const id = encodeURIComponent(p.message_id ?? p.event_id ?? p.file_id ?? '');
         if (tool === 'mail.search') { const r = await g(`${p.query ? '' : '/mailFolders/inbox'}/messages?$top=${p.limit}&$select=id,subject,from,receivedDateTime,bodyPreview,body${p.query ? `&$search=${encodeURIComponent(`"${p.query.replace(/"/g, '')}"`)}` : '&$orderby=receivedDateTime%20desc'}`, { headers: { prefer: 'outlook.body-content-type="text"' } }); return one({ messages: (r.value ?? []).map((m: any) => ({ id: m.id, from: m.from?.emailAddress?.address, subject: m.subject, date: m.receivedDateTime, text: clip(m.body?.content ?? m.bodyPreview ?? '') })) }); }
         if (tool === 'mail.create_draft') { const r = await g('/messages', { method: 'POST', json: msg([p.to]) }); return one({ ok: true, draft_id: r.id }); }
         if (tool === 'mail.send') { await g('/sendMail', { method: 'POST', json: { message: msg([p.to]) } }); return one({ ok: true }); }

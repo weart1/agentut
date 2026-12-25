@@ -86,7 +86,17 @@ export interface ToolDef {
   reversible: boolean;
   /** Result contains private content, which starts data-flow tracking. */
   privateData?: boolean;
+  /** The field with a text that other people will read. It carries the mark of AI. */
+  speaks?: 'body' | 'text';
 }
+
+/**
+ * Other people have to know that a program wrote to them (EU AI Act, article 50). The platform adds this line itself, before
+ * the approval, so the person sees the exact text. A person who edits the text answers for it and may take the line out.
+ */
+export const AI_MARK = 'Written by an AI agent.';
+export const marked = (text: unknown) => typeof text === 'string' && text.trimEnd().endsWith(AI_MARK);
+export function withMark(tool: ToolDef, p: any): any { const f = tool.speaks; return !f || marked(p[f]) ? p : { ...p, [f]: `${String(p[f]).trimEnd()}\n\n${AI_MARK}` }; }
 
 const email = z.string().email().max(320);
 const short = z.string().min(1).max(500);
@@ -101,23 +111,23 @@ export const TOOLS: ToolDef[] = [
   tool({ name: 'calendar.delete_event', scope: 'calendar.delete', kind: 'delete', description: 'Delete one calendar event.', params: z.object({ event_id: short, title: short.optional() }), recipient: (p) => p.title ?? p.event_id, summary: (p) => `Delete the event "${p.title ?? p.event_id}"`, reversible: false }),
   tool({ name: 'mail.search', scope: 'mail.read', kind: 'read', description: 'Search recent email and return sender, subject, date and text.', params: z.object({ query: z.string().max(500).default(''), limit: z.number().int().min(1).max(25).default(10) }), summary: () => 'Read recent email', reversible: true, privateData: true }),
   tool({ name: 'mail.create_draft', scope: 'mail.draft', kind: 'draft', description: 'Save a draft email. Nothing is sent.', params: z.object({ to: email, subject: short, body: long }), recipient: (p) => p.to, summary: (p) => `Save a draft to ${p.to}`, reversible: true }),
-  tool({ name: 'mail.reply', scope: 'mail.send', kind: 'send_one', description: 'Reply to one received email.', params: z.object({ message_id: short, to: email, subject: short, body: long }), recipient: (p) => p.to, summary: (p) => `Send 1 email to ${p.to}`, reversible: false }),
-  tool({ name: 'mail.send', scope: 'mail.send', kind: 'send_one', description: 'Send a new email to one person.', params: z.object({ to: email, subject: short, body: long }), recipient: (p) => p.to, summary: (p) => `Send 1 email to ${p.to}`, reversible: false }),
-  tool({ name: 'mail.send_bulk', scope: 'mail.send_bulk', kind: 'send_bulk', description: 'Send the same email to up to 50 people.', params: z.object({ to: z.array(email).min(2).max(50), subject: short, body: long }), recipient: (p) => p.to.join(', '), summary: (p) => `Send ${p.to.length} emails`, reversible: false }),
+  tool({ name: 'mail.reply', speaks: 'body', scope: 'mail.send', kind: 'send_one', description: 'Reply to one received email.', params: z.object({ message_id: short, to: email, subject: short, body: long }), recipient: (p) => p.to, summary: (p) => `Send 1 email to ${p.to}`, reversible: false }),
+  tool({ name: 'mail.send', speaks: 'body', scope: 'mail.send', kind: 'send_one', description: 'Send a new email to one person.', params: z.object({ to: email, subject: short, body: long }), recipient: (p) => p.to, summary: (p) => `Send 1 email to ${p.to}`, reversible: false }),
+  tool({ name: 'mail.send_bulk', speaks: 'body', scope: 'mail.send_bulk', kind: 'send_bulk', description: 'Send the same email to up to 50 people.', params: z.object({ to: z.array(email).min(2).max(50), subject: short, body: long }), recipient: (p) => p.to.join(', '), summary: (p) => `Send ${p.to.length} emails`, reversible: false }),
   tool({ name: 'mail.delete', scope: 'mail.delete', kind: 'delete', description: 'Move one email to trash.', params: z.object({ message_id: short, subject: short.optional() }), recipient: (p) => p.subject ?? p.message_id, summary: (p) => `Delete the email "${p.subject ?? p.message_id}"`, reversible: true }),
   tool({ name: 'files.list', scope: 'files.read', kind: 'read', description: 'List files in the chosen folder.', params: z.object({ query: z.string().max(200).default('') }), summary: () => 'List files', reversible: true, privateData: true }),
   tool({ name: 'files.read', scope: 'files.read', kind: 'read', description: 'Read the text of one file.', params: z.object({ file_id: short }), summary: () => 'Read one file', reversible: true, privateData: true }),
   tool({ name: 'files.write', scope: 'files.write', kind: 'modify_record', description: 'Create a text file.', params: z.object({ name: short, content: z.string().max(200_000) }), recipient: (p) => p.name, summary: (p) => `Save the file "${p.name}"`, reversible: true }),
   tool({ name: 'files.delete', scope: 'files.delete', kind: 'delete', description: 'Move one file to trash.', params: z.object({ file_id: short, name: short.optional() }), recipient: (p) => p.name ?? p.file_id, summary: (p) => `Move "${p.name ?? p.file_id}" to trash`, reversible: true }),
   tool({ name: 'chat.list_messages', scope: 'chat.read', kind: 'read', description: 'Read recent messages in one channel.', params: z.object({ channel: short, limit: z.number().int().min(1).max(100).default(30) }), summary: (p) => `Read messages in ${p.channel}`, reversible: true, privateData: true }),
-  tool({ name: 'chat.post_message', scope: 'chat.send', kind: 'send_one', description: 'Post one message to a channel or person.', params: z.object({ channel: short, text: z.string().min(1).max(4000) }), recipient: (p) => p.channel, summary: (p) => `Post 1 message to ${p.channel}`, reversible: false }),
+  tool({ name: 'chat.post_message', speaks: 'text', scope: 'chat.send', kind: 'send_one', description: 'Post one message to a channel or person.', params: z.object({ channel: short, text: z.string().min(1).max(4000) }), recipient: (p) => p.channel, summary: (p) => `Post 1 message to ${p.channel}`, reversible: false }),
   tool({ name: 'crm.search', scope: 'crm.read', kind: 'read', description: 'Find contacts or deals.', params: z.object({ query: z.string().max(200).default('') }), summary: () => 'Read CRM records', reversible: true, privateData: true }),
   tool({ name: 'crm.update', scope: 'crm.write', kind: 'modify_record', description: 'Change fields of one CRM record.', params: z.object({ record_id: short, name: short.optional(), fields: z.record(z.string(), z.string().max(2000)) }), recipient: (p) => p.name ?? p.record_id, summary: (p) => `Update the CRM record "${p.name ?? p.record_id}"`, reversible: true }),
   tool({ name: 'shop.list_orders', scope: 'shop.read', kind: 'read', description: 'List recent store orders and low-stock products.', params: z.object({ status: z.string().max(50).default('any') }), summary: () => 'Read store orders', reversible: true, privateData: true }),
   tool({ name: 'shop.update_order', scope: 'shop.write', kind: 'modify_record', description: 'Add a note or tag to one order.', params: z.object({ order_id: short, note: z.string().max(2000) }), recipient: (p) => p.order_id, summary: (p) => `Update order ${p.order_id}`, reversible: true }),
   tool({ name: 'code.list_issues', scope: 'code.read', kind: 'read', description: 'List open issues and pull requests.', params: z.object({ repo: short }), summary: (p) => `Read issues in ${p.repo}`, reversible: true, privateData: true }),
-  tool({ name: 'code.comment', scope: 'code.write', kind: 'publish', description: 'Post one comment on an issue or pull request.', params: z.object({ repo: short, number: z.number().int().positive(), body: z.string().min(1).max(10_000) }), recipient: (p) => `${p.repo} no. ${p.number}`, summary: (p) => `Publish 1 comment in ${p.repo}`, reversible: false }),
-  tool({ name: 'social.publish_post', scope: 'social.publish', kind: 'publish', description: 'Publish one post to a connected channel.', params: z.object({ channel: short, text: z.string().min(1).max(4000) }), recipient: (p) => p.channel, summary: (p) => `Publish 1 post to ${p.channel}`, reversible: false }),
+  tool({ name: 'code.comment', speaks: 'body', scope: 'code.write', kind: 'publish', description: 'Post one comment on an issue or pull request.', params: z.object({ repo: short, number: z.number().int().positive(), body: z.string().min(1).max(10_000) }), recipient: (p) => `${p.repo} no. ${p.number}`, summary: (p) => `Publish 1 comment in ${p.repo}`, reversible: false }),
+  tool({ name: 'social.publish_post', speaks: 'text', scope: 'social.publish', kind: 'publish', description: 'Publish one post to a connected channel.', params: z.object({ channel: short, text: z.string().min(1).max(4000) }), recipient: (p) => p.channel, summary: (p) => `Publish 1 post to ${p.channel}`, reversible: false }),
   tool({ name: 'webhook.send', scope: 'webhook.send', kind: 'send_one', description: 'Send JSON to the webhook the buyer connected.', params: z.object({ event: short, data: z.record(z.string(), z.unknown()) }), recipient: () => 'your webhook', summary: (p) => `Send "${p.event}" to your webhook`, reversible: false }),
   tool({ name: 'knowledge.search', scope: 'knowledge.read', kind: 'read', description: 'Search the files the buyer added to this agent.', params: z.object({ query: z.string().min(1).max(500) }), summary: () => 'Search knowledge files', reversible: true }),
 ];

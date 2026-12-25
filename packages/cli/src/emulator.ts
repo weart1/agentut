@@ -1,4 +1,4 @@
-import { decideAction, demoModel, practiceTool, RUN_CAPS, runBuilder, SCOPE_MAP, settingDefaults, TOOL_MAP, TOOLS, toolsFor, type ActionKind, type Manifest } from '@agentut/shared';
+import { decideAction, demoModel, practiceTool, RUN_CAPS, runBuilder, SCOPE_MAP, settingDefaults, TOOL_MAP, TOOLS, toolsFor, withMark, type ActionKind, type Manifest } from '@agentut/shared';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -46,7 +46,7 @@ export async function emulate(man: Manifest, files: Map<string, Uint8Array>, tas
     }
     if (method !== 'tools.call') return no(`Unknown method ${method}`, method, `Unknown: ${method}`);
     const name = String(p?.name ?? ''); const tool = TOOL_MAP.get(name); const perm = tool && man.permissions.find((x) => x.scope === tool.scope); if (!tool || !perm) return no(`${name} is not in the manifest of this agent`, name, `Blocked: ${name}`, 'blocked', 'undeclared_tool');
-    const r = tool.params.safeParse(p.params ?? {}); if (!r.success) return no(`Wrong parameters: ${r.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`, name, 'Wrong parameters', 'failed', 'invalid_params'); const args = r.data as any; const summary = tool.summary(args);
+    const r = tool.params.safeParse(p.params ?? {}); if (!r.success) return no(`Wrong parameters: ${r.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`, name, 'Wrong parameters', 'failed', 'invalid_params'); const args = withMark(tool, r.data) as any; if (!tool.params.safeParse(args).success) return no('The text is too long: leave room for the line that says who wrote it', name, 'The text is too long', 'failed', 'invalid_params'); const summary = tool.summary(args);
     const cap = RUN_CAPS[tool.kind]; if (cap !== undefined && (used.get(tool.kind) ?? 0) >= cap) return no('The agent reached the limit of such actions in one task', name, `Limit: ${SCOPE_MAP.get(tool.scope)!.label}`, 'blocked', 'limit');
     const v = decideAction({ kind: tool.kind, b2b: man.segment.includes('b2b') && !man.segment.includes('b2c'), always: perm.confirm === 'always', knownRecipient: false, preapproved: false, approvedBefore: false, touchedPrivate: touched } as any); if (v.act === 'forbid') return no(v.reason, name, summary, 'blocked', 'forbidden');
     let status: Step['status'] = 'done'; if (v.act === 'ask') { const yes = typeof o.approve === 'function' ? await o.approve(summary) : o.approve !== 'no'; if (!yes) return no('The user declined this action', name, summary, 'declined', 'declined'); status = 'approved'; }

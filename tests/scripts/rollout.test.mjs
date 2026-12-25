@@ -36,6 +36,12 @@ test('a release reaches everybody in steps, and the way back needs no build', as
   assert.deepEqual(s.refreshes.map((x) => [x.release, x.steps]), [[`worker/${V}.tar.gz`, [5, 25, 100]]]);
   const b = await c.run('rollout.mjs', 'back', 'all'); assert.equal(b.code, 0, b.out); for (const n of names) assert.deepEqual(c.live(n), { colour: 'blue', image: `ecr/${kind[n]}@${OLD}` }); assert.equal(JSON.parse(c.state().release).key, 'worker/old.tar.gz');
 });
+test('a setting changed by Terraform arrives with the next release, also when the version is the same', async () => {
+  const c = cloud(); await c.release(); let r = await c.run('rollout.mjs', 'all', V); assert.equal(r.code, 0, r.out); const set = (n) => { const s = c.state(); return s.tasks[s.services[`${n}-${c.live(n).colour}`].taskDefinition].containerDefinitions[0].environment; }; assert.equal(set('agentut-api'), undefined);
+  c.alter((s) => { s.tasks['agentut-api:from-terraform'] = { ...s.tasks['agentut-api:1'], taskDefinitionArn: 'agentut-api:from-terraform', containerDefinitions: [{ ...s.tasks['agentut-api:1'].containerDefinitions[0], environment: [{ name: 'SIGNING_RELEASE_KEY', value: 'new' }] }] }; });
+  r = await c.run('rollout.mjs', 'all', V); assert.equal(r.code, 0, r.out); assert.deepEqual(set('agentut-api'), [{ name: 'SIGNING_RELEASE_KEY', value: 'new' }]); assert.deepEqual(c.live('agentut-api'), { colour: 'blue', image: `ecr/api@${NEW}` }); assert.equal(set('agentut-web'), undefined);
+  assert.equal(JSON.parse(c.state().release).before.key, 'worker/old.tar.gz', 'the way back of the workers still leads to the version before');
+});
 test('an alarm at 25% returns everybody to the previous version', async () => {
   const c = cloud({ alarm: { name: 'agentut-api-green-errors', percent: 25 } }); await c.release(); const r = await c.run('rollout.mjs', 'api', V); assert.equal(r.code, 1); assert.match(r.out, /Alarm at 25%.*Going back[\s\S]*previous version again/);
   for (const n of ['agentut-api', 'agentut-console-api']) { assert.deepEqual(c.live(n), { colour: 'blue', image: `ecr/api@${OLD}` }); assert.equal(c.state().services[`${n}-green`].desiredCount, 0); } assert.ok(!c.state().history.some((x) => x.includes('green=100')));

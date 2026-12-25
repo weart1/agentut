@@ -15,7 +15,7 @@ const together = async (list) => { const bad = (await Promise.allSettled(list)).
 const until = async (name, minutes, look) => { for (let i = 0; i < minutes * 6; i++) { const r = await look(); if (r) return r; await pause(10); } throw new Error(`${name}: not ready after ${minutes} minutes`); };
 const image = (list, name) => `${s.images[name]}@${list.images[name]}`;
 
-/** The same task with another image. Terraform keeps everything else in the task. */
+/** The newest task of this name with another image. Terraform writes a new task when a setting or an address of a secret changes, so the next release brings it to people. */
 async function next(family, img) {
   const t = (await cloud('ecs', 'describe-task-definition', { taskDefinition: family })).taskDefinition;
   const keep = ['family', 'taskRoleArn', 'executionRoleArn', 'networkMode', 'volumes', 'placementConstraints', 'requiresCompatibilities', 'cpu', 'memory', 'runtimePlatform', 'ephemeralStorage'];
@@ -68,7 +68,7 @@ async function turn(group, list) {
   const all = await doors(GROUPS[group]); const old = await loud(all.flatMap((d) => [`${d.name}-${d.live}-errors`, `${d.name}-${d.live}-slow`])); if (old.length && !process.argv.includes('--anyway')) throw new Error(`Alarms sound already: ${old.join(', ')}. Add --anyway if the new version is the cure`);
   const back = async () => { for (const d of all) await weigh(d, 100, d.live); for (const d of all) await lower(d, d.idle); };
   try {
-    await together(all.map(async (d) => raise(d, await next((await service(d, d.live)).taskDefinition, image(list, s.services[d.name])))));
+    await together(all.map(async (d) => raise(d, await next(d.name, image(list, s.services[d.name])))));
     for (const [percent, minutes] of STEPS) {
       for (const d of all) await weigh(d, percent); say(`${percent}% of people see ${list.version}`);
       for (let i = 0; i < minutes * 2 * WATCH; i++) { await pause(30); await visit(); const a = await loud(all.flatMap((d) => [`${d.name}-${d.idle}-errors`, `${d.name}-${d.idle}-slow`])); if (a.length) throw new Error(`Alarm at ${percent}%: ${a.join(', ')}`); }
@@ -85,7 +85,7 @@ const state = async (w, id) => (await cloud('autoscaling', 'describe-instance-re
 const write = (w, value) => cloud('ssm', 'put-parameter', { Name: w.parameter, Value: JSON.stringify(value), Type: 'String', Overwrite: true });
 const written = async (w) => JSON.parse((await cloud('ssm', 'get-parameter', { Name: w.parameter })).Parameter.Value);
 async function machines(w, value, steps) {
-  const before = await written(w); await write(w, { ...value, before: before.key === 'none' ? null : { key: before.key, sha256: before.sha256 } }); const id = await refresh(w, steps); let last = -1;
+  const before = await written(w); await write(w, { ...value, before: before.key === 'none' ? null : before.key === value.key ? before.before ?? null : { key: before.key, sha256: before.sha256 } }); const id = await refresh(w, steps); let last = -1;
   const alarms = w.alarms ?? [];
   try { await until(w.name, 180, async () => { const r = await state(w, id); if (r.PercentageComplete !== last) { last = r.PercentageComplete; say(`${w.name}: ${last ?? 0}%`); } if (['Failed', 'Cancelled', 'RollbackFailed', 'RollbackSuccessful'].includes(r.Status)) throw new Error(`${w.name}: ${r.StatusReason ?? r.Status}`); const a = steps ? await loud(alarms) : []; if (a.length) throw new Error(`Alarm: ${a.join(', ')}`); return r.Status === 'Successful'; }); } catch (e) {
     if (!steps || !before || before.key === 'none') throw e; say(`${e.message}. Going back`); await cloud('autoscaling', 'cancel-instance-refresh', { AutoScalingGroupName: w.group }).catch(() => {});

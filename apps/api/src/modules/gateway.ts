@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { decideAction, hideSecrets, practiceTool, RUN_CAPS, SCOPE_MAP, TOOL_MAP, type Manifest, type ModelRequest, type Region } from '@agentut/shared';
+import { decideAction, hideSecrets, practiceTool, RUN_CAPS, SCOPE_MAP, TOOL_MAP, withMark, type Manifest, type ModelRequest, type Region } from '@agentut/shared';
 import { Audit } from '../core/audit.js';
 import { Clock, DAY } from '../core/clock.js';
 import { ContentStore } from '../core/content.js';
@@ -122,7 +122,8 @@ export class Gateway {
     if (!r.practice && !g) return no(`The user has not allowed: ${info.label}`, 'access_denied', `Not allowed: ${info.label}`);
     // 3. Parameters.
     const parsed = tool.params.safeParse(raw); if (!parsed.success) return no(`Wrong parameters: ${parsed.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`, 'invalid_params', `Wrong parameters for ${name}`, 'failed');
-    let p: any = parsed.data; const recipient = tool.recipient?.(p) ?? null; const summary = tool.summary(p);
+    let p: any = withMark(tool, parsed.data); if (!tool.params.safeParse(p).success) return no('The text is too long: leave room for the line that says who wrote it', 'invalid_params', `The text is too long for ${name}`, 'failed');
+    const recipient = tool.recipient?.(p) ?? null; const summary = tool.summary(p);
     // 4. Limits of one run and of the company.
     const cap = RUN_CAPS[tool.kind];
     if (cap !== undefined && (await db.one("select count(*)::int as n from run_steps where run_id = $1 and status = 'done' and seq <> $2 and name = any($3)", [r.run.id, step.seq, [...TOOL_MAP.values()].filter((x) => x.kind === tool.kind).map((x) => x.name)]))!.n >= cap) return no('The agent reached the limit of such actions in one task', 'limit', `Limit reached: ${info.label}`);
