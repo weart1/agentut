@@ -14,6 +14,7 @@ tar xzf "$work/worker.tar.gz" -C "$work"
 rm -rf /opt/agentut/worker && mkdir -p /opt/agentut && mv "$work/worker" /opt/agentut/worker
 "$work/sandbox/host/install.sh" "$work/sandbox/out"
 install -m 0755 "$work/bin/node" /opt/agentut/bin/node
+install -m 0444 "$work/ssl/rds.pem" /etc/ssl/rds.pem
 
 # The secrets are read at every start and live in memory only.
 mkdir -p /etc/agentut

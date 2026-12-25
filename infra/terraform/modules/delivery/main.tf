@@ -127,6 +127,20 @@ resource "aws_route53_record" "downloads" {
   }
 }
 
+# A release is a list of digests. The pipeline signs it after all checks, and a rollout takes only a signed one.
+resource "aws_kms_key" "release" {
+  description              = "Signs releases of ${var.name}"
+  key_usage                = "SIGN_VERIFY"
+  customer_master_key_spec = "ECC_NIST_P256"
+  deletion_window_in_days  = 30
+  lifecycle { prevent_destroy = true }
+}
+
+resource "aws_kms_alias" "release" {
+  name          = "alias/${var.name}-release"
+  target_key_id = aws_kms_key.release.key_id
+}
+
 resource "aws_iam_openid_connect_provider" "github" {
   url            = "https://token.actions.githubusercontent.com"
   client_id_list = ["sts.amazonaws.com"]
@@ -139,8 +153,12 @@ locals {
       { Effect = "Allow", Action = "ecr:GetAuthorizationToken", Resource = "*" },
       { Effect = "Allow", Action = ["ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart", "ecr:CompleteLayerUpload", "ecr:PutImage", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"], Resource = [for r in aws_ecr_repository.this : r.arn] },
       { Effect = "Allow", Action = "s3:PutObject", Resource = "${aws_s3_bucket.this["releases"].arn}/*" },
+      { Effect = "Allow", Action = "kms:Sign", Resource = aws_kms_key.release.arn },
     ] }
-    rollout = { subject = "repo:${var.repository}:environment:production", statements = var.statements }
+    rollout = { subject = "repo:${var.repository}:environment:production", statements = concat(var.statements, [
+      { Effect = "Allow", Action = "s3:GetObject", Resource = "${aws_s3_bucket.this["releases"].arn}/releases/*" },
+      { Effect = "Allow", Action = "kms:Verify", Resource = aws_kms_key.release.arn },
+    ]) }
     downloads = { subject = "repo:${var.repository}:environment:downloads", statements = [
       { Effect = "Allow", Action = ["s3:PutObject", "s3:GetObject"], Resource = "${aws_s3_bucket.this["downloads"].arn}/desktop/*" },
     ] }
@@ -165,4 +183,5 @@ resource "aws_iam_role_policy" "this" {
 
 output "registries" { value = { for k, r in aws_ecr_repository.this : k => r.repository_url } }
 output "releases" { value = { bucket = aws_s3_bucket.this["releases"].bucket, arn = aws_s3_bucket.this["releases"].arn } }
+output "release_key" { value = aws_kms_key.release.arn }
 output "roles" { value = { for k, r in aws_iam_role.this : k => r.arn } }

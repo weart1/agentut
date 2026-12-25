@@ -464,6 +464,7 @@ module "workers" {
   journal       = { bucket = var.journal_bucket, region = "us-east-1" }
   environment   = local.server
   alarms        = module.api.alarms
+  alarm_topic   = local.part.alarm_topic
 }
 
 # ---- preparation of the databases: one task before every rollout, with rights that no working part has
@@ -704,7 +705,7 @@ module "delivery" {
     { Effect = "Allow", Action = "iam:PassRole", Resource = "arn:aws:iam::${var.accounts.platform}:role/agentut-*", Condition = { StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" } } },
     { Effect = "Allow", Action = "elasticloadbalancing:ModifyRule", Resource = "arn:aws:elasticloadbalancing:${local.home}:${var.accounts.platform}:listener-rule/app/agentut*" },
     { Effect = "Allow", Action = "application-autoscaling:RegisterScalableTarget", Resource = "*" },
-    { Effect = "Allow", Action = ["autoscaling:StartInstanceRefresh", "autoscaling:RollbackInstanceRefresh"], Resource = "arn:aws:autoscaling:${local.home}:${var.accounts.platform}:autoScalingGroup:*:autoScalingGroupName/agentut-worker" },
+    { Effect = "Allow", Action = ["autoscaling:StartInstanceRefresh", "autoscaling:CancelInstanceRefresh"], Resource = "arn:aws:autoscaling:${local.home}:${var.accounts.platform}:autoScalingGroup:*:autoScalingGroupName/agentut-worker" },
     { Effect = "Allow", Action = ["ssm:PutParameter", "ssm:GetParameter"], Resource = "arn:aws:ssm:${local.home}:${var.accounts.platform}:parameter/agentut-worker/release" },
   ]
 }
@@ -713,10 +714,10 @@ module "delivery" {
 output "rollout" {
   value = jsonencode({
     region   = local.home, cluster = aws_ecs_cluster.this.name
-    images   = module.delivery.registries, releases = module.delivery.releases.bucket
+    images   = module.delivery.registries, releases = module.delivery.releases.bucket, release_key = module.delivery.release_key
     services = { for name, image in { agentut-console-api = "api", agentut-admin = "admin", agentut-api = "api", agentut-web = "web" } : name => image }
     migrate  = { family = aws_ecs_task_definition.migrate.family, subnets = module.network.subnets.app, group = aws_security_group.migrate.id }
-    workers  = { group = module.workers.group, parameter = module.workers.release_parameter }
+    workers  = { group = module.workers.group, parameter = module.workers.release_parameter, alarms = module.workers.alarms }
     site     = "https://${local.hosts.site}"
   })
 }

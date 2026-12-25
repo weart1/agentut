@@ -73,6 +73,12 @@ WORKDIR /app
 USER 1000:1000
 CMD ["node", "dist/worker.js"]
 
+# Files of a worker machine with Firecracker. infra/sandbox/bundle.sh adds the sandbox and packs them.
+FROM scratch AS worker-files
+COPY --from=api /app /worker
+COPY --from=runtime /usr/local/bin/node /bin/node
+COPY --from=api /etc/ssl/rds.pem /ssl/rds.pem
+
 FROM runtime AS web
 COPY --from=web-build /src/apps/web/.next/standalone ./
 COPY --from=web-build /src/apps/web/.next/static apps/web/.next/static

@@ -68,7 +68,7 @@ export class Jobs implements OnModuleDestroy {
   private async loop() {
     while (!this.stopped) {
       let busy = false; this.active++;
-      try { busy = await this.runOne(); } catch (e) { console.error('worker', (e as Error).message); await new Promise((r) => setTimeout(r, 1000)); } finally { this.active--; }
+      try { busy = await this.runOne(); } catch (e) { console.error('worker error', (e as Error).message); await new Promise((r) => setTimeout(r, 1000)); } finally { this.active--; }
       if (!busy && !this.stopped) await new Promise<void>((r) => {
         const off = this.bus.on('jobs.wake', () => done()); const t = setTimeout(() => done(), 1000);
         const done = () => { off(); clearTimeout(t); r(); };

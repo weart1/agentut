@@ -27,7 +27,11 @@ variable "logs_key" { type = string }
 variable "releases" { type = object({ bucket = string, arn = string }) }
 variable "journal" { type = object({ bucket = string, region = string }) }
 variable "environment" { type = map(string) }
-variable "alarms" { type = list(string) }
+variable "alarms" {
+  type        = list(string)
+  description = "Alarms of the parts that depend on workers"
+}
+variable "alarm_topic" { type = string }
 
 data "aws_ssm_parameter" "image" { name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64" }
 data "aws_vpc" "this" { id = var.vpc_id }
@@ -96,6 +100,33 @@ resource "aws_cloudwatch_log_group" "this" {
   kms_key_id        = var.logs_key
 }
 
+# scripts/rollout.mjs looks at this one while new machines come, and returns the old build when it sounds.
+resource "aws_cloudwatch_log_metric_filter" "errors" {
+  name           = "${var.name}-errors"
+  log_group_name = aws_cloudwatch_log_group.this.name
+  pattern        = "?\"run attempt failed\" ?\"worker error\""
+  metric_transformation {
+    name          = "Errors"
+    namespace     = "Agentut/${var.name}"
+    value         = "1"
+    default_value = "0"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "errors" {
+  alarm_name          = "${var.name}-errors"
+  alarm_description   = "Tasks of agents break because of the workers"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 2
+  threshold           = 10
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [var.alarm_topic]
+  namespace           = "Agentut/${var.name}"
+  metric_name         = "Errors"
+  statistic           = "Sum"
+  period              = 60
+}
+
 resource "aws_launch_template" "this" {
   name_prefix            = "${var.name}-"
   image_id               = data.aws_ssm_parameter.image.value
@@ -151,7 +182,7 @@ resource "aws_autoscaling_group" "this" {
       checkpoint_percentages = [5, 25, 100]
       checkpoint_delay       = 900
       auto_rollback          = true
-      alarm_specification { alarms = var.alarms }
+      alarm_specification { alarms = concat(var.alarms, [aws_cloudwatch_metric_alarm.errors.alarm_name]) }
     }
   }
   # A stopping machine finishes the tasks it has taken.
@@ -181,6 +212,7 @@ resource "aws_autoscaling_policy" "cpu" {
 output "security_group" { value = aws_security_group.this.id }
 output "role" { value = aws_iam_role.this.arn }
 output "group" { value = aws_autoscaling_group.this.name }
+output "alarms" { value = [aws_cloudwatch_metric_alarm.errors.alarm_name] }
 output "release_parameter" { value = aws_ssm_parameter.release.name }
 # Counted in the text of this module: a rule that lets somebody in must not appear here.
 output "listens_to" { value = length(regexall("resource \"aws_vpc_security_group_ingress_rule\"|\n +ingress \\{", file("${path.module}/main.tf"))) }
