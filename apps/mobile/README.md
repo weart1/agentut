@@ -23,7 +23,7 @@ This opens a browser build next to a local API on http://localhost:3010. Photos,
 | Apple Developer Program, App Store Connect | signing, push messages, purchases |
 | Google Play Console, `google-services.json` in `GOOGLE_SERVICES_JSON` | signing, push messages, purchases |
 | Products `agentut.sub.<16 hex>` | one for every paid plan; the API gives the name of the product |
-| `apple-app-site-association` and `assetlinks.json` | the site serves them from the settings `APPLE_TEAM_ID` and `ANDROID_CERT_SHA256` |
+| `apple-app-site-association` and `assetlinks.json` | the site serves them from the settings `APPLE_APP_ID` (team.bundle), `ANDROID_PACKAGE` and `ANDROID_CERT_SHA256` |
 
 `app.config.ts` is the only source of the native projects: `ios/` and `android/` are generated and are not in the repository.
 

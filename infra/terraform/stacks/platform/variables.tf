@@ -49,7 +49,7 @@ variable "connections" {
 variable "site_environment" {
   type        = map(string)
   default     = {}
-  description = "APP_STORE_URL, GOOGLE_PLAY_URL, APPLE_APP_ID, ANDROID_CERT_SHA after the apps are in the stores"
+  description = "APP_STORE_URL, GOOGLE_PLAY_URL, APPLE_APP_ID (team.bundle), ANDROID_PACKAGE and ANDROID_CERT_SHA256 after the apps are in the stores, DESKTOP_FEED_URL for the page with downloads"
 }
 variable "mail_api_url" { type = string }
 variable "push_relay_url" { type = string }

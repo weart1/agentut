@@ -90,6 +90,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (c.VAT_PROVIDER === 'offline') bad.push('VAT_PROVIDER');
     if (c.STRIPE_WEBHOOK_SECRET === 'whsec_dev_only') bad.push('STRIPE_WEBHOOK_SECRET');
     if (c.CRYPTO_ENABLED && c.CRYPTO_PARTNER_URL && c.CRYPTO_WEBHOOK_SECRET === 'crypto_dev_only') bad.push('CRYPTO_WEBHOOK_SECRET');
+    if (!c.MAIL_API_URL || !c.MAIL_API_KEY) bad.push('MAIL_API_URL and MAIL_API_KEY'); // without them nobody gets a sign-in code
     if (!c.SIGNING_BUILD_KEY || !c.SIGNING_RELEASE_KEY) bad.push('SIGNING_*_KEY');
     if (bad.length) throw new Error(`Refusing to start in production with development values: ${bad.join(', ')}`);
   }

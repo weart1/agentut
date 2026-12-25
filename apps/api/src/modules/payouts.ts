@@ -38,6 +38,7 @@ export class Payouts implements OnModuleInit {
     if (s.status === 'suspended') out.push('Your account is under review, payouts wait for the result');
     if (s.tax_form_status === 'missing') out.push('Add your tax form');
     if (await t.one('select 1 from recon_mismatches m join payments p on p.external_id = m.external_id or p.charge_id = m.external_id join orders o on o.id = p.order_id where m.resolved_at is null and o.supplier_id = $1 limit 1', [s.id])) out.push('One of your sales is being reconciled');
+    if (await t.one("select 1 from recon_mismatches where resolved_at is null and (kind in ('ledger', 'not_in_our_books') or (kind = 'supplier_balance' and external_id = $1)) limit 1", [s.id])) out.push('We are checking the books. Payouts open again when every cent is explained'); // it is not known whose money it is, so nobody's leaves
     const owner = await t.one("select u.payouts_blocked_until from users u join supplier_members m on m.user_id = u.id where m.supplier_id = $1 and m.role = 'owner' and u.payouts_blocked_until > app_now()", [s.id]); if (owner) out.push(`Account recovery was used. Payouts open on ${fmtDate(owner.payouts_blocked_until)}`);
     return out;
   }

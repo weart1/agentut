@@ -5,7 +5,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { connect } from 'node:net';
 
-const root = new URL('..', import.meta.url).pathname; const kids = []; const colour = { api: 34, console: 36, site: 32, admin: 35, status: 33 };
+const root = new URL('..', import.meta.url).pathname; try { process.loadEnvFile(`${root}.env`); } catch { /* there is no file: the defaults are enough */ } const kids = []; const colour = { api: 34, console: 36, site: 32, admin: 35, status: 33 };
 const step = (what, cmd, args, cwd = root) => { console.log(`• ${what}`); const r = spawnSync(cmd, args, { cwd, stdio: 'inherit', env: { ...process.env, DEV_LOGIN: 'true' } }); if (r.status !== 0) { console.error(`${what}: did not work`); process.exit(1); } };
 const answers = (port) => new Promise((ok) => { const s = connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); ok(true); }); s.once('error', () => ok(false)); });
 const until = async (port, what) => { for (let i = 0; i < 240; i++) { if (await answers(port)) return; await new Promise((r) => setTimeout(r, 500)); } console.error(`${what} does not answer on ${port}`); stop(1); };
