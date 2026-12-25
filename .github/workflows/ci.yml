@@ -85,7 +85,7 @@ jobs:
         run: |
           if [ -z "$BASE" ] || [ "$RUNNER_OS" = Linux ] || ! git diff --quiet "$BASE" HEAD -- apps/desktop packages/sdk-rust; then echo "yes=true" >> "$GITHUB_OUTPUT"; fi
       - if: steps.touched.outputs.yes == 'true'
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with: { path: "~/.cargo/registry\napps/desktop/target", key: "cargo-${{ matrix.os }}-${{ hashFiles('apps/desktop/Cargo.lock') }}" }
       - if: steps.touched.outputs.yes == 'true'
         working-directory: apps/desktop
