@@ -36,7 +36,7 @@ export class ModelGateway {
     for (const m of list) {
       if (m.month_limit_cents && (await this.spent(m.id)) >= m.month_limit_cents * 10_000) { last = new ModelUnavailable('The monthly limit of the model provider is reached'); continue; }
       // The output is cut so that one answer can never cost more than what is left of the task limit.
-      const inTokens = Math.ceil(JSON.stringify(req).length / 3); const left = p.budgetMicros - (inTokens * m.input_micros_per_mtok) / 1e6; const cap = Math.floor((left * 1e6) / m.output_micros_per_mtok);
+      const inTokens = Math.ceil(JSON.stringify(req, (k, v) => (k === 'data' && typeof v === 'string' && v.length > 4800 ? 'x'.repeat(4800) : v)).length / 3); const left = p.budgetMicros - (inTokens * m.input_micros_per_mtok) / 1e6; const cap = Math.floor((left * 1e6) / m.output_micros_per_mtok);
       if (cap < 200) throw new BudgetExceeded();
       const max = Math.min(req.max_tokens ?? 8000, 16_000, cap); const started = Date.now();
       try {
@@ -79,7 +79,8 @@ export class ModelGateway {
       if (typeof x.content === 'string') { messages.push({ role: x.role, content: x.content }); continue; }
       const text = x.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'); const uses = x.content.filter((b) => b.type === 'tool_use'); const results = x.content.filter((b) => b.type === 'tool_result');
       for (const r of results) messages.push({ role: 'tool', tool_call_id: r.tool_use_id, content: typeof r.content === 'string' ? r.content : JSON.stringify(r.content) });
-      if (text || uses.length) messages.push({ role: x.role, content: text || null, ...(uses.length ? { tool_calls: uses.map((u) => ({ id: u.id, type: 'function', function: { name: u.name, arguments: JSON.stringify(u.input) } })) } : {}) });
+      const images = x.content.filter((b) => b.type === 'image').map((b) => ({ type: 'image_url', image_url: { url: `data:${b.source.media_type};base64,${b.source.data}` } }));
+      if (images.length) messages.push({ role: x.role, content: [...images, { type: 'text', text }] }); else if (text || uses.length) messages.push({ role: x.role, content: text || null, ...(uses.length ? { tool_calls: uses.map((u) => ({ id: u.id, type: 'function', function: { name: u.name, arguments: JSON.stringify(u.input) } })) } : {}) });
     }
     let r: Response;
     try { r = await fetch(`${config.OPENAI_COMPATIBLE_URL!.replace(/\/$/, '')}/chat/completions`, { method: 'POST', signal: AbortSignal.timeout(100_000), headers: { 'content-type': 'application/json', authorization: `Bearer ${config.OPENAI_COMPATIBLE_KEY ?? ''}` }, body: JSON.stringify({ model: m.model, max_tokens: max, messages, ...(req.tools?.length ? { tools: req.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })) } : {}) }) }); } catch { throw new ModelUnavailable(); }

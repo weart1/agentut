@@ -47,7 +47,9 @@ export class SessionReader {
     const hash = sha256(refresh);
     const s = await this.db.s.one('select * from sessions where refresh_hash = $1 or $1 = any(prev_hashes)', [hash]);
     if (!s || s.audience !== aud || s.revoked_at) throw unauthorized('Your session has ended. Sign in again');
-    if (s.refresh_hash !== hash || s.device_id !== deviceId) {
+    // The answer with the new token could be lost on the way. The same device may ask once more within 30 seconds, and only with the last token.
+    const again = s.refresh_hash !== hash && s.prev_hashes[0] === hash && s.device_id === deviceId && s.rotated_at && this.clock.ms() - s.rotated_at.getTime() < 30_000;
+    if ((s.refresh_hash !== hash && !again) || s.device_id !== deviceId) {
       await this.revoke(s.id, s.refresh_hash !== hash ? 'refresh_reused' : 'device_changed');
       await this.db.s.insert('security_events', { kind: 'refresh_reused', severity: 'high', user_id: s.user_id, details: { session: s.id }, action_taken: 'session closed' }, '');
       throw unauthorized('Your session has ended. Sign in again');
@@ -55,7 +57,7 @@ export class SessionReader {
     const now = this.clock.now();
     if (s.idle_expires_at < now || s.expires_at < now) { await this.revoke(s.id, 'expired'); throw unauthorized('Your session has ended. Sign in again'); }
     const r = await this.rules(s.user_id, aud); const next = token(48);
-    const n = await this.db.s.exec('update sessions set refresh_hash = $2, prev_hashes = (array_prepend(refresh_hash, prev_hashes))[1:50], idle_expires_at = least(expires_at, $3), last_seen_at = app_now() where id = $1 and refresh_hash = $4 and revoked_at is null', [s.id, sha256(next), new Date(now.getTime() + r.idle), hash]);
+    const n = await this.db.s.exec('update sessions set refresh_hash = $2, prev_hashes = (array_prepend(refresh_hash, prev_hashes))[1:50], rotated_at = case when $5 then rotated_at else app_now() end, idle_expires_at = least(expires_at, $3), last_seen_at = app_now() where id = $1 and refresh_hash = $4 and revoked_at is null', [s.id, sha256(next), new Date(now.getTime() + r.idle), s.refresh_hash, !!again]);
     if (!n) throw unauthorized('Your session has ended. Sign in again');
     return { access: await this.access(s.user_id, s.id, aud, r.access), refresh: next, accessTtl: r.access, refreshTtl: r.idle, sessionId: s.id };
   }

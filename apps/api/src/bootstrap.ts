@@ -10,7 +10,7 @@ import { allowedOrigins } from './core/api.js';
 import { config, isProd } from './core/config.js';
 import { Chat } from './modules/chat.js';
 
-const BIG = /^\/v1\/(conversations\/[\w-]+\/files|supplier\/agents\/[\w-]+\/package|media|orgs\/[\w-]+\/knowledge|installations\/[\w-]+\/files|supplier\/|cases)/;
+const BIG = /^\/v1\/(runs$|conversations\/[\w-]+\/files|supplier\/agents\/[\w-]+\/package|media|orgs\/[\w-]+\/knowledge|installations\/[\w-]+\/files|supplier\/|cases)/;
 /** Requests made with a cookie have to come from our own pages (SEC: cross-site requests). Bearer tokens carry no such risk. */
 export function crossSite(req: Request, res: Response, next: NextFunction) {
   const origin = req.header('origin'); const allowed = allowedOrigins();

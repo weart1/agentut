@@ -1,0 +1,3 @@
+import type { Piece } from './share';
+/** In the preview the shared content comes from the address: ?text=… */
+export function useIncoming(): { list: Piece[]; loading: boolean; clear: () => void } { const q = new URLSearchParams(globalThis.location?.search ?? ''); const t = q.get('text'); const size = Number(q.get('size') ?? 0); return { list: [...(t ? [{ kind: (/^https?:/.test(t) ? 'link' : 'text') as 'link' | 'text', name: 'Text', mime: 'text/plain', size: t.length, uri: null, text: t }] : []), ...(size ? [{ kind: 'photo' as const, name: 'IMG_2041.jpg', mime: 'image/jpeg', size, uri: 'preview:' }] : [])], loading: false, clear: () => {} }; }

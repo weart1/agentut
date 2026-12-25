@@ -1,6 +1,6 @@
 import { Controller, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { accessSummary, CONNECTOR_MAP, CONFIRMATION, describeSchedule, nextRun, parseInterval, PLAN_MAP, runsBetween, SCOPE_MAP, settingDefaults, usd, validateSettings, validTimezone, type Manifest } from '@agentut/shared';
+import { accessSummary, CONNECTOR_MAP, CONFIRMATION, describeSchedule, nextRun, parseInterval, PLAN_MAP, runsBetween, SCOPE_MAP, withoutAccount, settingDefaults, usd, validateSettings, validTimezone, type Manifest } from '@agentut/shared';
 import { z } from 'zod';
 import { Api, uuid } from '../core/api.js';
 import { Audit } from '../core/audit.js';
@@ -73,7 +73,7 @@ export class Installs implements OnModuleInit {
         if (!g.allow) { await this.revoke(t, i, g.scope); if (perm.required) stopped.push(s.label); continue; }
         if (pol?.blocked_data?.includes(s.service)) throw forbidden(`Your company does not allow agents to use ${s.service}`);
         let conn: string | null = null;
-        if (s.service !== 'knowledge') {
+        if (!withoutAccount(s.service)) {
           const c = g.connection_id ? await t.one("select * from connections where id = $1 and user_id = $2 and status = 'active'", [g.connection_id, ctx.userId]) : await t.one("select * from connections where user_id = $1 and status = 'active' and $2 = any(scopes) and org_id is not distinct from $3 order by last_used_at desc nulls last, created_at desc limit 1", [ctx.userId, g.scope, i.org_id]);
           if (!c) throw conflict('connect_first', `Connect a service for: ${s.label}`, { scope: g.scope, service: s.service }); if (!c.scopes.includes(g.scope)) throw conflict('missing_scope', `This account did not allow: ${s.label}. Connect it again and leave this access on`, { scope: g.scope, connection_id: c.id }); conn = c.id;
         }
@@ -89,7 +89,7 @@ export class Installs implements OnModuleInit {
   /** An agent without a required access waits; its schedules stop and start again together with it. */
   async refresh(t: Tx, id: string) {
     const i = await t.one(`${INST} where i.id = $1`, [id]); if (!i || !['active', 'needs_attention'].includes(i.status)) return; const have = await t.q("select g.scope, c.status from grants g left join connections c on c.id = g.connection_id where g.installation_id = $1 and g.revoked_at is null and (g.expires_at is null or g.expires_at > app_now())", [id]);
-    const ok = (i.manifest as Manifest).permissions.filter((p) => p.required).every((p) => have.some((g) => g.scope === p.scope && (p.scope.startsWith('knowledge.') || g.status === 'active')));
+    const ok = (i.manifest as Manifest).permissions.filter((p) => p.required).every((p) => have.some((g) => g.scope === p.scope && (withoutAccount(SCOPE_MAP.get(p.scope)!.service) || g.status === 'active')));
     if (ok && i.status === 'needs_attention' && ['access', 'connection'].includes(i.status_reason)) { await t.q("update installations set status = 'active', status_reason = null where id = $1", [id]); await t.q("update schedules set status = 'active', pause_reason = null where installation_id = $1 and pause_reason = 'access'", [id]); }
     if (!ok && i.status === 'active') { await t.q("update installations set status = 'needs_attention', status_reason = 'access' where id = $1", [id]); await t.q("update schedules set status = 'paused', pause_reason = 'access' where installation_id = $1 and status = 'active'", [id]); }
   }
@@ -196,7 +196,7 @@ export class InstallsController {
   @Api({ m: 'POST', path: '/v1/installations/:id/ready', access: 'user', summary: 'Finish the setup' })
   async ready(@C() ctx: Ctx, @In() i: any) {
     return this.db.service(async (t) => {
-      const x = await this.ins.own(ctx, i.params.id, t); if (!['setup', 'paused', 'needs_attention'].includes(x.status)) return { status: x.status }; const missing = (await this.ins.grants(t, x)).filter((g) => g.required && (!g.allowed || (g.service !== 'knowledge' && g.connection?.status !== 'active'))); if (missing.length) throw conflict('access_needed', `Allow access first: ${missing.map((g) => g.label).join(', ')}`, { scopes: missing.map((g) => g.scope) });
+      const x = await this.ins.own(ctx, i.params.id, t); if (!['setup', 'paused', 'needs_attention'].includes(x.status)) return { status: x.status }; const missing = (await this.ins.grants(t, x)).filter((g) => g.required && (!g.allowed || (!withoutAccount(g.service) && g.connection?.status !== 'active'))); if (missing.length) throw conflict('access_needed', `Allow access first: ${missing.map((g) => g.label).join(', ')}`, { scopes: missing.map((g) => g.scope) });
       if (x.lic_status && !['active', 'trial', 'past_due'].includes(x.lic_status)) throw conflict('subscription_ended', 'The subscription has ended');
       await t.q("update installations set status = 'active', status_reason = null, settings = coalesce(draft_settings, settings), draft_settings = null where id = $1", [x.id]); await t.q("update schedules set status = 'active', pause_reason = null, next_run_at = greatest(next_run_at, app_now()) where installation_id = $1 and status = 'paused' and pause_reason in ('user','access','connection')", [x.id]); if (x.status === 'setup') await t.insert('analytics_events', { event: 'setup_done', user_id: ctx.userId, agent_id: x.agent_id }, ''); return { status: 'active' };
     });

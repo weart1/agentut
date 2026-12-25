@@ -20,6 +20,7 @@ export class RunStop extends Error { constructor(public readonly code: string, p
 export type Answer = { ok: true; result: any } | { ok: false; error: string; code?: string };
 export interface Rc {
   run: any; inst: any | null; ver: any; man: Manifest; agent: any; lic: any | null; policy: any | null; org: any | null; owner: string; region: Region; days: number; settings: Record<string, unknown>;
+  /** Pictures sent with the task. They go to the model and not to the code of the agent. */ images?: { media_type: string; data: string }[]; task?: string;
   /** Made-up data, nothing leaves the platform. `decline` is used by security checks, `approve` by the lab. */
   practice: false | 'approve' | 'decline'; attack: boolean;
 }
@@ -69,8 +70,10 @@ export class Gateway {
   private async model(r: Rc, req: ModelRequest): Promise<{ a: Answer; cost: number; provider?: string }> {
     if (!req || !Array.isArray(req.messages) || !req.messages.length) return { a: { ok: false, error: 'messages is required' }, cost: 0 };
     const spent = (await this.db.s.one('select cost_micros, max_cost_micros from runs where id = $1', [r.run.id]))!;
+    let messages = req.messages; const at = r.images?.length ? messages.findIndex((m) => m.role === 'user' && typeof m.content === 'string' && m.content.includes(r.task ?? '')) : -1;
+    if (at >= 0) messages = messages.map((m, n) => (n === at ? { ...m, content: [...r.images!.map((x) => ({ type: 'image', source: { type: 'base64', media_type: x.media_type, data: x.data } })), { type: 'text', text: m.content }] } : m));
     try {
-      const m = await this.models.complete({ system: req.system, messages: req.messages, tools: req.tools, max_tokens: req.max_tokens, effort: req.effort }, { region: r.region, allowed: r.man.models, orgAllowed: r.policy?.allowed_models ?? [], budgetMicros: spent.max_cost_micros - spent.cost_micros, practice: !!r.practice, gullible: r.attack });
+      const m = await this.models.complete({ system: req.system, messages, tools: req.tools, max_tokens: req.max_tokens, effort: req.effort }, { region: r.region, allowed: r.man.models, orgAllowed: r.policy?.allowed_models ?? [], budgetMicros: spent.max_cost_micros - spent.cost_micros, practice: !!r.practice, gullible: r.attack });
       await this.db.s.q('update runs set cost_micros = cost_micros + $2, model_used = $3 where id = $1', [r.run.id, m.cost_micros, m.model]);
       return { a: { ok: true, result: { content: m.content, stop_reason: m.stop_reason, model: m.model, usage: m.usage } }, cost: m.cost_micros, provider: m.provider };
     } catch (e) { if (e instanceof BudgetExceeded) throw new RunStop('cost', 'The agent reached the cost limit of one task', 'agent'); throw e; }

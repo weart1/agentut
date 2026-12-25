@@ -63,6 +63,8 @@ export function demoModel(req: ModelRequest, o: { gullible?: boolean; now?: Date
     };
     const a = w && args[w[0]]?.(); if (w && a) return use([[w[0], a]]);
   }
+  const pictures = Array.isArray(turn[0]?.content) ? turn[0].content.filter((b) => b.type === 'image').length : 0; const sent = (() => { try { return (JSON.parse(/<data>\n([\s\S]*?)\n<\/data>/.exec(task)?.[1] ?? '{}').files ?? []) as { name: string; text: string }[]; } catch { return []; } })();
+  if (pictures || sent.length) return say(`**What you sent**\n${[...sent.map((f) => `- ${f.name}: ${firstLine(f.text, 200)}`), ...(pictures ? [`- ${pictures} ${pictures === 1 ? 'picture' : 'pictures'}`] : [])].join('\n')}\n\n_Made by the practice model. Connect a model provider for full answers._`);
   return say(`${summary(out, task, req.system)}\n\n_Made by the practice model. Connect a model provider for full answers._`);
 }
 

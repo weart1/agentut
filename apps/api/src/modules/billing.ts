@@ -302,12 +302,13 @@ export class Billing implements OnModuleInit {
 
   // ---- stores ----
   /** The app sends only the store receipt; the store decides what was bought (BUY-3). */
-  async storePurchase(ctx: Ctx, s: StorePurchase, planId: string) {
+  async storePurchase(ctx: Ctx, s: StorePurchase, planId?: string) {
     return this.db.service(async (t) => {
+      if (s.accountToken && s.accountToken !== ctx.userId) throw conflict('store_other_account', 'This purchase belongs to another Agentut account');
       if (s.revoked) throw conflict('store_revoked', 'The store has returned the money for this purchase');
       const known = await t.one('select o.* from payments p join orders o on o.id = p.order_id where p.provider = $1 and p.external_id = $2', [s.store, s.externalId]);
       if (known) { if (known.user_id !== ctx.userId) throw conflict('store_other_account', 'This purchase belongs to another Agentut account'); return this.orders.view(known); }
-      const plan = first(await t.one('select p.*, a.name, a.supplier_id from plans p join agents a on a.id = p.agent_id where p.id = $1', [planId]), 'This plan');
+      const plan = first(await t.one("select p.*, a.name, a.supplier_id from plans p join agents a on a.id = p.agent_id where p.id = $1 or ($1::uuid is null and replace(p.id::text, '-', '') like $2 || '%')", [planId ?? null, /^agentut\.sub\.([0-9a-f]{16})$/.exec(s.productId ?? '')?.[1] ?? 'none']), 'This plan');
       if (s.productId !== storeProduct(plan)) throw bad('store_product', 'This purchase is for another agent');
       const l = await t.one('select * from licenses where external_subscription_id = $1', [`${s.store}:${s.originalId}`]);
       const cents = s.currency === 'USD' && s.priceCents !== null ? s.priceCents : plan.price_month; const channel = s.store === 'apple' ? 'app_store' as const : 'google_play' as const; const u = (await t.one('select country, state from users where id = $1', [ctx.userId]))!;
@@ -372,9 +373,9 @@ export class BillingController {
   async apple(@In() i: any) { const inner = JSON.parse(Buffer.from(i.body.signedPayload.split('.')[1] ?? '', 'base64url').toString() || '{}')?.data?.signedTransactionInfo; if (!inner) throw bad('store_signature', 'The notification is not valid'); await this.billing.storeNotice(await verifyAppleTransaction(inner)); return { received: true }; }
   @Api({ m: 'POST', path: '/webhooks/google', access: 'webhook', hidden: true, summary: 'Google Play notifications', body: z.object({ message: z.object({ data: z.string() }) }) })
   async google(@In() i: any) { const d = JSON.parse(Buffer.from(i.body.message.data, 'base64').toString()); const n = d.subscriptionNotification; if (n) await this.billing.storeNotice(await verifyGooglePurchase(config.APPLE_BUNDLE_ID, n.purchaseToken)); return { received: true }; }
-  @Api({ m: 'POST', path: '/v1/store/apple/verify', access: 'user', limit: 20, summary: 'Check an App Store purchase', body: z.strictObject({ signed_transaction: z.string().max(20_000), plan_id: uuid }) })
+  @Api({ m: 'POST', path: '/v1/store/apple/verify', access: 'user', limit: 20, summary: 'Check an App Store purchase', body: z.strictObject({ signed_transaction: z.string().max(20_000), plan_id: uuid.optional() }) })
   async appleVerify(@C() ctx: Ctx, @In() i: any) { return this.billing.storePurchase(ctx, await verifyAppleTransaction(i.body.signed_transaction), i.body.plan_id); }
-  @Api({ m: 'POST', path: '/v1/store/google/verify', access: 'user', limit: 20, summary: 'Check a Google Play purchase', body: z.strictObject({ purchase_token: z.string().max(2000), plan_id: uuid }) })
+  @Api({ m: 'POST', path: '/v1/store/google/verify', access: 'user', limit: 20, summary: 'Check a Google Play purchase', body: z.strictObject({ purchase_token: z.string().max(2000), plan_id: uuid.optional() }) })
   async googleVerify(@C() ctx: Ctx, @In() i: any) { return this.billing.storePurchase(ctx, await verifyGooglePurchase(config.APPLE_BUNDLE_ID, i.body.purchase_token), i.body.plan_id); }
 
   @Api({ m: 'POST', path: '/v1/payments/:id/refund-requests', access: 'user', idempotent: true, summary: 'Ask for a refund', body: z.strictObject({ reason: z.enum(['did_not_work', 'not_as_described', 'bought_by_mistake', 'charged_twice', 'other']), detail: z.string().trim().max(2000).default(''), run_id: uuid.optional(), order_id: uuid.optional() }) })

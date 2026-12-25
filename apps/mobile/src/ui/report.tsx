@@ -1,0 +1,10 @@
+import { useState } from 'react';
+import { client } from '../lib/core';
+import { Button, Check, Chip, Field, Note, Row, Sheet, T, useAct } from './index';
+
+const REASONS: [string, string][] = [['misleading', 'Wrong or harmful answer'], ['fraud', 'Scam'], ['illegal', 'Illegal content'], ['privacy', 'Misuse of data'], ['copyright', 'Copies someone’s work'], ['hate', 'Hate or threats'], ['adult', 'Adult content'], ['other', 'Something else']];
+/** A report on an agent, on an answer of AI or on a person. Works without an account too. */
+export function Report({ open, close, type, id, name, run }: { open: boolean; close: () => void; type: 'agent' | 'review' | 'supplier' | 'message'; id: string; name: string; /** The task whose answer is reported. */ run?: string }) {
+  const [reason, setReason] = useState(''); const [text, setText] = useState(''); const [ok, setOk] = useState(false); const [sent, setSent] = useState<string | null>(null); const { act, busy, error } = useAct();
+  return <Sheet open={open} title={sent ? 'We’ve got your report' : `Report: ${name}`} close={() => { close(); setSent(null); }}>{sent ? <><T>Number {sent}. A person looks at it and writes to you about the decision.</T><Button wide title="Close" onPress={() => { close(); setSent(null); }} /></> : <><Row gap={8} wrap>{REASONS.map(([v, t]) => <Chip key={v} title={t} on={reason === v} onPress={() => setReason(v)} />)}</Row><Field label="What is wrong?" multiline value={text} onChangeText={setText} maxLength={4000} /><Check label="What I say here is true as far as I know" value={ok} onChange={setOk} />{error && <Note tone="danger" title={error.message} />}<Button wide title="Send the report" busy={busy === 'send'} disabled={!reason || text.trim().length < 10 || !ok} onPress={() => act('send', async () => { const r = await client.post('/v1/reports', { target_type: type, target_id: id, reason, detail: `${text.trim()}${run ? `\n\nThe report is about the answer in task ${run}` : ''}`, good_faith: true }); setSent(r.number ?? 'saved'); }, { quiet: true })} /></>}</Sheet>;
+}

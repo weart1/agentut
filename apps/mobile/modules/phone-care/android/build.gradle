@@ -1,0 +1,16 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.agentut.phonecare'
+version = '1.0.0'
+
+android {
+  namespace 'com.agentut.phonecare'
+  defaultConfig { versionCode 1; versionName '1.0.0' }
+}
+
+dependencies {
+  testImplementation 'junit:junit:4.13.2'
+}

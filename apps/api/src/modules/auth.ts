@@ -97,7 +97,7 @@ export class AuthService {
     if (platform === 'web') { res.cookie(n.at, t.access, cookieOptions(t.accessTtl)); res.cookie(n.rt, t.refresh, cookieOptions(t.refreshTtl, '/')); return { ok: true, ...extra }; }
     return { ok: true, access_token: t.access, refresh_token: t.refresh, expires_in: t.accessTtl / 1000, ...extra };
   }
-  async challenge(kind: string, value: string, userId: string | null, data: Record<string, unknown> = {}) { return (await this.db.s.insert('auth_challenges', { kind, value, user_id: userId ?? undefined, data, expires_at: this.clock.in(10 * MIN) })).id as string; }
+  async challenge(kind: string, value: string, userId: string | null, data: Record<string, unknown> = {}, life = 10 * MIN) { return (await this.db.s.insert('auth_challenges', { kind, value, user_id: userId ?? undefined, data, expires_at: this.clock.in(life) })).id as string; }
   async take(kind: string, by: { id?: string; value?: string }) {
     const r = await this.db.s.one('update auth_challenges set used_at = app_now() where kind = $1 and ($2::uuid is null or id = $2) and ($3::text is null or value = $3) and used_at is null and expires_at > app_now() returning *', [kind, by.id ?? null, by.value ?? null]);
     if (!r) throw bad('expired', 'This step has expired. Start again');
@@ -218,6 +218,20 @@ export class AuthController {
 
   @Api({ m: 'POST', path: '/v1/auth/device-key', access: 'user', summary: 'Keep the public key of this device. The private key stays behind Face ID, a fingerprint or a code', body: z.strictObject({ public_key: z.string().regex(/^[A-Za-z0-9+/_-]{43}=?$/, 'An Ed25519 key in base64') }) })
   async deviceKey(@C() ctx: Ctx, @In() i: any) { this.fresh(ctx); if (ctx.platform === 'web') throw bad('not_available', 'Only the apps keep a key of the device'); const key = Buffer.from(i.body.public_key, 'base64url'); await this.db.s.q('update sessions set device_key = $2 where id = $1', [ctx.sessionId, key]); await this.audit.log(ctx, { action: 'account.device_key', object: ['session', ctx.sessionId!] }); return { ok: true }; }
+
+  // ---- an app opens a page of the site for the same person: a service to connect, a payment, the full cabinet ----
+  @Api({ m: 'POST', path: '/v1/auth/browser/start', access: 'user', limit: 30, summary: 'Open a page of the site from the app without signing in again', body: z.strictObject({ next: z.string().max(300) }) })
+  async browserStart(@C() ctx: Ctx, @In() i: any) { if (ctx.platform === 'web') throw bad('not_available', 'Only the apps open the site this way'); const ticket = token(); await this.auth.challenge('browser_login', sha256(ticket), ctx.userId, { next: safeNext(i.body.next) ?? '/app/agents', session: ctx.sessionId }, MIN); return { url: `${config.WEB_URL}/open?ticket=${ticket}`, expires_in: 60 }; }
+  /** The page shows whose account it is, so a link sent by a stranger can't quietly sign a person in to a foreign account. */
+  @Api({ m: 'POST', path: '/v1/auth/browser/check', access: 'public', limit: 30, summary: 'Whose account the app wants to open', body: z.strictObject({ ticket: z.string().max(100) }) })
+  async browserCheck(@In() i: any) { const c = await this.db.s.one("select c.data, u.email from auth_challenges c join users u on u.id = c.user_id where c.kind = 'browser_login' and c.value = $1 and c.used_at is null and c.expires_at > app_now()", [sha256(i.body.ticket)]); if (!c) throw bad('expired', 'This link worked for one minute. Open the page from the app again'); return { email: c.email, next: c.data.next }; }
+  @Api({ m: 'POST', path: '/v1/auth/browser/finish', access: 'public', limit: 30, summary: 'Continue in the browser', body: z.strictObject({ ticket: z.string().max(100), device }) })
+  async browserFinish(@In() i: any, @Req() req: Request, @Res() res: Response) {
+    if (i.body.device.platform !== 'web') throw bad('invalid_input', 'This step works in a browser'); const c = await this.auth.take('browser_login', { value: sha256(i.body.ticket) }); const from = await this.db.s.one('select 1 from sessions where id = $1 and revoked_at is null', [c.data.session]); if (!from) throw bad('expired', 'The app was signed out');
+    const user = await this.db.s.one('select * from users where id = $1', [c.user_id]); const out = await this.auth.finish(user, 'app', i.body.device, req, true, true); if ('mfa' in out) throw unauthorized();
+    await this.db.s.q('update sessions set reauth_at = null where id = $1', [out.sessionId]); // a payment or a new key still needs a passkey or a code
+    res.json(this.auth.respond(res, 'app', out, 'web', { next: c.data.next }));
+  }
 
   // ---- an app signs in through the browser: a passkey, Apple, Google and the company sign-in work there the same way ----
   @Api({ m: 'POST', path: '/v1/auth/device/start', access: 'public', limit: 10, status: 201, summary: 'An app asks to sign in through the browser', body: z.object({ device: device.extend({ platform: z.enum(['ios', 'android', 'macos', 'windows']) }) }) })
