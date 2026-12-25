@@ -72,6 +72,8 @@ const schema = z.object({
   INLINE_WORKER: bool.default(true),
   /** Shows sign-in codes on the page. Refused in production. */
   DEV_LOGIN: bool.default(false),
+  /** Browser tests share one sign-in between many windows, so on a test stand an access token may live longer. */
+  DEV_ACCESS_MINUTES: z.coerce.number().int().min(1).max(240).optional(),
 });
 export type Config = z.infer<typeof schema>;
 
@@ -80,7 +82,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const c = schema.parse(clean);
   if (c.NODE_ENV === 'production') {
     const bad: string[] = [];
-    if (c.DEV_LOGIN) bad.push('DEV_LOGIN');
+    if (c.DEV_LOGIN) bad.push('DEV_LOGIN'); if (c.DEV_ACCESS_MINUTES) bad.push('DEV_ACCESS_MINUTES');
     if (c.JWT_SECRET.startsWith('dev-only')) bad.push('JWT_SECRET');
     if (!c.KMS_KEY_ARN && !env.KMS_LOCAL_KEY) bad.push('KMS_KEY_ARN');
     if (!c.AUDIT_BUCKET) bad.push('AUDIT_BUCKET');

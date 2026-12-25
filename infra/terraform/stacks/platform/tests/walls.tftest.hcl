@@ -69,6 +69,27 @@ run "plan" {
     condition     = output.checks.only_these_open_the_vault == toset(["agentut-api", "agentut-console-api", "agentut-worker"])
     error_message = "Another part got the right to open secrets of people"
   }
+  assert {
+    condition     = output.checks.pools == { common = "common" }
+    error_message = "The common workers must not take tasks of companies that have their own machines"
+  }
+  assert {
+    condition     = output.checks.company_keys_named
+    error_message = "A foreign key may be used only with the name of the company, and never one of our account"
+  }
+}
+
+run "own_machines" {
+  command = plan
+  variables { dedicated = { "7d3c1f0e-1a2b-4c3d-8e4f-5a6b7c8d9e0f" = { machines = 2 } } }
+  assert {
+    condition     = output.checks.pools == { common = "common", "7d3c1f0e-1a2b-4c3d-8e4f-5a6b7c8d9e0f" = "org:7d3c1f0e-1a2b-4c3d-8e4f-5a6b7c8d9e0f" }
+    error_message = "The machines of a company take only its tasks"
+  }
+  assert {
+    condition     = output.checks.nobody_calls_workers && contains(output.checks.only_these_open_the_vault, "agentut-own-7d3c1f0e")
+    error_message = "The machines of a company have the same walls as the common ones"
+  }
 }
 
 run "test_copy" {

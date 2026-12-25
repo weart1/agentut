@@ -743,6 +743,118 @@
     }
    }
   },
+  "/v1/appeals": {
+   "get": {
+    "operationId": "getAppeals",
+    "tags": [
+     "General"
+    ],
+    "summary": "A decision of Agentut and whether it can be appealed",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "about",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "review",
+        "agent",
+        "supplier",
+        "content"
+       ]
+      }
+     },
+     {
+      "name": "id",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "post": {
+    "operationId": "postAppeals",
+    "tags": [
+     "General"
+    ],
+    "summary": "Appeal a decision about a version, an agent, the account or content",
+    "description": "Any signed-in person. Repeating a call with the same Idempotency-Key returns the first answer",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "about": {
+          "type": "string",
+          "enum": [
+           "review",
+           "agent",
+           "supplier",
+           "content"
+          ]
+         },
+         "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+         },
+         "text": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 4000
+         }
+        },
+        "required": [
+         "about",
+         "id",
+         "text"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/v1/approvals": {
    "get": {
     "operationId": "getApprovals",
@@ -3951,6 +4063,49 @@
     }
    }
   },
+  "/v1/in/{key}": {
+   "post": {
+    "operationId": "postInKey",
+    "tags": [
+     "General"
+    ],
+    "summary": "A signal of another system starts the agent. The address is the key",
+    "description": "No sign-in is needed",
+    "security": [
+     {},
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "key",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "maxLength": 100
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    },
+    "responses": {
+     "202": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/v1/installations": {
    "get": {
     "operationId": "getInstallations",
@@ -4653,7 +4808,16 @@
            "daily",
            "weekdays",
            "weekly",
-           "monthly"
+           "monthly",
+           "event"
+          ]
+         },
+         "event": {
+          "type": "string",
+          "enum": [
+           "mail.received",
+           "order.created",
+           "webhook.received"
           ]
          },
          "at_time": {
@@ -4761,7 +4925,16 @@
            "daily",
            "weekdays",
            "weekly",
-           "monthly"
+           "monthly",
+           "event"
+          ]
+         },
+         "event": {
+          "type": "string",
+          "enum": [
+           "mail.received",
+           "order.created",
+           "webhook.received"
           ]
          },
          "at_time": {
@@ -6874,6 +7047,10 @@
           "default": false,
           "type": "boolean"
          },
+         "extend": {
+          "default": false,
+          "type": "boolean"
+         },
          "period": {
           "default": "month",
           "type": "string",
@@ -7113,6 +7290,10 @@
           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
          },
          "runs_pack": {
+          "default": false,
+          "type": "boolean"
+         },
+         "extend": {
           "default": false,
           "type": "boolean"
          },
@@ -9202,6 +9383,67 @@
       }
      }
     ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/orgs/{orgId}/own-key": {
+   "put": {
+    "operationId": "putOrgsOrgIdOwnKey",
+    "tags": [
+     "Companies"
+    ],
+    "summary": "Lock the data of the company with its own key, or return to the key of the platform",
+    "description": "Company role with the right “security”. Needs a fresh confirmation of the person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "orgId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "arn": {
+          "anyOf": [
+           {
+            "type": "string",
+            "pattern": "^arn:aws:kms:[a-z]{2}-[a-z]+-\\d:\\d{12}:key\\/(mrk-)?[0-9a-f-]{32,36}$"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         }
+        },
+        "required": [
+         "arn"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "description": "Success"
@@ -13100,6 +13342,40 @@
     }
    }
   },
+  "/v1/schedules/{id}/address": {
+   "post": {
+    "operationId": "postSchedulesIdAddress",
+    "tags": [
+     "Tasks and approvals"
+    ],
+    "summary": "A new address for signals. The old one stops working",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/v1/status": {
    "get": {
     "operationId": "getStatus",
@@ -13424,6 +13700,40 @@
     }
    }
   },
+  "/v1/subscriptions/{id}/card": {
+   "post": {
+    "operationId": "postSubscriptionsIdCard",
+    "tags": [
+     "Purchases"
+    ],
+    "summary": "A page where the person puts another card",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/v1/subscriptions/{id}/change": {
    "post": {
     "operationId": "postSubscriptionsIdChange",
@@ -13464,6 +13774,112 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 5000
+         },
+         "apply": {
+          "default": false,
+          "type": "boolean"
+         }
+        },
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/subscriptions/{id}/pay": {
+   "post": {
+    "operationId": "postSubscriptionsIdPay",
+    "tags": [
+     "Purchases"
+    ],
+    "summary": "Try the open payment again with the present card",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/subscriptions/{id}/plan": {
+   "post": {
+    "operationId": "postSubscriptionsIdPlan",
+    "tags": [
+     "Purchases"
+    ],
+    "summary": "Preview or apply another platform plan, period or number of people",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "plan": {
+          "type": "string",
+          "enum": [
+           "pro",
+           "team",
+           "business",
+           "supplier_pro"
+          ]
+         },
+         "seats": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5000
+         },
+         "period": {
+          "type": "string",
+          "enum": [
+           "month",
+           "year"
+          ]
          },
          "apply": {
           "default": false,
@@ -13894,6 +14310,71 @@
           "maximum": 10
          }
         },
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/supplier/agents/{id}/audience": {
+   "post": {
+    "operationId": "postSupplierAgentsIdAudience",
+    "tags": [
+     "Suppliers"
+    ],
+    "summary": "Sell the agent to everyone or keep it for your own company. Chosen before the first release",
+    "description": "Supplier role with the right “release”. Send x-supplier-id",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/Supplier"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "org_id": {
+          "anyOf": [
+           {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         }
+        },
+        "required": [
+         "org_id"
+        ],
         "additionalProperties": false
        }
       }

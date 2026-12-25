@@ -27,6 +27,11 @@ variable "logs_key" { type = string }
 variable "releases" { type = object({ bucket = string, arn = string }) }
 variable "journal" { type = object({ bucket = string, region = string }) }
 variable "environment" { type = map(string) }
+variable "statements" {
+  type        = any
+  default     = []
+  description = "More rights of the machines"
+}
 variable "alarms" {
   type        = list(string)
   description = "Alarms of the parts that depend on workers"
@@ -78,7 +83,7 @@ resource "aws_iam_role" "this" {
 
 resource "aws_iam_role_policy" "this" {
   role = aws_iam_role.this.id
-  policy = jsonencode({ Version = "2012-10-17", Statement = [
+  policy = jsonencode({ Version = "2012-10-17", Statement = concat(var.statements, [
     { Sid = "OwnSecret", Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = var.secret_arn },
     { Sid = "OpenOwnSecret", Effect = "Allow", Action = "kms:Decrypt", Resource = var.secrets_key },
     { Sid = "Vault", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = var.vault_key },
@@ -86,7 +91,7 @@ resource "aws_iam_role_policy" "this" {
     { Sid = "WhichRelease", Effect = "Allow", Action = "ssm:GetParameter", Resource = aws_ssm_parameter.release.arn },
     { Sid = "Journal", Effect = "Allow", Action = "s3:PutObject", Resource = "arn:aws:s3:::${var.journal.bucket}/*" },
     { Sid = "Logs", Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"], Resource = "${aws_cloudwatch_log_group.this.arn}:*" },
-  ] })
+  ]) })
 }
 
 resource "aws_iam_instance_profile" "this" {
@@ -210,6 +215,7 @@ resource "aws_autoscaling_policy" "cpu" {
 }
 
 output "security_group" { value = aws_security_group.this.id }
+output "pool" { value = var.environment.WORKER_POOL }
 output "role" { value = aws_iam_role.this.arn }
 output "group" { value = aws_autoscaling_group.this.name }
 output "alarms" { value = [aws_cloudwatch_metric_alarm.errors.alarm_name] }

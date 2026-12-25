@@ -68,3 +68,12 @@ variable "sizes" {
   # Launch: 10,000 people, 20,000 runs a day, 200 runs at the same time, with one worker lost.
   default = { web = 3, api = 3, workers = 3, worker_type = "c6i.metal", runs_per_worker = 100, database = "db.r7g.xlarge", content = "db.r7g.large" }
 }
+variable "dedicated" {
+  type        = map(object({ machines = number, type = optional(string), runs_per_machine = optional(number) }))
+  default     = {}
+  description = "Machines for one company only: number of the company from the console and how many. Two is the least that survives the loss of a zone."
+  validation {
+    condition     = alltrue([for id, d in var.dedicated : can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", id)) && d.machines >= 1])
+    error_message = "The key is the number of a company (a UUID), machines is 1 or more"
+  }
+}

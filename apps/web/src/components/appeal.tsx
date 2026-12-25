@@ -8,7 +8,7 @@ export const appealHref = (about: 'review' | 'agent' | 'supplier' | 'content', i
 /** One appeal of a decision of Agentut. It is free, and another employee answers it. */
 export function Appeal({ about, id }: { about?: string; id?: string }) {
   const q = useApi(about && id ? `/v1/appeals?about=${encodeURIComponent(about)}&id=${encodeURIComponent(id)}` : null); const [text, setText] = useState(''); const { act, busy, error } = useAct(); const router = useRouter();
-  if (!about || !id) return <Empty icon="shield" text="Choose the decision first" about="Open the message about the decision and press Appeal." action={{ label: 'Requests', href: '/support' }} />;
+  if (!about || !id) return <><Head back={{ href: '/support', label: 'Requests' }} title="Appeal a decision" /><Empty icon="shield" text="Choose the decision first" about="Open the message about the decision and press Appeal." action={{ label: 'Requests', href: '/support' }} /></>;
   return <><Head back={{ href: '/support', label: 'Requests' }} title="Appeal a decision" about="It is free. An employee who did not make the decision answers in 5 working days." />
     <Load q={q}>{(d: any) => <div className="flex max-w-2xl flex-col gap-6"><Card className="flex flex-col gap-3"><h2 className="font-semibold">{d.title}</h2><Facts items={[['Decision', d.what], ['Date', fmtDate(d.decided_at)]]} /><p className="text-sm"><b className="font-medium">Reason:</b> {d.reason ?? 'It is in the message about the decision'}</p></Card>
       {d.appeal ? <Note tone="info" title={`You sent the appeal ${d.appeal.number}`} action={<ButtonLink size="md" look="quiet" href={`/support/${d.appeal.id}`}>Open</ButtonLink>}><Status of={d.appeal.decision ?? d.appeal.step} /></Note>

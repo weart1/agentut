@@ -11,6 +11,7 @@ const st = JSON.parse(readFileSync(file, 'utf8'));
 const flag = (n) => { const i = rest.indexOf(`--${n}`); return i < 0 ? undefined : rest[i + 1]; }; const bad = (m) => { console.error(m); process.exit(254); }; const end = (x) => { writeFileSync(file, JSON.stringify(st)); if (x) console.log(JSON.stringify(x)); process.exit(0); };
 if (service === 's3') { const [from, to] = rest.filter((x, i) => !x.startsWith('--') && rest[i - 1] !== '--region' && x !== undefined).slice(-2); const at = (u) => join(dir, 's3', u.slice(5)); if (to === '-') { if (!existsSync(at(from))) bad('404'); process.stdout.write(readFileSync(at(from))); process.exit(0); } mkdirSync(dirname(at(to)), { recursive: true }); copyFileSync(from, at(to)); process.exit(0); }
 const i = JSON.parse(flag('cli-input-json')); st.calls.push(`${service} ${command}`); const svc = (n) => st.services[n]; const percent = (arn) => Math.max(...Object.values(st.rules).map((r) => r.groups.find((g) => g.TargetGroupArn === arn)?.Weight ?? 0));
+const mine = () => st.refreshes.filter((r) => (r.group ?? 'w') === i.AutoScalingGroupName);
 const answers = {
   'kms sign': () => ({ Signature: sign(null, Buffer.from(i.Message, 'base64'), createPrivateKey(st.key)).toString('base64') }),
   'kms verify': () => (verify(null, Buffer.from(i.Message, 'base64'), createPublicKey(createPrivateKey(st.key)), Buffer.from(i.Signature, 'base64')) ? { SignatureValid: true } : bad('KMSInvalidSignatureException')),
@@ -30,9 +31,9 @@ const answers = {
   'cloudwatch describe-alarms': () => ({ MetricAlarms: i.AlarmNames.map((n) => ({ AlarmName: n, StateValue: (st.alarm && n === st.alarm.name && (st.alarm.percent === undefined || percent(`tg/${n.replace(/-(errors|slow)$/, '')}`) >= st.alarm.percent) && (st.alarm.after === undefined || st.refreshes.at(-1)?.PercentageComplete >= st.alarm.after)) ? 'ALARM' : 'OK' })) }),
   'application-autoscaling register-scalable-target': () => { svc(i.ResourceId.split('/').at(-1)).min = i.MinCapacity; return {}; },
   'application-autoscaling describe-scalable-targets': () => ({ ScalableTargets: [{ MinCapacity: svc(i.ResourceIds[0].split('/').at(-1)).min }] }),
-  'ssm get-parameter': () => ({ Parameter: { Value: st.release } }), 'ssm put-parameter': () => { st.release = i.Value; return {}; },
-  'autoscaling start-instance-refresh': () => { if (st.refreshes.at(-1)?.Status === 'InProgress') bad('InstanceRefreshInProgress'); const id = `r${st.refreshes.length}`; st.refreshes.push({ InstanceRefreshId: id, Status: 'InProgress', PercentageComplete: 0, steps: i.Preferences.CheckpointPercentages, release: JSON.parse(st.release).key }); return { InstanceRefreshId: id }; },
+  'ssm get-parameter': () => ({ Parameter: { Value: i.Name === '/w/release' ? st.release : st.own[i.Name] } }), 'ssm put-parameter': () => { if (i.Name === '/w/release') st.release = i.Value; else st.own[i.Name] = i.Value; return {}; },
+  'autoscaling start-instance-refresh': () => { if (mine().at(-1)?.Status === 'InProgress') bad('InstanceRefreshInProgress'); const id = `r${st.refreshes.length}`; st.refreshes.push({ InstanceRefreshId: id, Status: 'InProgress', PercentageComplete: 0, steps: i.Preferences.CheckpointPercentages, release: JSON.parse(i.AutoScalingGroupName === 'w' ? st.release : st.own[`/${i.AutoScalingGroupName}/release`]).key, ...(i.AutoScalingGroupName === 'w' ? {} : { group: i.AutoScalingGroupName }) }); return { InstanceRefreshId: id }; },
   'autoscaling describe-instance-refreshes': () => { const r = st.refreshes.find((x) => x.InstanceRefreshId === i.InstanceRefreshIds[0]); if (r.Status === 'InProgress') { r.PercentageComplete = Math.min(100, r.PercentageComplete + 25); if (r.PercentageComplete === 100) r.Status = 'Successful'; } return { InstanceRefreshes: [r] }; },
-  'autoscaling cancel-instance-refresh': () => { st.refreshes.at(-1).Status = 'Cancelled'; return {}; },
+  'autoscaling cancel-instance-refresh': () => { mine().at(-1).Status = 'Cancelled'; return {}; },
 };
 const f = answers[`${service} ${command}`]; if (!f) bad(`The test cloud does not know ${service} ${command}`); end(f());

@@ -167,6 +167,13 @@ resource "aws_secretsmanager_secret" "this" {
 
 locals {
   database_clients = { api = module.api.security_group, console = module.console_api.security_group, workers = module.workers.security_group, migrate = aws_security_group.migrate.id }
+  own_groups       = { for id, m in module.own_workers : "own-${substr(id, 0, 8)}" => m.security_group }
+  # A company may lock its data with a key of its own AWS account. The key of that account lets our roles in, and our
+  # roles may use foreign keys only for that: every request names the company, and our own keys are not covered.
+  company_keys = {
+    Sid       = "KeysOfCompanies", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = "arn:aws:kms:*:*:key/*"
+    Condition = { StringLike = { "kms:EncryptionContext:owner" = "org:*" }, StringNotEquals = { "aws:ResourceAccount" = var.accounts.platform } }
+  }
 }
 
 module "database" {
@@ -177,7 +184,7 @@ module "database" {
   key_arn    = module.keys.arns.data
   size       = var.sizes.database
   storage_gb = 200
-  clients    = local.database_clients
+  clients    = merge(local.database_clients, local.own_groups)
   backup_tag = "us"
 }
 
@@ -189,7 +196,7 @@ module "content_us" {
   key_arn    = module.keys.arns.data
   size       = var.sizes.content
   storage_gb = 200
-  clients    = local.database_clients
+  clients    = merge(local.database_clients, local.own_groups)
   backup_tag = "us"
 }
 
@@ -383,7 +390,7 @@ module "api" {
   most        = var.sizes.api * 10
   environment = merge(local.server, { OTEL_SERVICE_NAME = "agentut-api" })
   secrets     = { for n in local.secret_names : n => "${aws_secretsmanager_secret.this["api"].arn}:${n}::" }
-  statements  = [{ Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = module.keys.arns.secrets }]
+  statements  = [{ Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = module.keys.arns.secrets }, local.company_keys]
   vault       = true
   clients     = { balancer = module.edge.security_group }
   listeners = {
@@ -441,7 +448,7 @@ module "console_api" {
   most         = 6
   environment  = merge(local.server, { OTEL_SERVICE_NAME = "agentut-console-api", HEALTH_PORT = "4001" })
   secrets      = { for n in local.secret_names : n => "${aws_secretsmanager_secret.this["console"].arn}:${n}::" if n != "ANTHROPIC_API_KEY" }
-  statements   = [{ Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = module.keys.arns.secrets }]
+  statements   = [{ Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = module.keys.arns.secrets }, local.company_keys]
   vault        = true
   clients      = { balancer = module.door.security_group }
   listeners    = { site = { arn = aws_lb_listener.inside["console-api"].arn, priority = 10, hosts = ["console-api.agentut.internal"] } }
@@ -469,7 +476,34 @@ module "workers" {
   logs_key      = module.keys.arns.logs
   releases      = module.delivery.releases
   journal       = { bucket = var.journal_bucket, region = "us-east-1" }
-  environment   = local.server
+  environment   = merge(local.server, { WORKER_POOL = "common" })
+  statements    = [local.company_keys]
+  alarms        = module.api.alarms
+  alarm_topic   = local.part.alarm_topic
+}
+
+# Machines that work for one company only (ORG-8). They take nothing but the tasks of this company, and the common ones
+# never take them. After they report, an employee switches the company to them in the console.
+module "own_workers" {
+  source        = "../../modules/workers"
+  for_each      = var.dedicated
+  name          = "agentut-own-${substr(each.key, 0, 8)}"
+  region        = local.home
+  vpc_id        = module.network.vpc_id
+  subnets       = module.network.subnets.workers
+  type          = coalesce(each.value.type, var.sizes.worker_type)
+  least         = each.value.machines
+  most          = each.value.machines * 2
+  runs_per_host = coalesce(each.value.runs_per_machine, var.sizes.runs_per_worker)
+  secret_arn    = aws_secretsmanager_secret.this["worker"].arn
+  secrets_key   = module.keys.arns.data
+  vault_key     = module.keys.arns.secrets
+  disk_key      = module.keys.arns.data
+  logs_key      = module.keys.arns.logs
+  releases      = module.delivery.releases
+  journal       = { bucket = var.journal_bucket, region = "us-east-1" }
+  environment   = merge(local.server, { WORKER_POOL = "org:${each.key}" })
+  statements    = [local.company_keys]
   alarms        = module.api.alarms
   alarm_topic   = local.part.alarm_topic
 }
@@ -493,7 +527,7 @@ resource "aws_vpc_security_group_egress_rule" "migrate" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "content_eu" {
-  for_each          = { api = module.api.security_group, console = module.console_api.security_group, workers = module.workers.security_group }
+  for_each          = merge({ api = module.api.security_group, console = module.console_api.security_group, workers = module.workers.security_group }, local.own_groups)
   security_group_id = each.value
   cidr_ipv4         = module.network_eu.cidr
   from_port         = 5432
@@ -555,7 +589,7 @@ resource "aws_security_group" "antivirus" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "antivirus" {
-  for_each                     = { api = module.api.security_group, workers = module.workers.security_group }
+  for_each                     = merge({ api = module.api.security_group, workers = module.workers.security_group }, local.own_groups)
   security_group_id            = aws_security_group.antivirus.id
   referenced_security_group_id = each.value
   from_port                    = 3310
@@ -632,7 +666,7 @@ module "observe" {
   image     = var.collector_image
   rules     = file("../../../observability/alerts.yml")
   collector = file("../../../observability/collector.aws.yml")
-  senders   = { api = module.api.security_group, console = module.console_api.security_group, workers = module.workers.security_group }
+  senders   = merge({ api = module.api.security_group, console = module.console_api.security_group, workers = module.workers.security_group }, local.own_groups)
   logs_key  = module.keys.arns.logs
   people    = var.people
 }
@@ -713,8 +747,8 @@ module "delivery" {
     { Effect = "Allow", Action = "iam:PassRole", Resource = "arn:aws:iam::${var.accounts.platform}:role/agentut-*", Condition = { StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" } } },
     { Effect = "Allow", Action = "elasticloadbalancing:ModifyRule", Resource = "arn:aws:elasticloadbalancing:${local.home}:${var.accounts.platform}:listener-rule/app/agentut*" },
     { Effect = "Allow", Action = "application-autoscaling:RegisterScalableTarget", Resource = "*" },
-    { Effect = "Allow", Action = ["autoscaling:StartInstanceRefresh", "autoscaling:CancelInstanceRefresh"], Resource = "arn:aws:autoscaling:${local.home}:${var.accounts.platform}:autoScalingGroup:*:autoScalingGroupName/agentut-worker" },
-    { Effect = "Allow", Action = ["ssm:PutParameter", "ssm:GetParameter"], Resource = "arn:aws:ssm:${local.home}:${var.accounts.platform}:parameter/agentut-worker/release" },
+    { Effect = "Allow", Action = ["autoscaling:StartInstanceRefresh", "autoscaling:CancelInstanceRefresh"], Resource = [for n in ["agentut-worker", "agentut-own-*"] : "arn:aws:autoscaling:${local.home}:${var.accounts.platform}:autoScalingGroup:*:autoScalingGroupName/${n}"] },
+    { Effect = "Allow", Action = ["ssm:PutParameter", "ssm:GetParameter"], Resource = [for n in ["agentut-worker", "agentut-own-*"] : "arn:aws:ssm:${local.home}:${var.accounts.platform}:parameter/${n}/release"] },
   ]
 }
 
@@ -726,6 +760,7 @@ output "rollout" {
     services = { for name, image in { agentut-console-api = "api", agentut-admin = "admin", agentut-api = "api", agentut-web = "web" } : name => image }
     migrate  = { family = aws_ecs_task_definition.migrate.family, subnets = module.network.subnets.app, group = aws_security_group.migrate.id }
     workers  = { group = module.workers.group, parameter = module.workers.release_parameter, alarms = module.workers.alarms }
+    own      = { for id, m in module.own_workers : id => { group = m.group, parameter = m.release_parameter, alarms = m.alarms } }
     site     = "https://${local.hosts.site}"
   })
 }

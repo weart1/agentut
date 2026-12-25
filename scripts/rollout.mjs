@@ -2,6 +2,7 @@
 // Moves people to a new version: 5%, 25%, everybody. An alarm or a wrong answer on the way brings the old version back.
 //   node scripts/rollout.mjs <migrate|workers|api|sites|all> <version> [--settings rollout.json]
 //   node scripts/rollout.mjs back <workers|api|sites|all>          the previous version again, in one step
+//   … workers <version> --only <company>     machines that were just added for one company (variable "dedicated" of Terraform)
 // The order matters: the database first (it always fits the previous version too), then those who do jobs, then the API,
 // then the pages. Each part takes less than an hour, so the pipeline runs them one after another with fresh rights.
 import { client, option, pause, say, settings, signed } from './cloud.mjs';
@@ -77,21 +78,24 @@ async function turn(group, list) {
   for (const d of all) await lower(d, d.live); say(`${group}: everybody sees ${list.version}`);
 }
 
-const refresh = (steps) => cloud('autoscaling', 'start-instance-refresh', { AutoScalingGroupName: s.workers.group, Strategy: 'Rolling', Preferences: { MinHealthyPercentage: 100, MaxHealthyPercentage: 125, InstanceWarmup: 180, SkipMatching: false, ...(steps ? { CheckpointPercentages: [5, 25, 100], CheckpointDelay: Math.round(600 * WATCH) } : {}) } }).then((r) => r.InstanceRefreshId);
-const state = async (id) => (await cloud('autoscaling', 'describe-instance-refreshes', { AutoScalingGroupName: s.workers.group, InstanceRefreshIds: [id] })).InstanceRefreshes[0];
-const write = (value) => cloud('ssm', 'put-parameter', { Name: s.workers.parameter, Value: JSON.stringify(value), Type: 'String', Overwrite: true });
-const written = async () => JSON.parse((await cloud('ssm', 'get-parameter', { Name: s.workers.parameter })).Parameter.Value);
-async function machines(value, steps) {
-  const before = await written(); await write({ ...value, before: before.key === 'none' ? null : { key: before.key, sha256: before.sha256 } }); const id = await refresh(steps); let last = -1;
-  const alarms = s.workers.alarms ?? [];
-  try { await until('Workers', 180, async () => { const r = await state(id); if (r.PercentageComplete !== last) { last = r.PercentageComplete; say(`Workers: ${last ?? 0}%`); } if (['Failed', 'Cancelled', 'RollbackFailed', 'RollbackSuccessful'].includes(r.Status)) throw new Error(`Workers: ${r.StatusReason ?? r.Status}`); const a = steps ? await loud(alarms) : []; if (a.length) throw new Error(`Alarm: ${a.join(', ')}`); return r.Status === 'Successful'; }); } catch (e) {
-    if (!steps || !before || before.key === 'none') throw e; say(`${e.message}. Going back`); await cloud('autoscaling', 'cancel-instance-refresh', { AutoScalingGroupName: s.workers.group }).catch(() => {});
-    await until('The stop of the change', 30, async () => !['Pending', 'InProgress', 'Cancelling'].includes((await state(id)).Status)); await write(before); await machines(before, false); say('Workers have the previous version again'); throw e;
+// The common workers first, then the machines that belong to single companies. --only <company> touches just those.
+const only = option('only'); const crews = () => { const all = [{ name: 'Workers', ...s.workers }, ...Object.entries(s.own ?? {}).map(([id, w]) => ({ name: `Machines of ${id}`, id, ...w }))]; if (!only) return all; const one = all.filter((w) => w.id === only); if (!one.length) throw new Error(`The company ${only} has no machines of its own`); return one; };
+const refresh = (w, steps) => cloud('autoscaling', 'start-instance-refresh', { AutoScalingGroupName: w.group, Strategy: 'Rolling', Preferences: { MinHealthyPercentage: 100, MaxHealthyPercentage: 125, InstanceWarmup: 180, SkipMatching: false, ...(steps ? { CheckpointPercentages: [5, 25, 100], CheckpointDelay: Math.round(600 * WATCH) } : {}) } }).then((r) => r.InstanceRefreshId);
+const state = async (w, id) => (await cloud('autoscaling', 'describe-instance-refreshes', { AutoScalingGroupName: w.group, InstanceRefreshIds: [id] })).InstanceRefreshes[0];
+const write = (w, value) => cloud('ssm', 'put-parameter', { Name: w.parameter, Value: JSON.stringify(value), Type: 'String', Overwrite: true });
+const written = async (w) => JSON.parse((await cloud('ssm', 'get-parameter', { Name: w.parameter })).Parameter.Value);
+async function machines(w, value, steps) {
+  const before = await written(w); await write(w, { ...value, before: before.key === 'none' ? null : { key: before.key, sha256: before.sha256 } }); const id = await refresh(w, steps); let last = -1;
+  const alarms = w.alarms ?? [];
+  try { await until(w.name, 180, async () => { const r = await state(w, id); if (r.PercentageComplete !== last) { last = r.PercentageComplete; say(`${w.name}: ${last ?? 0}%`); } if (['Failed', 'Cancelled', 'RollbackFailed', 'RollbackSuccessful'].includes(r.Status)) throw new Error(`${w.name}: ${r.StatusReason ?? r.Status}`); const a = steps ? await loud(alarms) : []; if (a.length) throw new Error(`Alarm: ${a.join(', ')}`); return r.Status === 'Successful'; }); } catch (e) {
+    if (!steps || !before || before.key === 'none') throw e; say(`${e.message}. Going back`); await cloud('autoscaling', 'cancel-instance-refresh', { AutoScalingGroupName: w.group }).catch(() => {});
+    await until('The stop of the change', 30, async () => !['Pending', 'InProgress', 'Cancelling'].includes((await state(w, id)).Status)); await write(w, before); await machines(w, before, false); say(`${w.name}: the previous version again`); throw e;
   }
 }
-const PARTS = { migrate, workers: (l) => machines(l.worker, true).then(() => say(`Workers have ${l.version}`)), api: (l) => turn('api', l), sites: (l) => turn('sites', l) };
+async function workers(list) { const all = crews(); const own = only ? all : all.slice(1); if (!only) await machines(all[0], list.worker, true); await together(own.map((w) => machines(w, list.worker, true))); say(`Workers have ${list.version}`); }
+const PARTS = { migrate, workers, api: (l) => turn('api', l), sites: (l) => turn('sites', l) };
 async function previous(part) {
-  if (part === 'workers') { const now = await written(); if (!now.before) throw new Error('There is no previous build of the workers'); await machines(now.before, false); return say('Workers have the previous version'); }
+  if (part === 'workers') { await together(crews().map(async (w) => { const now = await written(w); if (!now.before) { if (w.id) return say(`${w.name}: no previous build`); throw new Error('There is no previous build of the workers'); } await machines(w, now.before, false); })); return say('Workers have the previous version'); }
   const all = await doors(GROUPS[part]); await together(all.map((d) => raise(d))); for (const d of all) await weigh(d, 100); for (const d of all) await lower(d, d.live); say(`${part}: everybody sees the previous version`);
 }
 try {

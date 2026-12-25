@@ -13,10 +13,11 @@ import { forbidden, unauthorized } from './errors.js';
 const key = new TextEncoder().encode(config.JWT_SECRET);
 export type Audience = 'app' | 'staff';
 /** Session table from tab 10. A company may shorten the idle time. */
+const access = (minutes: number) => (config.DEV_LOGIN && config.DEV_ACCESS_MINUTES ? config.DEV_ACCESS_MINUTES : minutes) * MIN;
 export const SESSION_RULES = {
-  buyer: { access: 10 * MIN, idle: 30 * DAY, total: 90 * DAY },
-  professional: { access: 10 * MIN, idle: 7 * DAY, total: 30 * DAY },
-  staff: { access: 5 * MIN, idle: 30 * MIN, total: 12 * HOUR },
+  buyer: { access: access(10), idle: 30 * DAY, total: 90 * DAY },
+  professional: { access: access(10), idle: 7 * DAY, total: 30 * DAY },
+  staff: { access: access(5), idle: 30 * MIN, total: 12 * HOUR },
 };
 export interface Device { id: string; name: string; platform: string; ip: string; country?: string | null }
 export interface IssuedTokens { access: string; refresh: string; accessTtl: number; refreshTtl: number; sessionId: string }

@@ -74,7 +74,7 @@ export function useAct() {
   const [busy, setBusy] = useState<string | null>(null); const [error, setError] = useState<Fail | null>(null); const toast = useToast(); const { mutate } = useSWRConfig(); const alive = useRef(true); useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const act = useCallback(async <T,>(id: string, fn: () => Promise<T>, o: { done?: string; quiet?: boolean; reload?: string | string[] } = {}): Promise<T | undefined> => {
     setBusy(id); setError(null);
-    try { const r = await fn(); if (o.done) toast({ text: o.done }); const list = o.reload ? [o.reload].flat() : []; if (list.length) await mutate((k) => typeof k === 'string' && list.some((x) => k.includes(x)), undefined, { revalidate: true }); return r; }
+    try { const r = await fn(); if (o.done) toast({ text: o.done }); const list = o.reload ? [o.reload].flat() : []; if (list.length) await mutate((k) => typeof k === 'string' && list.some((x) => k.includes(x))); /* the old data stays on the screen until the new one comes */ return r; }
     catch (e) { const f = e instanceof Fail ? e : new Fail(0, 'app', (e as Error).message || 'Something went wrong'); if (alive.current) setError(f); if (!o.quiet) toast({ text: f.message, tone: 'error', about: f.requestId ? `Request ${f.requestId.slice(0, 8)}` : undefined }); return undefined; }
     finally { if (alive.current) setBusy(null); }
   }, [toast, mutate]);

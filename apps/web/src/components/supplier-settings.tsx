@@ -1,17 +1,20 @@
 'use client';
+import { PLAN_MAP, usd } from '@agentut/shared';
 import { A, api, Button, ButtonLink, Card, Head, Icon, Input, Load, Note, Section, Tabs, TabPanel, TextArea, useAct, useApi } from '@agentut/ui';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useMe } from '@/lib/me';
 import { Messages, Project, Projects } from './chat';
+import { CardChanged, PlanCard } from './plan-card';
 import { Allowed, useSupplier } from './supplier-shell';
 import { Business, Identity } from './supplier-start';
 import { Webhooks } from './webhooks';
 
+const PRO = PLAN_MAP.get('supplier_pro')!;
 // ---- S-20 ----
 export function SupplierSettings() {
   const { s, can } = useSupplier(); const { me } = useMe(); const [tab, setTab] = useState('account'); useEffect(() => { const h = location.hash.slice(1); if (h === 'webhooks' || h === 'developers') setTab('developers'); }, []); const safe = !!me?.totp_enabled || !!me?.passkeys;
-  return <><Head title="Settings" /><Tabs label="Settings" value={tab} onChange={setTab} tabs={[{ id: 'account', label: 'Account' }, { id: 'answers', label: 'Quick answers' }, { id: 'developers', label: 'Developers' }]} /><TabPanel id={tab}>{tab === 'account' ? <div><Identity /><Business />
+  return <><Head title="Settings" /><Tabs label="Settings" value={tab} onChange={setTab} tabs={[{ id: 'account', label: 'Account' }, { id: 'answers', label: 'Quick answers' }, { id: 'developers', label: 'Developers' }]} /><TabPanel id={tab}>{tab === 'account' ? <div><Identity /><Business />{s.role === 'owner' && <Section title="Plan"><CardChanged />{s.subscription ? <div className="max-w-xl"><PlanCard s={s.subscription} /></div> : <Card className="flex flex-wrap items-center gap-4"><Icon name="spark" /><p className="min-w-0 flex-1 basis-64 text-sm"><b className="block font-semibold">Supplier Pro, {usd(PRO.monthly!)} a month</b>{PRO.features.join('. ')}.</p><ButtonLink size="md" look="soft" href={`/checkout?platform=supplier_pro&supplier=${s.id}`}>Get Supplier Pro</ButtonLink></Card>}</Section>}
     <Section title="Protection"><Card className="flex flex-wrap items-center gap-4"><Icon name={safe ? 'shield' : 'warn'} className={safe ? 'text-success' : 'text-warning'} /><p className="min-w-0 flex-1 text-sm">{safe ? 'The second step is on. You need it to publish versions and to change payout details.' : 'Turn on the second step. Without it you can’t publish versions or change payout details.'}</p><ButtonLink size="md" look={safe ? 'quiet' : 'main'} href="/app/profile">{safe ? 'Change' : 'Turn on'}</ButtonLink></Card></Section>
     <Section title="Notifications"><Card className="flex flex-wrap items-center gap-4"><Icon name="bell" /><p className="min-w-0 flex-1 text-sm">Sales, reviews, requests and checks go to your account notifications. Choose email, phone or silence for each kind.</p><ButtonLink size="md" look="quiet" href="/app/notifications">Choose</ButtonLink></Card></Section></div>
     : tab === 'answers' ? <Quick /> : <Developers id={s.id} edit={can('code')} />}</TabPanel></>;
