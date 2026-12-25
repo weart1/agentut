@@ -1,0 +1,44 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Agentut",
+  "mainBinaryName": "agentut",
+  "identifier": "com.digitaldemons.agentut",
+  "build": {
+    "beforeBuildCommand": { "script": "pnpm run build", "cwd": ".." },
+    "beforeDevCommand": { "script": "pnpm run dev", "cwd": ".." },
+    "devUrl": "http://localhost:4610",
+    "frontendDist": "../ui/dist"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost wss://api.agentut.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws: http://localhost:4610",
+      "freezePrototype": true,
+      "capabilities": ["own-windows"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "publisher": "Digital Demons LLC",
+    "copyright": "Digital Demons LLC",
+    "category": "Productivity",
+    "shortDescription": "Agents that work for you, on your computer and in the cloud",
+    "homepage": "https://agentut.com",
+    "licenseFile": "../LICENSE.txt",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "targets": ["app", "dmg", "nsis", "msi"],
+    "macOS": {
+      "minimumSystemVersion": "13.0",
+      "hardenedRuntime": true,
+      "entitlements": "macos/entitlements.plist",
+      "infoPlist": "macos/Info.plist"
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": { "installMode": "perMachine", "installerHooks": "windows/hooks.nsh", "displayLanguageSelector": false },
+      "wix": { "upgradeCode": "6e0f3a5c-3a51-4d44-9d0c-6f1c1d2f7b10", "fragmentPaths": ["windows/policies.wxs"], "componentGroupRefs": ["Policies"] }
+    }
+  },
+  "plugins": { "deep-link": { "desktop": { "schemes": ["agentut"] } } }
+}

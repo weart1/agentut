@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "own-windows",
+  "description": "Our two windows talk to the core and hear its messages. Nothing else is open: no files, no shell, no requests",
+  "local": true,
+  "windows": ["main", "quick"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "allow-host"]
+}

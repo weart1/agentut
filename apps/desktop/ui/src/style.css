@@ -1,0 +1,8 @@
+@import '@agentut/ui/theme.css';
+@source './**/*.tsx';
+
+/* A window of a program: the page itself never scrolls, only its parts do. */
+html, body, #root { height: 100%; overflow: hidden; }
+
+/* The lower right corner of the window has buttons, so messages stay above them. */
+.toasts { bottom: 10rem; }

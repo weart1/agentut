@@ -16,6 +16,9 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 type Opts = { key?: string; headers?: Record<string, string> };
 const settings = { aud: 'app' as Audience, supplier: null as string | null };
 export const setSupplier = (id: string | null) => { settings.supplier = id; };
+/** The desktop app sends requests through its own core, so keys of the session never reach the window. */
+export type Transport = (method: string, path: string, body: unknown, o: { key?: string }) => Promise<Response>;
+let transport: Transport | null = null; export const setTransport = (t: Transport | null) => { transport = t; };
 export const newKey = () => crypto.randomUUID();
 
 export function deviceId() { const k = 'agt_device'; let v = localStorage.getItem(k); if (!v) { v = crypto.randomUUID(); localStorage.setItem(k, v); } return v; }
@@ -24,12 +27,14 @@ export const deviceInfo = () => ({ id: deviceId(), name: `${/Edg/.test(navigator
 let refreshing: Promise<boolean> | null = null;
 /** Tabs share one refresh token that works once, so only one of them asks for a new pair. */
 function refresh() {
+  if (transport) return Promise.resolve(false);
   return (refreshing ??= (async () => {
     const ask = async () => { const last = Number(localStorage.getItem('agt_refreshed') ?? 0); if (Date.now() - last < 5000) return true; const r = await fetch('/api/v1/auth/refresh', { method: 'POST', headers: { 'content-type': 'application/json', 'x-agentut-csrf': '1' }, body: JSON.stringify({ device_id: deviceId(), audience: settings.aud }) }); if (r.ok) localStorage.setItem('agt_refreshed', String(Date.now())); return r.ok; };
     try { return navigator.locks ? await navigator.locks.request(`agt-refresh-${settings.aud}`, ask) : await ask(); } catch { return false; }
   })().finally(() => { setTimeout(() => { refreshing = null; }, 0); }));
 }
 async function raw(method: Method, path: string, body?: unknown, o: Opts = {}): Promise<Response> {
+  if (transport) return transport(method, path, body, o);
   try {
     return await fetch(`/api${path}`, { method, headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(method !== 'GET' ? { 'x-agentut-csrf': '1' } : {}), ...(settings.supplier && path.startsWith('/v1/supplier') ? { 'x-supplier-id': settings.supplier } : {}), ...(o.key ? { 'idempotency-key': o.key } : {}), ...o.headers }, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch { throw new Fail(0, 'offline', 'We couldn’t reach Agentut. Check your connection. Nothing was changed'); }
@@ -44,7 +49,7 @@ export async function call<T = any>(method: Method, path: string, body?: unknown
   let r = await raw(method, path, body, o);
   if (r.status === 401 && !path.startsWith('/v1/auth/') && (await refresh())) r = await raw(method, path, body, o);
   try { return await read(r); } catch (e) {
-    if (e instanceof Fail && e.code === 'reauth_required' && askPerson && (await askPerson())) return read(await raw(method, path, body, o));
+    if (e instanceof Fail && (e.code === 'reauth_required' || e.code === 'confirm_email') && askPerson && (await askPerson())) return read(await raw(method, path, body, o));
     throw e;
   }
 }
@@ -78,11 +83,11 @@ export function useAct() {
 
 const Me = createContext<{ aud: Audience }>({ aud: 'app' }); export const useAudience = () => useContext(Me).aud;
 /** Holds the settings of requests and the window “Confirm it’s you”. */
-export function ApiProvider({ audience = 'app', children }: { audience?: Audience; children: ReactNode }) {
+export function ApiProvider({ audience = 'app', confirm: Confirm = Reauth, children }: { audience?: Audience; confirm?: (p: { onDone: () => void }) => ReactNode; children: ReactNode }) {
   settings.aud = audience; const [ask, setAsk] = useState<{ done: (ok: boolean) => void } | null>(null);
   useEffect(() => { askPerson = () => new Promise((done) => setAsk({ done })); return () => { askPerson = null; }; }, []);
   const end = (ok: boolean) => { ask?.done(ok); setAsk(null); };
-  return <Me.Provider value={{ aud: audience }}><SWRConfig value={{ revalidateOnFocus: true, shouldRetryOnError: (e: any) => e?.status === 0 || e?.status >= 500, errorRetryCount: 3, dedupingInterval: 1500 }}>{children}<Dialog open={!!ask} onClose={() => end(false)} title="Confirm it’s you">{ask && <Reauth onDone={() => end(true)} />}</Dialog></SWRConfig></Me.Provider>;
+  return <Me.Provider value={{ aud: audience }}><SWRConfig value={{ revalidateOnFocus: true, shouldRetryOnError: (e: any) => e?.status === 0 || e?.status >= 500, errorRetryCount: 3, dedupingInterval: 1500 }}>{children}<Dialog open={!!ask} onClose={() => end(false)} title="Confirm it’s you">{ask && <Confirm onDone={() => end(true)} />}</Dialog></SWRConfig></Me.Provider>;
 }
 function Reauth({ onDone }: { onDone: () => void }) {
   const staff = useAudience() === 'staff'; const me = useApi(staff ? '/v1/staff/me' : '/v1/me'); const [code, setCode] = useState(''); const [sent, setSent] = useState<{ dev_code?: string } | null>(null); const { act, busy, error } = useAct(); const totp = me.data?.totp_enabled; const keys = me.data?.passkeys > 0;

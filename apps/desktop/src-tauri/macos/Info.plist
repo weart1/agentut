@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSFaceIDUsageDescription</key><string>Agentut asks for it before an agent does something important for you.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>An agent sees this folder only after you choose it in Agentut.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>An agent sees this folder only after you choose it in Agentut.</string>
+  <key>NSDesktopFolderUsageDescription</key><string>An agent sees this folder only after you choose it in Agentut.</string>
+  <key>NSRemovableVolumesUsageDescription</key><string>An agent sees this disk only after you choose a folder on it in Agentut.</string>
+  <key>NSNetworkVolumesUsageDescription</key><string>An agent sees this disk only after you choose a folder on it in Agentut.</string>
+</dict>
+</plist>

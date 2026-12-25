@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!-- The MSI for companies takes settings from its command line:
+       msiexec /i Agentut.msi /qn COMPANY="Acme" DEVICEKEY="agtd_…" LOCALAGENTS=0
+       They land in the same place as group policies. Later changes come from Intune or from the policies themselves. -->
+  <Fragment>
+    <Property Id="COMPANY" Secure="yes" />
+    <Property Id="DEVICEKEY" Secure="yes" Hidden="yes" />
+    <Property Id="LOCALAGENTS" Secure="yes" />
+    <DirectoryRef Id="TARGETDIR">
+      <Component Id="PolicyCompany" Guid="0e5d6a0e-5b0e-4a53-9d2e-5b8a4a3c1a01" Win64="yes">
+        <Condition>COMPANY</Condition>
+        <RegistryValue Root="HKLM" Key="Software\Policies\Digital Demons\Agentut" Name="Company" Type="string" Value="[COMPANY]" KeyPath="yes" />
+      </Component>
+      <Component Id="PolicyDeviceKey" Guid="0e5d6a0e-5b0e-4a53-9d2e-5b8a4a3c1a02" Win64="yes">
+        <Condition>DEVICEKEY</Condition>
+        <RegistryValue Root="HKLM" Key="Software\Policies\Digital Demons\Agentut" Name="DeviceKey" Type="string" Value="[DEVICEKEY]" KeyPath="yes" />
+      </Component>
+      <Component Id="PolicyLocalAgents" Guid="0e5d6a0e-5b0e-4a53-9d2e-5b8a4a3c1a03" Win64="yes">
+        <Condition>LOCALAGENTS</Condition>
+        <RegistryValue Root="HKLM" Key="Software\Policies\Digital Demons\Agentut" Name="LocalAgents" Type="integer" Value="[LOCALAGENTS]" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <ComponentGroup Id="Policies">
+      <ComponentRef Id="PolicyCompany" />
+      <ComponentRef Id="PolicyDeviceKey" />
+      <ComponentRef Id="PolicyLocalAgents" />
+    </ComponentGroup>
+  </Fragment>
+</Wix>

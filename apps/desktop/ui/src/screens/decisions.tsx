@@ -1,0 +1,34 @@
+import { fmtDateTime, usd } from '@agentut/shared';
+import { api, Button, Card, Cover, Empty, ErrorBox, Icon, Load, Note, Status, TextArea, useAct, useApi } from '@agentut/ui';
+import { useState } from 'react';
+import { useHost, useLive } from '../data';
+import Link, { openSite } from '../link';
+import { go } from '../route';
+
+const left = (at: string | number) => { const m = Math.round((new Date(at).getTime() - Date.now()) / 60_000); return m <= 0 ? 'Time is over' : m < 60 ? `${m} min left` : `${Math.floor(m / 60)} h left`; };
+/** Plans of agents on this computer and actions of agents in the cloud, together. */
+export function Waiting({ title, empty }: { title?: string; empty?: boolean }) {
+  const plans = useHost('plans.list'); const l = useApi('/v1/approvals?status=pending'); useLive((e) => { if (e.kind === 'approval') void l.mutate(); }); const n = (plans.data?.items.length ?? 0) + (l.data?.items.length ?? 0);
+  if (!n) return empty ? (l.error && !l.data ? <ErrorBox error={l.error} retry={() => l.mutate()} /> : <Empty icon="hand" text="Nothing waits for you" about="Before an agent changes files, sends, pays or publishes, it asks here." />) : null; const row = 'flex items-center gap-4 rounded-card bg-warning-bg p-4 hover:brightness-95';
+  return <section>{title && <h2 className="mb-3 text-block font-bold">{title}</h2>}<ul className="flex flex-col gap-3">
+    {plans.data?.items.map((p: any) => <li key={p.id}><Link href={`/plan/${p.id}`} className={row}><Icon name="folder" size={24} /><span className="min-w-0 flex-1"><b className="block text-sm">{p.agent}</b><span className="block">{p.summary || 'Look at the plan of changes'}</span><span className="text-xs text-muted">On this computer. {left(p.at + 86_400_000)}</span></span><Icon name="right" size={20} /></Link></li>)}
+    {l.data?.items.map((a: any) => <li key={a.id}><Link href={`/approval/${a.id}`} className={row}><span className="shrink-0"><Cover icon={a.icon} tone={a.cover} size="small" /></span><span className="min-w-0 flex-1"><b className="block text-sm">{a.agent}</b><span className="block">{a.summary}</span><span className="text-xs text-muted">{left(a.expires_at)}</span></span><Icon name="right" size={20} /></Link></li>)}</ul></section>;
+}
+export const Decisions = () => <div className="mx-auto max-w-3xl p-8"><h1 className="text-title font-bold">Waiting for you</h1><p className="mb-6 mt-1 text-muted">No answer within the time means no.</p><Waiting empty /></div>;
+
+const LABEL: Record<string, string> = { to: 'To', cc: 'Copy to', subject: 'Subject', body: 'Text', text: 'Text', amount_cents: 'Sum', title: 'Title', start: 'Starts', end: 'Ends', path: 'File', url: 'Address', channel: 'Channel', name: 'Name', price_cents: 'Price', recipient: 'Recipient', recipients: 'Recipients', file: 'File', message: 'Message' };
+const label = (k: string) => LABEL[k] ?? k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+const show = (k: string, v: any): string => (v === null || v === undefined ? '' : k.endsWith('_cents') ? usd(v) : typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) ? fmtDateTime(v) : Array.isArray(v) ? v.map((x) => (typeof x === 'object' ? JSON.stringify(x) : x)).join(', ') : typeof v === 'object' ? JSON.stringify(v, null, 2) : String(v));
+/** Approve and Decline have the same size, and nothing is chosen for the person. */
+export function ApprovalScreen({ id }: { id: string }) {
+  const q = useApi(`/v1/approvals/${id}`); const [no, setNo] = useState(false); const [reason, setReason] = useState(''); const { act, busy, error } = useAct(); useLive((e) => { if (e.kind === 'approval') void q.mutate(); });
+  const decide = (decision: 'approve' | 'decline') => act(decision, async () => { await api.post(`/v1/approvals/${id}/decision`, { decision, ...(decision === 'decline' && reason ? { reason } : {}) }); await q.mutate(); setNo(false); }, { done: decision === 'approve' ? 'Approved. The agent goes on' : 'Declined. The agent won’t do it', quiet: true, reload: ['/v1/approvals', '/v1/runs'] });
+  return <div className="mx-auto max-w-2xl p-8"><h1 className="mb-6 text-title font-bold">Look at the action</h1><Load q={q}>{(a: any) => { const open = a.status === 'pending' && a.can_decide; return <>
+    <Card className={open ? 'border-transparent bg-warning-bg!' : ''}><div className="flex items-center gap-3"><span className="w-12 shrink-0"><Cover icon={a.icon} tone={a.cover} size="icon" /></span><div className="min-w-0 flex-1"><p className="font-semibold">{a.agent}</p><p className="text-sm text-muted">asks {a.org_id ? `for ${a.requester}` : 'you'}</p></div><Status of={a.status} /></div><h2 className="mt-4 text-block font-bold">{a.summary}</h2>{a.new_recipient && a.recipient && <p className="mt-2 flex items-center gap-2 text-sm font-medium text-warning"><Icon name="warn" size={18} />New for this agent: {a.recipient}</p>}
+      {a.payload ? <div className="mt-4 flex flex-col gap-4 rounded-ctl bg-page p-4">{Object.entries(a.payload).map(([k, v]) => <div key={k}><p className="text-xs text-muted">{label(k)}</p><p className="whitespace-pre-wrap break-words">{show(k, v)}</p></div>)}</div> : <p className="mt-4 text-sm text-muted">The text was deleted by the rules of storage.</p>}
+      <ul className="mt-4 flex flex-col gap-1.5 text-sm"><li className="flex gap-2"><Icon name={a.reversible ? 'undo' : 'warn'} size={18} />{a.reversible ? 'You can undo this in Activity' : 'This can’t be undone'}</li>{open && <li className="flex gap-2"><Icon name="clock" size={18} />{left(a.expires_at)}. Without an answer the agent won’t do it</li>}{a.needs_reauth && open && <li className="flex gap-2"><Icon name="lock" size={18} />The computer asks you to confirm it’s you</li>}</ul></Card>
+    {error && <Note tone="danger" className="mt-4">{error.message}</Note>}
+    {open && !no && <div className="mt-5 grid grid-cols-3 gap-3"><Button look="quiet" className="border border-control" busy={busy === 'approve'} onClick={() => decide('approve')}>Approve</Button><Button look="quiet" className="border border-control" onClick={() => setNo(true)}>Decline</Button><Button look="quiet" icon="external" className="border border-control" onClick={() => openSite(`/approvals/${id}`)}>Edit on the web</Button></div>}
+    {open && no && <div className="mt-5 flex flex-col gap-3"><TextArea label="Why not?" optional rows={2} value={reason} onChange={(e) => setReason(e.target.value)} help="The agent takes it into account and finishes the task without this step" /><div className="flex gap-3"><Button busy={busy === 'decline'} onClick={() => decide('decline')}>Decline</Button><Button look="quiet" onClick={() => setNo(false)}>Back</Button></div></div>}
+    {!open && <div className="mt-5 flex gap-3"><Button look="quiet" onClick={() => go(`/run/${a.run_id}`)}>Open the task</Button><Button look="text" onClick={() => go('/approvals')}>What else waits</Button></div>}</>; }}</Load></div>;
+}

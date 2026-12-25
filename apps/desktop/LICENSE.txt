@@ -1,0 +1,9 @@
+Agentut for desktop
+Copyright Digital Demons LLC
+
+By installing this program you accept the Terms of Service and the Privacy Policy
+published at https://agentut.com/legal/terms and https://agentut.com/legal/privacy.
+
+Agents work on this computer only after you start them, see only the folders you
+choose and show every change of your files before it happens. You can undo the
+changes for 30 days.

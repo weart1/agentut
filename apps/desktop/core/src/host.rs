@@ -34,6 +34,10 @@ pub trait Shell: Send + Sync {
     fn notify(&self, title: &str, body: &str, link: &str);
     fn emit(&self, kind: &str, data: Value);
     fn selection(&self) -> Option<String>;
+    /// Hides the main window. The app stays near the clock.
+    fn close_window(&self) {}
+    fn close_quick(&self) {}
+    fn quit(&self) {}
     /// Registers the shortcut and the start at login. The error `shortcut_taken` means that another program has it.
     fn use_settings(&self, s: &Settings) -> Res<()>;
     /// Keeps a copy of this version, starts the installer and closes the app.
@@ -64,7 +68,7 @@ struct Late { key: String, path: String, body: Value, /** For a task that starte
 pub struct Host {
     o: Options, pub store: Arc<Store>, pub client: Client, settings: Mutex<Settings>, troubles: Troubles, opened_at: i64,
     /// One lock for each list on the disk, so two threads never lose a change of the other.
-    lists: Mutex<()>, running: Mutex<HashMap<String, Stop>>, sign_in: Mutex<Option<(String, String)>>, shortcut_ok: Mutex<bool>, seen: Mutex<HashSet<String>>, offer: Mutex<Option<Offer>>, load: Mutex<sysinfo::System>, updating: Mutex<()>,
+    lists: Mutex<()>, running: Mutex<HashMap<String, Stop>>, sign_in: Mutex<Option<(String, String)>>, shortcut_ok: Mutex<bool>, seen: Mutex<HashSet<String>>, offer: Mutex<Option<Offer>>, load: Mutex<sysinfo::System>, updating: Mutex<()>, /** What the icon near the clock knows now. */ near: Mutex<Value>, news_at: Mutex<i64>,
 }
 const RUN_LIFE: i64 = DAY;
 const CLOSED: &str = "The app was closed before the agent finished";
@@ -77,7 +81,7 @@ impl Host {
     pub fn new(o: Options) -> Res<Arc<Self>> {
         let store = Arc::new(Store::new(o.data.clone(), o.keys.clone())?); let settings = Settings::load(&o.data); let eff = settings.clone().with(&o.policy);
         let client = Client::new(o.api.clone(), store.clone(), &eff.proxy, o.device_name.clone(), o.policy.device_key.clone());
-        let h = Arc::new(Self { client, settings: Mutex::new(settings), troubles: Troubles::default(), opened_at: now(), lists: Mutex::new(()), running: Mutex::default(), sign_in: Mutex::default(), shortcut_ok: Mutex::new(true), seen: Mutex::default(), offer: Mutex::default(), load: Mutex::new(sysinfo::System::new()), updating: Mutex::default(), store, o });
+        let h = Arc::new(Self { client, settings: Mutex::new(settings), troubles: Troubles::default(), opened_at: now(), lists: Mutex::new(()), running: Mutex::default(), sign_in: Mutex::default(), shortcut_ok: Mutex::new(true), seen: Mutex::default(), offer: Mutex::default(), load: Mutex::new(sysinfo::System::new()), updating: Mutex::default(), near: Mutex::new(Value::Null), news_at: Mutex::new(0), store, o });
         h.wake(); Ok(h)
     }
     /// After a start: finishes what was cut off.
@@ -93,7 +97,7 @@ impl Host {
     fn edit<T: Serialize + for<'a> Deserialize<'a>, R>(&self, name: &str, f: impl FnOnce(&mut Vec<T>) -> R) -> R { let _g = self.lists.lock().unwrap(); let mut l: Vec<T> = self.store.get(name).unwrap_or_default(); let r = f(&mut l); if self.store.put(name, &l).is_err() { self.troubles.add(name, "not_saved"); } r }
     fn changed(&self, what: &str) { self.o.shell.emit("changed", json!({ "what": what })); }
     /// The server ended the session: everything of this account leaves the computer (APP-4).
-    fn gone(&self, why: &str) { self.stop_all(); self.client.forget(); self.store.wipe(); self.seen.lock().unwrap().clear(); self.o.shell.emit("signed_out", json!({ "why": why })); }
+    fn gone(&self, why: &str) { self.stop_all(); self.client.forget(); self.store.wipe(); self.seen.lock().unwrap().clear(); self.near_is(json!({ "signed_in": false })); self.o.shell.emit("signed_out", json!({ "why": why })); }
     fn hear<T>(&self, r: Res<T>) -> Res<T> { if let Err(e) = &r { if e.code == "signed_out" { self.gone("Your session on this computer has ended"); } } r }
 
     // ---- requests of the window ----
@@ -107,6 +111,8 @@ impl Host {
             "sign_in.start" => self.sign_in_start(), "sign_in.check" => self.sign_in_check(), "sign_in.open" => { let u = text(a, "url")?; Ok(json!({ "opened": self.site_url(&u) && self.o.shell.open_browser(&u) })) }
             "sign_out" => { let _ = self.client.post("/v1/auth/logout", json!({ "audience": "app" })); self.gone(""); ok }
             "api" => self.api(a), "confirm.email" => self.confirm_email(a),
+            // An address from an answer of an agent opens in the browser, never in the window of the app.
+            "link" => { let u = text(a, "url")?; if !u.starts_with("https://") || u.chars().any(char::is_control) { return Err(fail("invalid_input", "This address can’t be opened")); } self.o.shell.open_browser(&u); ok }
             "site" => { let next = text(a, "path")?; if !next.starts_with('/') || next.starts_with("//") { return Err(fail("invalid_input", "This address is not on Agentut")); } let r = self.hear(self.client.post("/v1/auth/browser/start", json!({ "next": next })))?; let u = text(&r, "url")?; if !self.site_url(&u) { return Err(fail("invalid_input", "This address is not on Agentut")); } if a["window"].as_bool() == Some(true) { self.o.shell.open_site(&u) } else { self.o.shell.open_browser(&u); } ok }
             "folders.list" => Ok(self.folders()), "folders.add" => self.folder_add(a), "folders.read_only" => { self.grant(a, |g| g.write = false)?; ok } "folders.revoke" => { let id = text(a, "id")?; self.edit("folders", |l: &mut Vec<Grant>| l.retain(|g| g.id != id)); self.changed("folders"); ok }
             "local.list" => Ok(self.local()), "local.refresh" => { self.agents(true)?; Ok(self.local()) } "local.run" => self.local_run(a), "local.stop" => { let id = text(a, "id")?; self.stop(&id, "You stopped this task"); ok }
@@ -117,9 +123,15 @@ impl Host {
             "undo.list" => Ok(self.undo_list()), "undo.get" => self.undo_get(a), "undo.file" => self.undo_file(a), "undo.run" => self.undo_run(a), "undo.show" => self.undo_show(a),
             "settings.set" => self.settings_set(a), "cache.clear" => { self.store.delete_all("saved"); self.store.delete_all("packages"); ok }
             "report.preview" => Ok(json!({ "text": self.report()? })), "report.send" => self.report_send(a),
-            "update.check" => { self.update_check(true)?; Ok(self.update_state()) } "update.install" => self.update_install(),
+            "update.check" => { self.update_check(true)?; Ok(self.update_state()) } "update.install" => if a["now"].as_bool() == Some(false) { ok } else { self.update_install() },
             "started" => { let mut g = Guard::load(&self.updates_dir()); if g.works(VERSION) { let _ = g.save(&self.updates_dir()); } ok }
             "selection" => Ok(json!({ "text": if self.settings().take_selection { self.o.shell.selection().map(|t| t.chars().take(8000).collect::<String>()) } else { None } })),
+            // A live message said that something changed or waits for this computer.
+            "news" => { let me = self.clone(); std::thread::spawn(move || me.news(true)); ok }
+            "wake" => { let me = self.clone(); std::thread::spawn(move || me.tick()); ok }
+            "window.close" => { self.stop_local("You closed the window"); self.o.shell.close_window(); ok }
+            "quick.close" => { self.o.shell.close_quick(); ok }
+            "quit" => { self.stop_local("You closed the app"); self.o.shell.quit(); ok }
             "pause_all" => self.pause_all(), "resume_all" => self.resume_all(), "tray" => Ok(self.tray()),
             _ => Err(fail("invalid_input", "Unknown request")),
         }
@@ -127,7 +139,7 @@ impl Host {
     fn state(&self) -> Value {
         let s = self.settings(); let g = Guard::load(&self.updates_dir()); let size = self.store.size("saved") + self.store.size("packages");
         json!({ "version": VERSION, "publisher": PUBLISHER, "platform": self.client.device.platform, "computer": self.client.device.name, "signed_in": self.client.signed_in(), "settings": s, "locked": self.o.policy.locked(), "managed_by": self.o.policy.company, "managed": self.o.policy != Policy::default(), "local_agents_allowed": self.o.policy.local_agents != Some(false),
-            "shortcut_works": *self.shortcut_ok.lock().unwrap(), "other_shortcuts": OTHER_SHORTCUTS, "cache_bytes": size, "update": self.update_state(), "came_back": g.came_back, "too_old": self.too_old(), "site": self.o.site, "api": self.o.api, "paused": self.store.get::<Vec<String>>("paused").map(|p| p.len()).unwrap_or(0) })
+            "shortcut_works": *self.shortcut_ok.lock().unwrap(), "other_shortcuts": OTHER_SHORTCUTS, "cache_bytes": size, "update": self.update_state(), "came_back": g.came_back, "too_old": self.too_old(), "working": self.working(), "site": self.o.site, "api": self.o.api, "paused": self.store.get::<Vec<String>>("paused").map(|p| p.len()).unwrap_or(0) })
     }
     fn site_url(&self, u: &str) -> bool { u.strip_prefix(self.o.site.as_str()).is_some_and(|r| r.is_empty() || r.starts_with('/') || r.starts_with('?')) }
 
@@ -213,7 +225,7 @@ impl Host {
         let items: Vec<Value> = a.items.iter().map(|x| {
             let run = runs.iter().rev().find(|r| r.installation_id == x.installation_id); let p = run.and_then(|r| live.get(&r.id)).and_then(|s| sys.process(sysinfo::Pid::from_u32(s.pid.load(std::sync::atomic::Ordering::SeqCst))));
             let signature = self.store.get_bytes(&format!("packages/{}", x.version_id)).map(|b| if check(&self.o.trusted, &x.signed(), &b).is_ok() { "right" } else { "wrong" }).unwrap_or("later");
-            json!({ "installation_id": x.installation_id, "name": x.name, "slug": x.slug, "icon": x.icon, "cover": x.cover, "supplier": x.supplier, "version": x.version, "latest": x.latest, "allowed": x.allowed && self.o.policy.local_agents != Some(false), "reason": if self.o.policy.local_agents == Some(false) { Some("Your company doesn’t allow agents on this computer".to_string()) } else { x.reason.clone() }, "status": x.status, "accesses": x.accesses, "signature": signature, "wants_write": needs(&x.manifest, "device.folder_write"),
+            json!({ "installation_id": x.installation_id, "name": x.name, "slug": x.slug, "icon": x.icon, "cover": x.cover, "supplier": x.supplier, "version": x.version, "latest": x.latest, "allowed": x.allowed && self.o.policy.local_agents != Some(false), "reason": if self.o.policy.local_agents == Some(false) { Some("Your company doesn’t allow agents on this computer".to_string()) } else { x.reason.clone() }, "status": x.status, "accesses": x.accesses, "signature": signature, "wants_write": needs(&x.manifest, "device.folder_write"), "online": online(&x.manifest), "agent_id": x.agent_id,
                 "run": run, "cpu": p.map(|p| p.cpu_usage() / cores), "memory_mb": p.map(|p| p.memory() >> 20) })
         }).collect();
         json!({ "items": items, "checked_at": a.at, "allowed": self.o.policy.local_agents != Some(false) })
@@ -226,6 +238,8 @@ impl Host {
         if !id.starts_with("local-") { self.tell(&format!("/v1/runs/{id}/cancel"), json!({}), None); }
     }
     fn stop_all(&self) { let l: Vec<Stop> = self.running.lock().unwrap().values().cloned().collect(); for s in l { s.now(); } }
+    /// Agents on this computer stop together with the window. Tasks in the cloud go on.
+    fn stop_local(&self, why: &str) { let l: Vec<String> = self.running.lock().unwrap().keys().cloned().collect(); for id in l { self.stop(&id, why); } }
     pub fn working(&self) -> usize { self.running.lock().unwrap().len() }
     fn local_remove(&self, inst: &str) -> Res<()> {
         for r in self.list::<LocalRun>("runs").iter().filter(|r| r.installation_id == inst && r.finished_at.is_none()) { self.stop(&r.id, "You removed this agent"); }
@@ -306,7 +320,7 @@ impl Host {
         let p = Plan { id: new_id(), run_id: id.into(), installation_id: x.installation_id.clone(), agent: x.name.clone(), created_at: now(), note: answer.clone(), status: Status::Waiting, changes };
         let all: HashSet<u32> = p.changes.iter().filter(|c| c.marked()).map(|c| c.n).collect(); let n = plan::count(&p.changes, &all); let sum = plan::summary(&p.changes.iter().filter(|c| c.marked()).collect::<Vec<_>>()); let pid = p.id.clone();
         self.edit("plans", |l: &mut Vec<Plan>| { l.retain(|q| q.status == Status::Waiting); l.push(p); }); self.run_set(id, |r| { r.status = "plan".into(); r.plan_id = Some(pid.clone()); r.output = Some(answer.clone()); r.progress = sum.clone(); });
-        self.tell(&format!("/v1/runs/{id}/plan"), json!(n), None); self.o.shell.emit("plan", json!({ "id": pid })); if self.settings().notify_approvals { self.o.shell.notify(&x.name, &format!("{sum}. Look at the plan"), &format!("/plan/{pid}")); } Ok(())
+        self.tell(&format!("/v1/runs/{id}/plan"), json!(n), None); self.o.shell.emit("plan", json!({ "id": pid })); if self.settings().notify_approvals { self.o.shell.notify(&x.name, "Waits for your decision", &format!("/plan/{pid}")); } Ok(())
     }
     /// A request that only the platform can answer: a model, a connected account, an address from the manifest.
     fn ask(&self, id: &str, seq: u32, method: &str, p: &Value, stop: &Stop) -> Res<Value> {
@@ -323,7 +337,7 @@ impl Host {
     }
     fn end(&self, id: &str, agent: &str, output: &str, changes: Option<Value>) -> Res<()> {
         self.run_set(id, |r| { r.status = "done".into(); r.output = Some(output.into()); r.finished_at = Some(now()); r.progress = String::new(); });
-        self.tell(&format!("/v1/runs/{id}/finish"), json!({ "ok": true, "output": output, "changes": changes }), None); if self.settings().notify_results { self.o.shell.notify(agent, "The task is done", "/"); } Ok(())
+        self.tell(&format!("/v1/runs/{id}/finish"), json!({ "ok": true, "output": output, "changes": changes }), None); self.seen.lock().unwrap().insert(format!("done:{id}")); if self.settings().notify_results { self.o.shell.notify(agent, "The task is done", &format!("/run/{id}")); } Ok(())
     }
     /// Sends something to the platform now or, without a network, a little later and in the same order.
     fn tell(&self, path: &str, body: Value, run_of: Option<String>) { self.edit("late", |l: &mut Vec<Late>| l.push(Late { key: run_of.as_deref().and_then(|r| r.strip_prefix("local-")).map(String::from).unwrap_or_else(new_id), path: path.into(), body, run_of })); self.send_late(); }
@@ -370,7 +384,7 @@ impl Host {
     fn journal_save(&self, j: &Journal) { self.edit("undo", |l: &mut Vec<Journal>| if let Some(x) = l.iter_mut().find(|x| x.id == j.id) { *x = j.clone(); }); }
     fn undo_get(&self, a: &Value) -> Res<Value> {
         let j = self.journal(a)?; let label = |id: &str| j.places.iter().find(|p| p.id == id).map(|p| p.label.clone()).unwrap_or_default();
-        Ok(json!({ "id": j.id, "agent": j.agent, "at": j.at, "until": j.at + undo::KEEP, "result": j.result(), "files": j.entries.iter().map(|e| { let c = undo::can(&j, e); json!({ "n": e.n, "op": e.op, "folder": label(&e.folder), "from": e.from, "to": e.to, "reason": e.reason, "size": e.size, "state": e.state, "replaced": e.op != Op::Trash && e.trash.is_some(), "can": c.is_ok(), "why": c.err() }) }).collect::<Vec<_>>() }))
+        Ok(json!({ "id": j.id, "agent": j.agent, "at": j.at, "until": j.at + undo::KEEP, "result": j.result(), "files": j.entries.iter().map(|e| { let c = undo::can(&j, e); json!({ "n": e.n, "op": e.op, "folder": label(&e.folder), "from": e.from, "to": e.to, "reason": e.reason, "size": e.size, "state": e.state.word(), "now_at": if let State::Restored(at) = &e.state { json!(at) } else { Value::Null }, "replaced": e.op != Op::Trash && e.trash.is_some(), "can": c.is_ok(), "why": c.err() }) }).collect::<Vec<_>>() }))
     }
     fn undo_file(&self, a: &Value) -> Res<Value> { let mut j = self.journal(a)?; let r = undo::restore(&mut j, a["n"].as_u64().unwrap_or(u64::MAX) as u32, &*self.o.trash); self.journal_save(&j); let at = r?; self.tell(&format!("/v1/runs/{}/undone", j.run_id), json!({ "files": 1 }), None); self.changed("undo"); Ok(json!({ "at": at })) }
     fn undo_run(&self, a: &Value) -> Res<Value> { let mut j = self.journal(a)?; let r = undo::undo(&mut j, &*self.o.trash, &mut |j| { self.journal_save(j); Ok(()) })?; if r.restored > 0 { self.tell(&format!("/v1/runs/{}/undone", j.run_id), json!({ "files": r.restored }), None); } self.changed("undo"); Ok(json!(r)) }
@@ -423,12 +437,19 @@ impl Host {
         self.store.put("paused", &done)?; self.changed("agents"); Ok(json!({ "paused": n }))
     }
     fn resume_all(&self) -> Res<Value> { let l: Vec<String> = self.store.get("paused").unwrap_or_default(); let mut left = vec![]; for id in &l { if let Err(e) = self.client.post(&format!("/v1/installations/{id}/ready"), json!({})) { if e.status == 0 { left.push(id.clone()); } } } let n = l.len() - left.len(); self.store.put("paused", &left)?; self.changed("agents"); Ok(json!({ "resumed": n })) }
-    /// What the icon near the clock shows.
-    pub fn tray(&self) -> Value {
-        if !self.client.signed_in() { return json!({ "signed_in": false }); } let g = |p: &str| self.client.get(p).ok().and_then(|v| v["items"].as_array().cloned()).unwrap_or_default();
-        let plans = self.list::<Plan>("plans").iter().filter(|p| p.status == Status::Waiting).count(); let approvals = g("/v1/approvals?status=pending&limit=50").len();
-        json!({ "signed_in": true, "working": g("/v1/runs?status=running&limit=20").iter().map(|r| json!({ "id": r["id"], "agent": r["agent"] })).collect::<Vec<_>>(), "waiting": approvals + plans, "plans": plans, "results": g("/v1/runs?status=succeeded&limit=3").iter().map(|r| json!({ "id": r["id"], "agent": r["agent"], "at": r["finished_at"], "installation_id": r["installation_id"] })).collect::<Vec<_>>(), "paused": self.store.get::<Vec<String>>("paused").map(|p| p.len()).unwrap_or(0) })
+    /// What the icon near the clock shows (D-04).
+    pub fn tray(&self) -> Value { self.news(true); self.near.lock().unwrap().clone() }
+    /// Asks the platform what waits and what is ready, and tells the person once about each. A locked screen shows no details, so none are in the message.
+    fn news(&self, now_please: bool) {
+        if !self.client.signed_in() { return self.near_is(json!({ "signed_in": false })); }
+        { let mut at = self.news_at.lock().unwrap(); if !now_please && now() - *at < 30_000 { return; } *at = now(); }
+        let g = |p: &str| self.client.get(p).ok().and_then(|v| v["items"].as_array().cloned()); let (Some(asks), Some(live), Some(done)) = (g("/v1/approvals?status=pending&limit=50"), g("/v1/runs?status=running&limit=20"), g("/v1/runs?status=succeeded&limit=3")) else { return }; let first = self.near.lock().unwrap()["signed_in"] != true;
+        let tell = |l: &[Value], kind: &str, on: bool, text: &str, link: &str| for x in l { let Some(id) = x["id"].as_str() else { continue }; if self.seen.lock().unwrap().insert(format!("{kind}:{id}")) && !first && on { self.o.shell.notify(x["agent"].as_str().unwrap_or("Agentut"), text, &format!("{link}/{id}")); } };
+        let s = self.settings(); tell(&asks, "ask", s.notify_approvals, "Waits for your decision", "/approval"); tell(&done, "done", s.notify_results, "The task is done", "/run");
+        let plans = self.list::<Plan>("plans").iter().filter(|p| p.status == Status::Waiting).count();
+        self.near_is(json!({ "signed_in": true, "working": live.iter().map(|r| json!({ "id": r["id"], "agent": r["agent"], "installation_id": r["installation_id"] })).collect::<Vec<_>>(), "waiting": asks.len() + plans, "plans": plans, "results": done.iter().map(|r| json!({ "id": r["id"], "agent": r["agent"], "at": r["finished_at"], "installation_id": r["installation_id"] })).collect::<Vec<_>>(), "paused": self.store.get::<Vec<String>>("paused").map(|p| p.len()).unwrap_or(0) }));
     }
+    fn near_is(&self, v: Value) { let mut n = self.near.lock().unwrap(); if *n != v { *n = v.clone(); drop(n); self.o.shell.emit("tray", v); } }
 
     /// The company may keep its people on its own computers, and very old versions stop working (from 6 months).
     fn allowed(&self) -> Res<()> {
@@ -443,6 +464,7 @@ impl Host {
     /// Called every few seconds and after each message of the platform about this computer.
     pub fn tick(self: &Arc<Self>) {
         if let Err(e) = self.update_check(false) { if e.status != 0 && e.code != "offline" { self.troubles.add("update", &e.code); } } if !self.client.signed_in() { return; }
+        self.news(false);
         self.send_late(); if !self.client.signed_in() { return self.gone("Your session on this computer has ended"); }
         let ended = self.edit("folders", |l: &mut Vec<Grant>| { let had: Vec<String> = l.iter().filter(|g| g.ended.is_none()).map(|g| g.id.clone()).collect(); refresh(l, now()).then(|| l.iter().filter(|g| g.ended.is_some() && had.contains(&g.id)).map(|g| (g.agent.clone(), g.label.clone())).collect::<Vec<_>>()) });
         if let Some(l) = ended { for (agent, label) in l { self.o.shell.notify(&agent, &format!("The access to “{label}” has ended. Choose the folder again if the agent still needs it"), "/folders"); } self.changed("folders"); }
@@ -453,4 +475,6 @@ impl Host {
     }
     pub fn session_ended() -> Fail { ended() }
 }
+/// May the agent send anything out of the computer: a model, an account or an address from its manifest.
+fn online(m: &Value) -> bool { let some = |v: &Value| v.as_array().is_some_and(|l| !l.is_empty()); some(&m["models"]) || some(&m["network"]["allow"]) || m["permissions"].as_array().is_some_and(|l| l.iter().any(|p| !p["scope"].as_str().unwrap_or("").starts_with("device."))) }
 fn needs(manifest: &Value, scope: &str) -> bool { manifest["permissions"].as_array().is_some_and(|l| l.iter().any(|p| p["scope"].as_str() == Some(scope))) }

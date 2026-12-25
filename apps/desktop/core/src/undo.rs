@@ -14,6 +14,7 @@ pub const KEEP: i64 = 30 * DAY;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "is", content = "why", rename_all = "lowercase")]
 pub enum State { Planned, Done, Skipped(String), Restored(String), Lost(String) }
+impl State { pub fn word(&self) -> &'static str { match self { State::Planned => "planned", State::Done => "done", State::Skipped(_) => "skipped", State::Restored(_) => "restored", State::Lost(_) => "lost" } } }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entry {

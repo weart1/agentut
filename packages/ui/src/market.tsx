@@ -7,12 +7,12 @@ import { Icon } from './icon';
 
 const TONES: Record<string, string> = { blue: 'cover-blue', sky: 'cover-teal', teal: 'cover-teal', orange: 'cover-orange', violet: 'cover-violet', purple: 'cover-violet', pink: 'cover-violet', red: 'cover-orange', green: 'cover-teal' };
 /** The picture of an agent. Without an uploaded one it is a gradient with an icon of the set. */
-export function Cover({ icon, tone, src, size = 'card', children, zoom }: { icon?: string; tone?: string; src?: string | null; size?: 'icon' | 'card' | 'hero'; children?: ReactNode; zoom?: boolean }) {
-  const box = { icon: 'size-12 rounded-ctl', card: 'aspect-4/3 w-full rounded-card', hero: 'aspect-4/3 w-full rounded-hero sm:aspect-16/9' }[size]; const s = { icon: 24, card: 40, hero: 88 }[size];
+export function Cover({ icon, tone, src, size = 'card', children, zoom }: { icon?: string; tone?: string; src?: string | null; size?: 'small' | 'icon' | 'card' | 'hero'; children?: ReactNode; zoom?: boolean }) {
+  const box = { small: 'size-8 rounded-ctl', icon: 'size-12 rounded-ctl', card: 'aspect-4/3 w-full rounded-card', hero: 'aspect-4/3 w-full rounded-hero sm:aspect-16/9' }[size]; const s = { small: 18, icon: 24, card: 40, hero: 88 }[size];
   return (
     <span className={cn('relative block shrink-0 overflow-hidden', box)}>
       <span className={cn('absolute inset-0 flex items-center justify-center', TONES[tone ?? 'blue'] ?? 'cover-blue', zoom && 'transition-transform duration-200 group-hover:scale-102')}>
-        {src ? <img src={src} alt="" loading="lazy" className="size-full object-cover" /> : <>{size !== 'icon' && <><span className="absolute -right-6 -top-10 size-2/5 rounded-full bg-page/15" /><span className="absolute -bottom-8 left-4 size-1/4 rounded-full bg-page/15" /></>}<span className={cn('relative flex items-center justify-center', size === 'icon' ? 'text-page' : 'rounded-card bg-page/92 p-4 text-brand', size === 'hero' && 'rounded-hero p-8')}><Icon name={icon ?? 'spark'} size={s} /></span></>}
+        {src ? <img src={src} alt="" loading="lazy" className="size-full object-cover" /> : <>{size !== 'icon' && size !== 'small' && <><span className="absolute -right-6 -top-10 size-2/5 rounded-full bg-page/15" /><span className="absolute -bottom-8 left-4 size-1/4 rounded-full bg-page/15" /></>}<span className={cn('relative flex items-center justify-center', size === 'icon' || size === 'small' ? 'text-page' : 'rounded-card bg-page/92 p-4 text-brand', size === 'hero' && 'rounded-hero p-8')}><Icon name={icon ?? 'spark'} size={s} /></span></>}
       </span>{children}
     </span>
   );

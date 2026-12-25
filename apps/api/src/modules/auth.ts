@@ -234,7 +234,7 @@ export class AuthController {
   }
 
   // ---- an app signs in through the browser: a passkey, Apple, Google and the company sign-in work there the same way ----
-  @Api({ m: 'POST', path: '/v1/auth/device/start', access: 'public', limit: 10, status: 201, summary: 'An app asks to sign in through the browser', body: z.object({ device: device.extend({ platform: z.enum(['ios', 'android', 'macos', 'windows']) }) }) })
+  @Api({ m: 'POST', path: '/v1/auth/device/start', access: 'public', limit: 60, status: 201, summary: 'An app asks to sign in through the browser', body: z.object({ device: device.extend({ platform: z.enum(['ios', 'android', 'macos', 'windows']) }) }) })
   async deviceStart(@In() i: any) {
     const secret = token(); const code = userCode(); const id = await this.auth.challenge('device_login', sha256(secret), null, { d: i.body.device, code });
     return { id, secret, code, url: `${config.WEB_URL}/device?code=${code}`, expires_in: 600, interval: 2 };

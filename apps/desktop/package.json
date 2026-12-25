@@ -1,0 +1,31 @@
+{
+  "name": "@agentut/desktop",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite ui",
+    "build": "vite build ui",
+    "typecheck": "tsc -p ui/tsconfig.json --noEmit",
+    "test": "cargo test",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@agentut/shared": "workspace:*",
+    "@agentut/ui": "workspace:*",
+    "@tauri-apps/api": "^2.11.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "swr": "^2.5.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.6"
+  }
+}
