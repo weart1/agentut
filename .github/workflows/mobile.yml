@@ -15,7 +15,7 @@ jobs:
     environment: phone
     env: { EXPO_TOKEN: "${{ secrets.EXPO_TOKEN }}", PLATFORM: "${{ inputs.platform }}", PROFILE: "${{ inputs.profile }}", SUBMIT: "${{ inputs.submit && '--auto-submit' || '' }}" }
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - uses: ./.github/actions/prepare
       - run: pnpm --filter @agentut/mobile run test && pnpm --filter @agentut/mobile run check
