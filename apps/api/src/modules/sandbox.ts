@@ -67,7 +67,7 @@ function attach(p: ChildProcess, limits: SandboxLimits, onMessage: (m: any) => v
   const kill = (w: ExitReason) => { why ??= w; try { process.kill(-p.pid!, 'SIGKILL'); } catch { p.kill('SIGKILL'); } };
   const clock = setTimeout(() => kill('time'), limits.seconds * 1000);
   const watch = setInterval(() => { void usage(p.pid!).then((u) => { peakMb = Math.max(peakMb, u.mb); cpu = Math.max(cpu, u.cpu); if (u.mb > limits.memoryMb) kill('memory'); }).catch(() => {}); }, 250);
-  p.stderr!.on('data', (d: Buffer) => { if (stderr.length < 20_000) stderr += d.toString('utf8'); });
+  p.stderr!.on('data', (d: Buffer) => { stderr = (stderr + d.toString('utf8')).slice(-21_000); });
   let size = 0; p.stdout!.on('data', (d: Buffer) => { size = d.includes(10) ? 0 : size + d.length; if (size > MAX_LINE) kill('protocol'); });
   const lines = createInterface({ input: p.stdout!, crlfDelay: Infinity });
   lines.on('line', (l) => { if (!l.trim()) return; let m: any; try { m = JSON.parse(l); } catch { return kill('protocol'); } onMessage(m); });
@@ -80,18 +80,25 @@ function attach(p: ChildProcess, limits: SandboxLimits, onMessage: (m: any) => v
 }
 
 /**
- * One microVM per run through the jailer. The guest agent speaks the same JSON lines over vsock. This driver needs
- * a host with /dev/kvm, a kernel and a root file system built by infra/sandbox; see docs/runbooks/sandbox.md.
+ * One microVM per run, started by infra/sandbox/vm through the jailer of Firecracker. The guest speaks the same JSON
+ * lines over vsock. The host needs /dev/kvm and the images built by infra/sandbox; see docs/runbooks/sandbox.md.
  */
 export class FirecrackerDriver implements SandboxDriver {
   readonly id = 'firecracker';
-  async check() { return !existsSync('/dev/kvm') ? '/dev/kvm is not available' : !config.FIRECRACKER_KERNEL || !config.FIRECRACKER_ROOTFS ? 'FIRECRACKER_KERNEL and FIRECRACKER_ROOTFS are not set' : null; }
+  private readonly launcher = process.env.FIRECRACKER_LAUNCHER ?? '/opt/agentut/bin/agentut-vm';
+  async check() { return !existsSync('/dev/kvm') && !process.env.FIRECRACKER_LAUNCHER ? '/dev/kvm is not available' : !existsSync(this.launcher) ? `${this.launcher} is not installed` : !config.FIRECRACKER_KERNEL || !config.FIRECRACKER_ROOTFS ? 'FIRECRACKER_KERNEL and FIRECRACKER_ROOTFS are not set' : null; }
   async start(s: SandboxSpec, onMessage: (m: any) => void): Promise<SandboxHandle> {
     const no = await this.check(); if (no) throw new Error(`Firecracker cannot start: ${no}`);
-    const p = spawn(process.env.FIRECRACKER_LAUNCHER ?? '/opt/agentut/bin/agentut-vm', ['--kernel', config.FIRECRACKER_KERNEL!, '--rootfs', config.FIRECRACKER_ROOTFS!, '--memory', String(s.limits.memoryMb), '--cpus', '1', '--disk', String(s.limits.diskMb), '--no-network', '--runtime', s.runtime, '--entry', s.entry, '--package-sha256', s.packageHash, '--package', '/dev/fd/3'], { stdio: ['pipe', 'pipe', 'pipe', 'pipe'], env: {}, detached: true });
-    (p.stdio[3] as NodeJS.WritableStream).end(s.packageTgz);
-    return attach(p, s.limits, onMessage);
+    const p = spawn(this.launcher, ['--kernel', config.FIRECRACKER_KERNEL!, '--rootfs', config.FIRECRACKER_ROOTFS!, '--memory', String(s.limits.memoryMb), '--cpus', '1', '--disk', String(s.limits.diskMb), '--no-network', '--runtime', s.runtime, '--entry', s.entry, '--package-sha256', s.packageHash, '--package', '/dev/fd/3'], { stdio: ['pipe', 'pipe', 'pipe', 'pipe'], env: {}, detached: true });
+    const to = p.stdio[3] as NodeJS.WritableStream; to.on('error', () => {}); to.end(s.packageTgz);
+    const h = attach(p, s.limits, onMessage); return { ...h, done: h.done.then(machineResult) };
   }
+}
+/** The launcher tells how much the machine has used in the last line of its log. Its own exit codes: 86 no memory left, 87 the machine did not start. */
+export function machineResult<T extends { reason: ExitReason; code: number | null; stderr: string; cpuSeconds: number; peakMb: number }>(r: T): T {
+  const m = r.code === null ? null : /\nagentut-vm \{"cpu_ms":(\d{1,9}),"oom":\w+,"peak_mb":(\d{1,6})\}\n?$/.exec(r.stderr); // a stopped machine sends no such line, so an agent can't write it instead
+  if (m) r = { ...r, stderr: r.stderr.slice(0, m.index), peakMb: Number(m[2]), cpuSeconds: Number(m[1]) / 1000 };
+  return r.reason === 'crashed' && r.code === 86 ? { ...r, reason: 'memory' } : r;
 }
 
 @Injectable()

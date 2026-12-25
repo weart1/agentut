@@ -52,6 +52,8 @@ const schema = z.object({
   PUSH_RELAY_URL: z.string().optional(),
   CLAMAV_HOST: z.string().optional(),
   RUN_WORKERS: z.coerce.number().default(4),
+  /** How long a stopping process waits for the work it has already taken. What is not finished goes to another worker. */
+  DRAIN_SECONDS: z.coerce.number().default(5),
   /** How many proxies stand in front of the API. The address of a person is taken from the last trusted one. */
   TRUST_PROXY: z.coerce.number().int().min(0).default(1),
   INLINE_WORKER: bool.default(true),

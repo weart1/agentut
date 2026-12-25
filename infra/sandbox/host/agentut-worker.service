@@ -1,0 +1,31 @@
+[Unit]
+Description=Agentut worker: jobs of the platform and tasks of agents
+Requires=agentut-vm-host.service
+After=agentut-vm-host.service network-online.target
+Wants=network-online.target
+
+[Service]
+User=agentut-worker
+Group=agentut-worker
+WorkingDirectory=/opt/agentut/worker
+# Written at start by infra/terraform/modules/workers/start.sh from Secrets Manager. It lives in memory only.
+EnvironmentFile=/run/agentut/worker.env
+Environment=NODE_ENV=production SANDBOX_DRIVER=firecracker FIRECRACKER_KERNEL=/opt/agentut/images/vmlinux FIRECRACKER_ROOTFS=/opt/agentut/images/rootfs.squashfs OTEL_SERVICE_NAME=agentut-worker DRAIN_SECONDS=120
+ExecStart=/opt/agentut/bin/node dist/worker.js
+Restart=always
+RestartSec=2
+# A task that waits for its turn goes to another worker; the ones in work get two minutes to finish.
+TimeoutStopSec=150
+KillMode=mixed
+# The worker starts agentut-vm, a setuid file. Options that filter system calls would silently forbid that, so only
+# the ones about files are used here; the walls of agents are built by agentut-vm itself.
+NoNewPrivileges=no
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/jailer /var/lib/agentut-vm
+PrivateTmp=yes
+LimitNOFILE=65536
+TasksMax=20000
+
+[Install]
+WantedBy=multi-user.target

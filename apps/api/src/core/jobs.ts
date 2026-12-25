@@ -1,6 +1,7 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { Bus } from './bus.js';
 import { Clock } from './clock.js';
+import { config } from './config.js';
 import { Db, type Tx } from './db.js';
 import { measure, traced } from './telemetry.js';
 
@@ -75,5 +76,5 @@ export class Jobs implements OnModuleDestroy {
       });
     }
   }
-  async onModuleDestroy() { this.stopped = true; this.stops.forEach((s) => s()); for (let i = 0; i < 50 && this.active; i++) await new Promise((r) => setTimeout(r, 100)); }
+  async onModuleDestroy() { this.stopped = true; this.stops.forEach((s) => s()); for (let i = 0; i < config.DRAIN_SECONDS * 10 && this.active; i++) await new Promise((r) => setTimeout(r, 100)); }
 }

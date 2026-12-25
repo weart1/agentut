@@ -1,0 +1,15 @@
+[Unit]
+Description=Clean ground for the machines of agents
+Before=agentut-worker.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# A network namespace without a single device: Firecracker lives there and can't reach the host or the cloud.
+ExecStart=/bin/sh -c 'ip netns list | grep -qw agentut-none || ip netns add agentut-none'
+# Machines do not survive a restart of the host, so their folders are garbage.
+ExecStart=/bin/sh -c 'rm -rf /srv/jailer/firecracker; find /var/lib/agentut-vm -maxdepth 1 -name "uid-*" -type d -delete'
+
+[Install]
+WantedBy=multi-user.target
