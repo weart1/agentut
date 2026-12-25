@@ -15,7 +15,7 @@ jobs:
     permissions: { contents: read, id-token: write }
     env: { ROLLOUT: "${{ vars.ROLLOUT }}", AWS_ROLE_ARN: "${{ vars.ROLE_ROLLOUT }}", PART: "${{ inputs.part }}", VERSION: "${{ inputs.version }}" }
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - uses: ./.github/actions/amazon
       - run: node scripts/rollout.mjs "$PART" "$VERSION"
