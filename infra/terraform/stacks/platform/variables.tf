@@ -1,0 +1,61 @@
+variable "accounts" {
+  type        = object({ platform = string, security = string, status = string })
+  description = "Numbers of the three AWS accounts"
+}
+variable "domain" { type = string }
+variable "content_domain" {
+  type        = string
+  description = "A second domain for files and pages of agents, so that their code never sees cookies of the site"
+}
+variable "zones" {
+  type        = object({ site = string, content = string, status = string })
+  description = "Route 53 zones"
+}
+variable "repository" {
+  type        = string
+  description = "owner/name on GitHub"
+}
+variable "journal_bucket" { type = string }
+variable "locked_vaults" {
+  type        = object({ us = string, eu = string })
+  description = "Output vaults of stacks/security"
+}
+variable "people" {
+  type        = map(string)
+  description = "Who is told about trouble: address and protocol"
+}
+variable "identity" {
+  type = object({ issuer = string, authorization = string, token = string, userinfo = string, client_id = string })
+}
+variable "identity_secret" {
+  type      = string
+  sensitive = true
+}
+variable "staff_group" { type = string }
+variable "connections" {
+  type        = list(string)
+  default     = []
+  description = "Names of optional secrets that are filled in: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_PLAY_TOKEN…"
+}
+variable "site_environment" {
+  type        = map(string)
+  default     = {}
+  description = "APP_STORE_URL, GOOGLE_PLAY_URL, APPLE_APP_ID, ANDROID_CERT_SHA after the apps are in the stores"
+}
+variable "mail_api_url" { type = string }
+variable "push_relay_url" { type = string }
+variable "android_passkey_origin" {
+  type    = string
+  default = ""
+}
+variable "collector_image" { type = string }
+variable "antivirus_image" { type = string }
+variable "first_version" {
+  type        = string
+  description = "Tag of the build for the very first start. Later versions come from scripts/rollout.mjs."
+}
+variable "sizes" {
+  type = object({ web = number, api = number, workers = number, worker_type = string, runs_per_worker = number, database = string, content = string })
+  # Launch: 10,000 people, 20,000 runs a day, 200 runs at the same time, with one worker lost.
+  default = { web = 3, api = 3, workers = 3, worker_type = "c6i.metal", runs_per_worker = 100, database = "db.r7g.xlarge", content = "db.r7g.large" }
+}

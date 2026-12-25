@@ -8,7 +8,7 @@
 
 #[cfg(not(feature = "emulator"))]
 use agentut_vm::GUEST_MB;
-use agentut_vm::{machine, plain_path, Note, Runtime, Task, DATA_PORT, EXIT_MEMORY, EXIT_START, MAX_PACKAGE, MAX_STDERR, NOTE_PORT};
+use agentut_vm::{machine, plain_path, Note, Runtime, Task, DATA_PORT, EXIT_BROKEN, EXIT_MEMORY, EXIT_START, MAX_PACKAGE, MAX_STDERR, NOTE_PORT};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, Permissions};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -183,7 +183,7 @@ fn front(j: &Jail, mut bad: File) -> Res<i32> {
     // Everything the guest says is data of a stranger: each line and the whole text have limits.
     let mut lines = BufReader::new(note); let mut left = MAX_STDERR;
     loop {
-        let mut l = Vec::new(); let n = (&mut lines).take(131_072).read_until(b'\n', &mut l).unwrap_or(0); if n == 0 { return Ok(EXIT_START); }
+        let mut l = Vec::new(); let n = (&mut lines).take(131_072).read_until(b'\n', &mut l).unwrap_or(0); if n == 0 { return Ok(EXIT_BROKEN); }
         match serde_json::from_slice(&l) {
             Ok(Note::Stderr(s)) => { let s: String = s.chars().take(left).collect(); left -= s.chars().count(); let _ = io::stderr().write_all(s.as_bytes()); }
             Ok(Note::Error(e)) => return Err(e.chars().take(500).collect()),
@@ -191,7 +191,7 @@ fn front(j: &Jail, mut bad: File) -> Res<i32> {
                 let end = Instant::now() + Duration::from_secs(5); while copied.load(Ordering::SeqCst) < bytes && Instant::now() < end { std::thread::sleep(Duration::from_millis(2)); }
                 eprintln!("\nagentut-vm {}", serde_json::json!({ "peak_mb": peak_mb.min(65_536), "cpu_ms": cpu_ms.min(86_400_000), "oom": oom })); return Ok(if oom { EXIT_MEMORY } else { code.clamp(0, 255) });
             }
-            Err(_) => return Ok(EXIT_START),
+            Err(_) => return Ok(EXIT_BROKEN),
         }
     }
 }

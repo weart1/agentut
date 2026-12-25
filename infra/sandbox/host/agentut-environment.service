@@ -1,0 +1,15 @@
+[Unit]
+Description=Settings and secrets of the worker
+After=network-online.target
+Wants=network-online.target
+Before=agentut-worker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/agentut/bin/agentut-environment
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

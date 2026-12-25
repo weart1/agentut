@@ -2,6 +2,7 @@
 // Attacks a real microVM through the same driver the platform uses. Run it after every change of the images and once a week.
 //   With KVM:     sudo infra/sandbox/host/install.sh && node infra/sandbox/test.mjs
 //   Without KVM:  EMULATOR=/path/to/vhost-device-vsock node infra/sandbox/test.mjs     (QEMU, several times slower)
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -53,7 +54,10 @@ const all = [
   () => machine({ ...node, packageHash: 'a'.repeat(64) }, async (m) => { const d = await m.done; check('a package with another hash does not start (SEC-4)', d.code === 87 && d.stderr.includes('hash'), d); }),
   () => machine({ ...node, entry: '../../bin/sh' }, async (m) => { const d = await m.done; check('an entry outside of the package does not start', d.code === 87, d); }),
 ];
+// A broken kernel or Firecracker looks the same from outside: the machine falls silent. The test ends it from the host.
+const dead = () => machine({ ...node }, async (m) => { await m.next('look'); const uid = left().find((x) => /^[0-9a-f]{24}$/.test(x)); spawnSync('pkill', ['-KILL', '-f', slow ? `qemu-system.*${uid}` : `firecracker.*--id=?.?${uid}`]); const d = await m.done; check('a machine that breaks in the middle is reported as an attempt to get out', d.reason === 'broken', d); });
 if (slow) for (let i = 0; i < all.length; i += 3) await Promise.all(all.slice(i, i + 3).map((f) => f())); else for (const f of all) await f();
+await dead();
 let rest = left(); for (let i = 0; i < 40 && rest.length; i++) { await new Promise((r) => setTimeout(r, 250)); rest = left(); } check('nothing is left on the host', rest.length === 0, rest);
 if (!slow) { const t = times[0]; check(`the agent starts within 3 s (${t} ms)`, t < 3000, t); }
 console.log(failed ? `${failed} checks failed` : 'All walls hold'); process.exit(failed ? 1 : 0);

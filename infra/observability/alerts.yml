@@ -1,0 +1,111 @@
+# Alarms of the platform. Levels are the ones of the incident plan (docs/security/incidents.md):
+# 1 and 2 wake the person on duty, 3 waits for the working day, 4 for the week.
+# Numbers are the starting ones from the specification. Check a change with infra/observability/check.sh.
+groups:
+  - name: money
+    interval: 30s
+    rules:
+      - alert: MoneyDoesNotAddUp
+        expr: max(agentut_pulse_ledger_difference_micros) > 0
+        labels: { level: "1", topic: money }
+        annotations: { summary: "Debit and credit of the ledger differ by {{ $value }} micros", what_happened_already: "Payouts stop by themselves", runbook: docs/runbooks/money.md }
+      - alert: ProviderAndLedgerDiffer
+        expr: max(agentut_pulse_money_mismatches) > 0
+        labels: { level: "1", topic: money }
+        annotations: { summary: "{{ $value }} differences between the ledger and the payment providers", what_happened_already: "Payouts stop by themselves", runbook: docs/runbooks/money.md }
+      - alert: PaymentEventsFail
+        expr: sum(increase(agentut_payment_events_total{result="error"}[10m])) > 3
+        for: 5m
+        labels: { level: "2", topic: money }
+        annotations: { summary: "Messages of payment providers can't be processed", runbook: docs/runbooks/stripe-down.md }
+
+  - name: security
+    interval: 30s
+    rules:
+      # The table is asked, not the counters: a counter that has just appeared would hide the very first case.
+      - alert: SecurityCritical
+        expr: max(agentut_pulse_security_critical) > 0
+        labels: { level: "1", topic: security }
+        annotations: { summary: "{{ $value }} open critical events: a way out of the sandbox, a wrong signature, a changed action, an order without money", what_happened_already: "The agent or the operation is stopped", runbook: docs/security/incidents.md }
+      - alert: SecurityHigh
+        expr: max(agentut_pulse_security_high) > 0
+        for: 1m
+        labels: { level: "2", topic: security }
+        annotations: { summary: "{{ $value }} open events: an undeclared address, objects of other people, mass reading, growth of spending", what_happened_already: "The request, the session or the agent is stopped", runbook: docs/security/incidents.md }
+      - alert: JournalIsNotCopied
+        expr: max(agentut_pulse_journal_waiting_seconds) > 600
+        for: 5m
+        labels: { level: "2", topic: security }
+        annotations: { summary: "The journal has not reached the security account for {{ $value | humanizeDuration }}", runbook: docs/runbooks/journal.md }
+
+  - name: availability
+    interval: 30s
+    rules:
+      # 99.9% a month allows 43 minutes. The first alarm sounds when an hour would eat 2% of them, the second is slower.
+      - record: agentut:errors:rate5m
+        expr: sum(rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m])) / sum(rate(http_server_request_duration_seconds_count[5m]))
+      - record: agentut:errors:rate1h
+        expr: sum(rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[1h])) / sum(rate(http_server_request_duration_seconds_count[1h]))
+      - record: agentut:errors:rate6h
+        expr: sum(rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[6h])) / sum(rate(http_server_request_duration_seconds_count[6h]))
+      - alert: SiteFails
+        expr: agentut:errors:rate5m > 0.0144 and agentut:errors:rate1h > 0.0144
+        labels: { level: "1", topic: availability }
+        annotations: { summary: "{{ $value | humanizePercentage }} of answers of the API are errors", runbook: docs/runbooks/site-down.md }
+      - alert: SiteFailsSometimes
+        expr: agentut:errors:rate5m > 0.006 and agentut:errors:rate6h > 0.006
+        for: 15m
+        labels: { level: "2", topic: availability }
+        annotations: { summary: "{{ $value | humanizePercentage }} of answers of the API are errors for hours", runbook: docs/runbooks/site-down.md }
+      - alert: PlatformIsSilent
+        expr: absent(agentut_pulse_runs_active)
+        for: 5m
+        labels: { level: "1", topic: availability }
+        annotations: { summary: "No worker has reported for 5 minutes: tasks, payments and copies stand still", runbook: docs/runbooks/workers-down.md }
+      - alert: CatalogIsSlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{http_route=~"/v1/(agents|storefront).*", http_request_method="GET"}[10m]))) > 0.3
+        for: 15m
+        labels: { level: "3", topic: availability }
+        annotations: { summary: "95% of the catalog takes {{ $value | humanizeDuration }}, the goal is 300 ms", runbook: docs/runbooks/slow.md }
+
+  - name: tasks
+    interval: 30s
+    rules:
+      - alert: AgentsStartSlowly
+        expr: histogram_quantile(0.95, sum by (le) (rate(agentut_run_start_delay_seconds_bucket[10m]))) > 3
+        for: 10m
+        labels: { level: "3", topic: tasks }
+        annotations: { summary: "95% of agents start in {{ $value | humanizeDuration }}, the goal is 3 s", runbook: docs/runbooks/workers-down.md }
+      - alert: TasksWait
+        expr: max(agentut_pulse_runs_queued) > 50
+        for: 5m
+        labels: { level: "2", topic: tasks }
+        annotations: { summary: "{{ $value }} tasks wait for a free worker", runbook: docs/runbooks/workers-down.md }
+      - alert: PlatformBreaksTasks
+        expr: sum(rate(agentut_run_duration_seconds_count{fault="platform"}[15m])) / sum(rate(agentut_run_duration_seconds_count[15m])) > 0.05
+        for: 10m
+        labels: { level: "2", topic: tasks }
+        annotations: { summary: "{{ $value | humanizePercentage }} of tasks end because of the platform", runbook: docs/runbooks/workers-down.md }
+      - alert: JobsWait
+        expr: max(agentut_pulse_jobs_oldest_seconds) > 300
+        for: 5m
+        labels: { level: "2", topic: tasks }
+        annotations: { summary: "The oldest job of the platform waits for {{ $value | humanizeDuration }}", runbook: docs/runbooks/workers-down.md }
+      - alert: JobsGiveUp
+        expr: max(agentut_pulse_jobs_failed_day) > 20
+        labels: { level: "3", topic: tasks }
+        annotations: { summary: "{{ $value }} jobs gave up in a day", runbook: docs/runbooks/workers-down.md }
+
+  - name: models
+    interval: 30s
+    rules:
+      - alert: ModelProviderFails
+        expr: sum by (provider) (rate(agentut_model_duration_seconds_count{result="error"}[5m])) / sum by (provider) (rate(agentut_model_duration_seconds_count[5m])) > 0.2
+        for: 5m
+        labels: { level: "2", topic: models }
+        annotations: { summary: "{{ $labels.provider }}: {{ $value | humanizePercentage }} of answers are errors", runbook: docs/runbooks/model-provider-down.md }
+      - alert: ModelsCostTooMuch
+        expr: sum(rate(agentut_model_cost_USD_total[1h])) > 2 * sum(rate(agentut_model_cost_USD_total[1h] offset 1d)) and sum(increase(agentut_model_cost_USD_total[1h])) > 50
+        for: 15m
+        labels: { level: "3", topic: models }
+        annotations: { summary: "Models cost twice as much as yesterday at this hour", runbook: docs/runbooks/model-provider-down.md }

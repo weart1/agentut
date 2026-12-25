@@ -171,6 +171,11 @@ export class Runs implements OnModuleInit {
   private clockOf(r: Rc) { const end = Date.now() + r.man.limits.max_run_seconds * 1000; return () => { if (Date.now() > end) throw new RunStop('time', 'The agent ran out of time', 'agent'); }; }
 
   /** Code of a supplier: one new sandbox per run, destroyed afterwards. */
+  /** An agent that broke the walls around it is stopped for everybody at once, and the person on duty is called (SEC-3). */
+  private async broken(r: Rc) {
+    await this.audit.security('sandbox_break', 'critical', { user: r.practice ? null : r.run.user_id, agent: r.agent.id, version: r.ver.id, run: r.run.id, action: r.practice ? 'check stopped' : 'agent stopped for everybody' });
+    if (!r.practice) await this.jobs.add('agent.contain', { id: r.agent.id, reason: 'The agent broke the machine it works in' }, { dedupe: `contain:${r.agent.id}` });
+  }
   private async packaged(r: Rc, input: any): Promise<string> {
     const tgz = await this.content.raw('us', 'platform', r.ver.package_blob); if (!tgz) throw new RunStop('package', 'The package of this version is missing', 'platform');
     if (sha256(tgz) !== r.ver.package_hash) { await this.audit.security('package_hash_mismatch', 'critical', { agent: r.agent.id, version: r.ver.id, run: r.run.id, action: 'start refused' }); throw new RunStop('signature', 'The version did not pass the signature check, so it was not started', 'platform', 'stopped'); }
@@ -186,7 +191,8 @@ export class Runs implements OnModuleInit {
     h.send({ method: 'start', params: { ...(await this.input(r, input)), instructions: undefined, run: { id: r.run.id, trigger: r.run.trigger, test: r.run.test_mode }, tools: r.man.permissions.map((p) => p.scope) } });
     void h.done.then(async (x) => {
       if (x.stderr.trim() && x.reason !== 'stopped') await this.trace(r, x.stderr);
-      const why: Record<string, RunStop> = { time: new RunStop('time', 'The agent ran out of time', 'agent'), memory: new RunStop('memory', 'The agent used too much memory', 'agent'), protocol: new RunStop('protocol', 'The agent sent an unreadable answer', 'agent') };
+      if (x.reason === 'broken') await this.broken(r);
+      const why: Record<string, RunStop> = { broken: new RunStop('sandbox', 'We stopped this agent to protect your data', 'agent', 'stopped'), time: new RunStop('time', 'The agent ran out of time', 'agent'), memory: new RunStop('memory', 'The agent used too much memory', 'agent'), protocol: new RunStop('protocol', 'The agent sent an unreadable answer', 'agent') };
       setTimeout(() => fail!(why[x.reason] ?? new RunStop('crash', 'The agent didn’t finish the task', 'agent')), 50);
     });
     try { const out = await result; await chain; return out; } finally { clearInterval(watch); off(); h.kill('stopped'); await h.done; }

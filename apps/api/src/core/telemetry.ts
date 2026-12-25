@@ -1,5 +1,6 @@
 import { metrics, SpanKind, SpanStatusCode, trace, type Attributes } from '@opentelemetry/api';
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
+import { config } from './config.js';
 import { Db } from './db.js';
 
 /**
@@ -19,6 +20,7 @@ const models = meter.createHistogram('agentut.model.duration', SECONDS);
 const cost = meter.createCounter('agentut.model.cost', { unit: 'USD' });
 const steps = meter.createCounter('agentut.gateway.steps');
 const payments = meter.createCounter('agentut.payment.events');
+const security = meter.createCounter('agentut.security.events');
 
 /** One place for a measured piece of work: a span and its result. */
 export async function traced<T>(name: string, attributes: Attributes, fn: () => Promise<T>): Promise<T> {
@@ -34,6 +36,7 @@ export const measure = {
   run(format: string, trigger: string, status: string, fault: string | null | undefined, ms: number) { runs.record(Math.max(0, ms) / 1000, { format, trigger, status, fault: fault ?? 'none' }); },
   model(provider: string, result: 'ok' | 'error', ms: number, micros = 0) { models.record(ms / 1000, { provider, result }); if (micros) cost.add(micros / 1e6, { provider }); },
   step(kind: string, status: string) { steps.add(1, { kind, status }); },
+  security(kind: string, severity: string) { security.add(1, { kind, severity }); },
   payment(provider: string, type: string, result: string) { payments.add(1, { provider, type, result }); },
 };
 
@@ -45,7 +48,9 @@ export const PULSE = `select
   (select count(*) from runs where status = 'running')::int as runs_active,
   (select count(*) from runs where status = 'queued')::int as runs_queued,
   (select count(*) from approvals where status = 'pending')::int as approvals_waiting,
-  (select count(*) from security_events where status = 'open' and severity in ('high', 'critical'))::int as security_open,
+  (select count(*) from security_events where status = 'open' and severity = 'critical')::int as security_critical,
+  (select count(*) from security_events where status = 'open' and severity = 'high')::int as security_high,
+  (select coalesce(extract(epoch from now() - min(l.at)), 0) from audit_log l, audit_copies c where c.source = 'audit_log' and l.id > c.last_id)::int as journal_waiting_seconds,
   (select count(*) from recon_mismatches where resolved_at is null)::int as money_mismatches,
   (select coalesce(abs(sum(debit) - sum(credit)), 0) from ledger_lines where tx_id in (select id from ledger_tx order by id desc limit 5000))::bigint as ledger_difference_micros`;
 @Injectable()
@@ -53,9 +58,9 @@ export class Telemetry implements OnModuleDestroy {
   constructor(private readonly db: Db) {}
   /** Processes that do background work also report the state of the platform. */
   report() {
-    if (!on) return; let last: Record<string, number> = {}; const names = ['jobs_late', 'jobs_oldest_seconds', 'jobs_failed_day', 'runs_active', 'runs_queued', 'approvals_waiting', 'security_open', 'money_mismatches', 'ledger_difference_micros'];
+    if (!on) return; let last: Record<string, number> = {}; const names = ['jobs_late', 'jobs_oldest_seconds', 'jobs_failed_day', 'runs_active', 'runs_queued', 'approvals_waiting', 'security_critical', 'security_high', 'journal_waiting_seconds', 'money_mismatches', 'ledger_difference_micros'];
     const gauges = names.map((n) => [n, meter.createObservableGauge(`agentut.pulse.${n}`)] as const);
-    meter.addBatchObservableCallback(async (r) => { try { last = (await this.db.s.one(PULSE))!; } catch { return; } for (const [n, g] of gauges) r.observe(g, Number(last[n])); }, gauges.map((x) => x[1]));
+    meter.addBatchObservableCallback(async (r) => { try { last = (await this.db.s.one(PULSE))!; if (!config.AUDIT_BUCKET) last.journal_waiting_seconds = 0; } catch { return; } for (const [n, g] of gauges) r.observe(g, Number(last[n])); }, gauges.map((x) => x[1]));
   }
   async onModuleDestroy() { await stop?.().catch(() => {}); stop = null; }
 }

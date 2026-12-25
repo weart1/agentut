@@ -12,7 +12,7 @@ import { config } from '../core/config.js';
 
 export interface SandboxLimits { seconds: number; memoryMb: number; diskMb: number }
 export interface SandboxSpec { packageHash: string; packageTgz: Buffer; runtime: 'node' | 'python'; entry: string; limits: SandboxLimits }
-export type ExitReason = 'finished' | 'crashed' | 'time' | 'memory' | 'stopped' | 'protocol';
+export type ExitReason = 'finished' | 'crashed' | 'time' | 'memory' | 'stopped' | 'protocol' | 'broken';
 export interface SandboxHandle { send(m: unknown): void; kill(why: ExitReason): void; readonly done: Promise<{ reason: ExitReason; code: number | null; stderr: string; cpuSeconds: number; peakMb: number }> }
 export interface SandboxDriver { readonly id: string; start(s: SandboxSpec, onMessage: (m: any) => void): Promise<SandboxHandle>; check(): Promise<string | null> }
 export const DEFAULT_LIMITS: SandboxLimits = { seconds: 120, memoryMb: 512, diskMb: 1024 };
@@ -94,11 +94,11 @@ export class FirecrackerDriver implements SandboxDriver {
     const h = attach(p, s.limits, onMessage); return { ...h, done: h.done.then(machineResult) };
   }
 }
-/** The launcher tells how much the machine has used in the last line of its log. Its own exit codes: 86 no memory left, 87 the machine did not start. */
+/** The launcher tells how much the machine has used in the last line of its log. Its own exit codes: 86 no memory left, 87 the machine did not start, 88 it broke in the middle of a task. */
 export function machineResult<T extends { reason: ExitReason; code: number | null; stderr: string; cpuSeconds: number; peakMb: number }>(r: T): T {
   const m = r.code === null ? null : /\nagentut-vm \{"cpu_ms":(\d{1,9}),"oom":\w+,"peak_mb":(\d{1,6})\}\n?$/.exec(r.stderr); // a stopped machine sends no such line, so an agent can't write it instead
   if (m) r = { ...r, stderr: r.stderr.slice(0, m.index), peakMb: Number(m[2]), cpuSeconds: Number(m[1]) / 1000 };
-  return r.reason === 'crashed' && r.code === 86 ? { ...r, reason: 'memory' } : r;
+  return r.reason === 'crashed' && r.code === 86 ? { ...r, reason: 'memory' } : r.reason === 'crashed' && r.code === 88 ? { ...r, reason: 'broken' } : r;
 }
 
 @Injectable()

@@ -1,0 +1,26 @@
+# Collector of the cloud (aws-otel-collector). METRICS_URL and REGION come from Terraform.
+extensions:
+  sigv4auth: { region: "${env:REGION}", service: aps }
+  health_check: {}
+receivers:
+  otlp:
+    protocols:
+      http: { endpoint: 0.0.0.0:4318 }
+processors:
+  memory_limiter: { check_interval: 1s, limit_percentage: 75, spike_limit_percentage: 20 }
+  batch: { timeout: 10s }
+  # Nothing about a person is sent in the first place. This is the second lock on the same door.
+  attributes/clean:
+    actions:
+      - { key: client.address, action: delete }
+      - { key: user_agent.original, action: delete }
+      - { key: url.full, action: delete }
+      - { key: url.query, action: delete }
+exporters:
+  prometheusremotewrite: { endpoint: "${env:METRICS_URL}", auth: { authenticator: sigv4auth }, resource_to_telemetry_conversion: { enabled: false } }
+  awsxray: { region: "${env:REGION}" }
+service:
+  extensions: [sigv4auth, health_check]
+  pipelines:
+    metrics: { receivers: [otlp], processors: [memory_limiter, attributes/clean, batch], exporters: [prometheusremotewrite] }
+    traces: { receivers: [otlp], processors: [memory_limiter, attributes/clean, batch], exporters: [awsxray] }

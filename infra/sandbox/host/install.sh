@@ -13,6 +13,7 @@ getent group agentut-worker >/dev/null || groupadd --system agentut-worker
 id agentut-worker >/dev/null 2>&1 || useradd --system --gid agentut-worker --home-dir /var/lib/agentut-worker --create-home --shell /usr/sbin/nologin agentut-worker
 install -d -o root -g root -m 0755 /opt/agentut /opt/agentut/bin /opt/agentut/images
 install -d -o root -g root -m 0711 /srv/jailer /var/lib/agentut-vm
+install -d -o root -g root -m 0750 /var/log/agentut
 
 # Firecracker and its jailer come from the official release, and the digest is written in this repository.
 now=$(/opt/agentut/bin/firecracker --version 2>/dev/null | head -1 || true)
@@ -33,5 +34,6 @@ install -m 0644 "$here/agentut-vm-host.service" "$here/agentut-worker.service" /
 # Neighbours could read each other's secrets through shared cores and shared pages.
 [ -e /sys/devices/system/cpu/smt/control ] && echo off > /sys/devices/system/cpu/smt/control || true
 [ -e /sys/kernel/mm/ksm/run ] && echo 0 > /sys/kernel/mm/ksm/run || true
+printf "/var/log/agentut/*.log {\n  daily\n  rotate 7\n  compress\n  copytruncate\n  missingok\n}\n" > /etc/logrotate.d/agentut
 systemctl daemon-reload; systemctl enable --now agentut-vm-host.service
 echo "Ready: $(/opt/agentut/bin/firecracker --version | head -1)"

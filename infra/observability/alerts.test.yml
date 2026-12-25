@@ -1,0 +1,63 @@
+# promtool test rules alerts.test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 30s
+tests:
+  - name: any difference in money sounds at once
+    interval: 30s
+    input_series:
+      - { series: 'agentut_pulse_ledger_difference_micros{job="agentut-worker", instance="a"}', values: "0 0 0 1 1" }
+      - { series: 'agentut_pulse_money_mismatches{job="agentut-worker", instance="a"}', values: "0x10" }
+      - { series: 'agentut_pulse_runs_active', values: "1x10" }
+    alert_rule_test:
+      - { eval_time: 1m, alertname: MoneyDoesNotAddUp }
+      - eval_time: 90s
+        alertname: MoneyDoesNotAddUp
+        exp_alerts:
+          - exp_labels: { level: "1", topic: money }
+            exp_annotations: { summary: "Debit and credit of the ledger differ by 1 micros", what_happened_already: "Payouts stop by themselves", runbook: docs/runbooks/money.md }
+      - { eval_time: 90s, alertname: ProviderAndLedgerDiffer }
+  - name: the first way out of the sandbox wakes a person, also from two workers only once
+    interval: 30s
+    input_series:
+      - { series: 'agentut_pulse_security_critical{instance="a"}', values: "0 1 1" }
+      - { series: 'agentut_pulse_security_critical{instance="b"}', values: "0 1 1" }
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: SecurityCritical
+        exp_alerts:
+          - exp_labels: { level: "1", topic: security }
+            exp_annotations: { summary: "1 open critical events: a way out of the sandbox, a wrong signature, a changed action, an order without money", what_happened_already: "The agent or the operation is stopped", runbook: docs/security/incidents.md }
+  - name: silence of the workers is an alarm of its own
+    interval: 30s
+    input_series:
+      - { series: 'agentut_pulse_runs_active', values: "3x10 _x40" }
+    alert_rule_test:
+      - { eval_time: 5m, alertname: PlatformIsSilent }
+      - eval_time: 20m
+        alertname: PlatformIsSilent
+        exp_alerts:
+          - exp_labels: { level: "1", topic: availability }
+            exp_annotations: { summary: "No worker has reported for 5 minutes: tasks, payments and copies stand still", runbook: docs/runbooks/workers-down.md }
+  - name: two errors in a hundred are an outage, one in a thousand is not
+    interval: 1m
+    input_series:
+      - { series: 'http_server_request_duration_seconds_count{http_route="/v1/agents", http_response_status_code="200"}', values: "0+98x120" }
+      - { series: 'http_server_request_duration_seconds_count{http_route="/v1/agents", http_response_status_code="500"}', values: "0+2x120" }
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: SiteFails
+        exp_alerts:
+          - exp_labels: { level: "1", topic: availability }
+            exp_annotations: { summary: "2% of answers of the API are errors", runbook: docs/runbooks/site-down.md }
+  - name: quiet day
+    interval: 1m
+    input_series:
+      - { series: 'http_server_request_duration_seconds_count{http_route="/v1/agents", http_response_status_code="200"}', values: "0+999x120" }
+      - { series: 'http_server_request_duration_seconds_count{http_route="/v1/agents", http_response_status_code="500"}', values: "0+1x120" }
+      - { series: 'agentut_pulse_runs_queued', values: "20x120" }
+      - { series: 'agentut_pulse_security_high', values: "0x120" }
+    alert_rule_test:
+      - { eval_time: 90m, alertname: SiteFails }
+      - { eval_time: 90m, alertname: SiteFailsSometimes }
+      - { eval_time: 90m, alertname: TasksWait }
+      - { eval_time: 90m, alertname: SecurityHigh }

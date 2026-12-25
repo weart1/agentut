@@ -10,6 +10,8 @@ pub const NOTE_PORT: u32 = 53;
 /// Exit codes of the launcher that mean something to the platform. Other codes come from the agent itself.
 pub const EXIT_MEMORY: i32 = 86;
 pub const EXIT_START: i32 = 87;
+/// The machine fell silent in the middle of a task: its kernel or Firecracker itself broke. The platform treats it as an attempt to get out.
+pub const EXIT_BROKEN: i32 = 88;
 pub const MAX_PACKAGE: u64 = 60 * 1024 * 1024;
 pub const MAX_STDERR: usize = 20_000;
 /// Memory of the guest itself: its kernel, the first process and the page tables.

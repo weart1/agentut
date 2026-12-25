@@ -8,10 +8,12 @@ Wants=network-online.target
 User=agentut-worker
 Group=agentut-worker
 WorkingDirectory=/opt/agentut/worker
-# Written at start by infra/terraform/modules/workers/start.sh from Secrets Manager. It lives in memory only.
+# In the cloud agentut-environment.service writes this file, on other hosts the administrator does. It lives in memory only.
 EnvironmentFile=/run/agentut/worker.env
 Environment=NODE_ENV=production SANDBOX_DRIVER=firecracker FIRECRACKER_KERNEL=/opt/agentut/images/vmlinux FIRECRACKER_ROOTFS=/opt/agentut/images/rootfs.squashfs OTEL_SERVICE_NAME=agentut-worker DRAIN_SECONDS=120
 ExecStart=/opt/agentut/bin/node dist/worker.js
+StandardOutput=append:/var/log/agentut/worker.log
+StandardError=append:/var/log/agentut/worker.log
 Restart=always
 RestartSec=2
 # A task that waits for its turn goes to another worker; the ones in work get two minutes to finish.
