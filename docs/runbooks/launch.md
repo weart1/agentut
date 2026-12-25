@@ -76,8 +76,8 @@ aws ecs run-task --cluster agentut --launch-type FARGATE --task-definition agent
 | Сервис | Что настроить |
 |---|---|
 | Stripe | Адрес событий `https://api.<домен>/webhooks/stripe`. События: `checkout.session.*`, `charge.refunded`, `charge.dispute.*`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`, `account.updated`, `payout.*`, `transfer.*`. Включить Connect для выплат, Tax и Identity. Подпись адреса — в `STRIPE_WEBHOOK_SECRET` |
-| App Store | Уведомления сервера: `https://api.<домен>/webhooks/apple`. Товары по одному на платный тариф, имена подсказывает API |
-| Google Play | Pub/Sub с отправкой на `https://api.<домен>/webhooks/google` |
+| App Store | Уведомления сервера: `https://api.<домен>/webhooks/apple`. Товары по одному на платный тариф, имена подсказывает API. В App ID включить App Attest и вписать команду и пакет в `app_checks.apple_app_id`: с этого момента выплаты с iPhone требуют ответа Apple |
+| Google Play | Pub/Sub с отправкой на `https://api.<домен>/webhooks/google`. Сервисный аккаунт с правом смотреть покупки: его ключ JSON в base64 — в `GOOGLE_PLAY_KEY`, имя добавить в `connections`. В Play Console связать проект Google Cloud с Play Integrity и вписать его номер в `app_checks.google_cloud_project` |
 | Google, Apple, Microsoft, Slack, HubSpot, GitHub | Приложения OAuth. Адрес возврата для входа: `https://<домен>/api/v1/auth/oauth/<google или apple>/callback`. Имена ключей добавить в переменную `connections` |
 | Почта | Любой сервис, который принимает письмо запросом JSON. SPF, DKIM и DMARC для домена |
 | Модели | Ключ Anthropic. Модель по умолчанию требует согласия на хранение данных 30 дней: проверьте договор |

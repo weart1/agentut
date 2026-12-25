@@ -108,6 +108,18 @@ test('settings are kept, a taken shortcut offers others, and a company locks its
   } finally { c.stop(); }
 });
 
+test('a locked window shows and gives nothing until the person confirms, and a computer without protection says so', async ({ page: p }) => {
+  const c = await computer({ PREVIEW_WEAK: '1', PREVIEW_POLICY: JSON.stringify({ Company: 'Brightwell Supply', LockMinutes: 10 }) }); try {
+    const who = await person(fresh()); await enter(p, c, who); await expect(p.getByText('Payouts are closed on this computer')).toBeVisible(); await p.getByRole('link', { name: 'Settings' }).click(); await expect(p.getByLabel('Lock the window')).toBeDisabled(); await expect(p.getByLabel('Lock the window')).toHaveValue('10'); await axe(p);
+    const ask = (name: string, args: object = {}) => p.evaluate(async ([n, a]) => (await fetch('/host/call', { method: 'POST', headers: { 'x-agentut-preview': '1' }, body: JSON.stringify({ name: n, args: a }) })).json(), [name, args] as const); const api = () => ask('api', { method: 'GET', path: '/v1/me' }); expect((await api()).ok.body.email).toBe(who.email);
+    const lock = async () => { await p.getByRole('combobox', { name: 'Find an agent or a command' }).fill('Lock'); await p.keyboard.press('Enter'); await expect(p.getByRole('heading', { name: 'Agentut is locked' })).toBeVisible(); }; await lock(); await expect(p.getByText(who.email)).toHaveCount(0); await axe(p);
+    for (const [n, a] of [['api', { method: 'GET', path: '/v1/me' }], ['folders.list', {}], ['undo.list', {}], ['site', { path: '/supplier' }], ['settings.set', { lock_minutes: 0 }]] as const) expect((await ask(n, a)).fail.code).toBe('locked'); await p.reload(); await expect(p.getByRole('heading', { name: 'Agentut is locked' })).toBeVisible();
+    await c.told({ confirm: 'no' }); const open = p.getByRole('button', { name: /^Open with/ }); await open.click(); await expect(p.getByText('You didn’t confirm this action')).toBeVisible(); await c.told({ confirm: 'yes' }); await open.click(); await expect(p.getByRole('navigation', { name: 'Agents and tools' })).toBeVisible(); expect((await api()).ok.body.email).toBe(who.email);
+    // A computer without a sensor and a password: the code from the email opens the window.
+    await lock(); await c.told({ confirm: 'none' }); await open.click(); await p.getByRole('button', { name: /^Send a code/ }).click(); const code = (await p.getByText(/Development code: \d{6}/).textContent())!.match(/\d{6}/)![0]; await p.getByLabel('Code from the email').fill(code); await p.getByRole('button', { name: 'Confirm', exact: true }).click(); await expect(p.getByRole('navigation', { name: 'Agents and tools' })).toBeVisible();
+  } finally { c.stop(); }
+});
+
 test('large text and the keyboard work in every part of the window (APP-8)', async ({ page: p, pc }) => {
   const who = await person(demo('buyer4')); await enter(p, pc, who); await p.setViewportSize({ width: 960, height: 600 }); await p.addStyleTag({ content: 'html{font-size:200%}' }).catch(() => {});
   for (const to of ['/', '/new', '/approvals', '/folders', '/local', '/undo', '/activity', '/update', '/settings']) { await p.goto(`${pc.url}/#${to}`); await expect(p.getByRole('heading', { level: 1 })).toBeVisible(); expect(await p.evaluate(() => { const m = document.querySelector('main')!; return m.clientWidth > 200; }), to).toBeTruthy(); }

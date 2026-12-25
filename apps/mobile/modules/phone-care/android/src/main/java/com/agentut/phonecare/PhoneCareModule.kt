@@ -20,9 +20,11 @@ import android.os.storage.StorageManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Size
+import android.view.WindowManager
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.functions.Coroutine
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +49,15 @@ class PhoneCareModule : Module() {
     AsyncFunction("hasUsage") { hasUsage() }
     AsyncFunction("openUsageSettings") { open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)); Unit }
     AsyncFunction("openStorage") { open(Intent(StorageManager.ACTION_MANAGE_STORAGE)) || open(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) }
+
+    /** The list of open apps shows an empty card. From Android 13 pictures of the screen still work, before it the system can only close both. */
+    AsyncFunction("hideInList") {
+      appContext.currentActivity?.let {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) it.setRecentsScreenshotEnabled(false)
+        else it.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+      }
+      Unit
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("apps") Coroutine { -> withContext(Dispatchers.IO) { apps() } }
 

@@ -23,6 +23,8 @@
       <string id="UpdateDelayDays_Help">From 0 to 30. Security updates are never held.</string>
       <string id="Diagnostics">Send reports about errors</string>
       <string id="Diagnostics_Help">Reports never have texts of tasks, names of files or addresses.</string>
+      <string id="LockMinutes">Lock the window, minutes</string>
+      <string id="LockMinutes_Help">When nobody touches the computer for this time, the window asks for Windows Hello. 0 means never. Agents go on working.</string>
     </stringTable>
     <presentationTable>
       <presentation id="Company"><textBox refId="Company_Value"><label>Company name</label></textBox></presentation>
@@ -30,6 +32,7 @@
       <presentation id="Shortcut"><textBox refId="Shortcut_Value"><label>Shortcut of the quick call</label></textBox></presentation>
       <presentation id="Proxy"><textBox refId="Proxy_Value"><label>Proxy</label></textBox></presentation>
       <presentation id="UpdateDelayDays"><decimalTextBox refId="UpdateDelayDays_Value" defaultValue="0">Hold ordinary updates, days</decimalTextBox></presentation>
+      <presentation id="LockMinutes"><decimalTextBox refId="LockMinutes_Value" defaultValue="15">Lock the window, minutes</decimalTextBox></presentation>
     </presentationTable>
   </resources>
 </policyDefinitionResources>

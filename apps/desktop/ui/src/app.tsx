@@ -8,6 +8,7 @@ import { Activity } from './screens/activity';
 import { Chat, NewTask, RunScreen } from './screens/chat';
 import { ApprovalScreen, Decisions } from './screens/decisions';
 import { Folders } from './screens/folders';
+import { Locked, useTouch } from './screens/lock';
 import { Local } from './screens/local';
 import { PlanScreen } from './screens/plan';
 import { Quick } from './screens/quick';
@@ -20,11 +21,12 @@ import { Welcome } from './screens/welcome';
 export const Mark = ({ size = 36 }: { size?: number }) => <span aria-hidden style={{ width: size, height: size }} className="flex shrink-0 items-center justify-center rounded-ctl gradient-hero"><svg width={size * 0.55} height={size * 0.55} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" className="text-page"><path d="M3.5 17 10 2.8 16.5 17M6 12.4h8" /></svg></span>;
 
 export function App() {
-  const s = useAppState(); const { screen } = useRoute(); const [why, setWhy] = useState('');
-  useEffect(() => onHost((k, d) => { if (k === 'signed_out') { setWhy(d?.why ?? ''); void s.mutate(); go('/'); } }), [s]);
+  const s = useAppState(); const { screen } = useRoute(); const [why, setWhy] = useState(''); useTouch(s.data?.signed_in ? s.data.settings.lock_minutes : 0, () => void s.mutate());
+  useEffect(() => onHost((k, d) => { if (k === 'locked') void s.mutate(); if (k === 'signed_out') { setWhy(d?.why ?? ''); void s.mutate(); go('/'); } }), [s]);
   // The first picture is on the screen: this version works, and there is no need to go back to the previous one.
   useEffect(() => { if (s.data) void host('started'); }, [!!s.data]); // eslint-disable-line react-hooks/exhaustive-deps
   if (s.error) return <Center><Note tone="danger" title="The app didn’t start">{s.error.message}</Note></Center>; if (!s.data) return <Center><Mark size={56} /></Center>;
+  if (s.data.window_locked) return <Locked small={screen === 'quick'} platform={s.data.platform} />;
   if (screen === 'quick') return s.data.signed_in ? <Quick /> : <Center><p>Sign in first. Open Agentut from the icon near the clock.</p></Center>;
   if (s.data.too_old) return <MustUpdate old />; if (s.data.update.offer?.required) return <MustUpdate />;
   if (!s.data.signed_in || !s.data.settings.welcomed) return <Welcome why={why} />;
@@ -50,11 +52,13 @@ function Shell() {
     <div className="grid min-h-0 grid-cols-[15rem_minmax(0,1fr)]">
       <nav aria-label="Agents and tools" className="flex min-h-0 flex-col gap-1 border-r p-3"><Button size="md" icon="plus" wide className="mb-2" onClick={() => go('/new')}>New task</Button><Item to="/" icon="calendar" label="Today" /><Item to="/approvals" icon="hand" label="Waiting for you" n={waiting} />
         <h2 className="mt-3 px-3 pb-1 text-xs font-medium text-muted">Agents</h2><ul className="-mx-1 min-h-24 flex-1 overflow-y-auto px-1">{agents.map((a: any) => <li key={a.id}><Link href={`/agent/${a.id}`} aria-current={r.screen === 'agent' && r.id === a.id ? 'page' : undefined} className="flex min-h-11 items-center gap-3 rounded-ctl px-3 text-sm hover:bg-panel aria-[current=page]:bg-accent"><span className="shrink-0"><Cover icon={a.icon} tone={a.cover} size="small" /></span><span className="min-w-0 flex-1 truncate">{a.name}</span>{a.status !== 'active' && <Icon name={a.status === 'paused' ? 'pause' : 'warn'} size={16} className="text-muted" label={a.status === 'paused' ? 'Paused' : 'Needs attention'} />}</Link></li>)}{list.data && !agents.length && <li className="px-3 py-2 text-sm text-muted">No agents here yet</li>}</ul>
-        <button type="button" className="flex min-h-11 items-center gap-3 rounded-ctl px-3 text-sm text-brand hover:bg-panel" onClick={() => openSite('/catalog')}><Icon name="plus" size={20} />Add an agent<Icon name="external" size={14} className="ml-auto" label="Opens in the browser" /></button>
+        <button type="button" className="flex min-h-11 items-center gap-3 rounded-ctl px-3 text-sm text-brand hover:bg-panel" onClick={() => openSite('/explore')}><Icon name="plus" size={20} />Add an agent<Icon name="external" size={14} className="ml-auto" label="Opens in the browser" /></button>
         <div className="mt-1 border-t pt-2"><Item to="/local" icon="laptop" label="On this computer" /><Item to="/folders" icon="folder" label="Folders" /><Item to="/undo" icon="undo" label="Undo changes" /><Item to="/activity" icon="history" label="Activity" /><Item to="/settings" icon="settings" label="Settings" n={s.update.ready ? 1 : 0} /></div></nav>
-      <div className="flex min-h-0 flex-col">{offline && <p role="status" className="flex items-center gap-2 bg-warning-bg px-6 py-2 text-sm text-warning"><Icon name="warn" size={18} />No connection. You see what was saved at {new Date(offline).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}. Agents on this computer still work.</p>}{s.came_back && <CameBack v={s.came_back} />}<main ref={main} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto outline-none">{(screens[r.screen] ?? screens['']!)()}</main></div>
+      <div className="flex min-h-0 flex-col">{offline && <p role="status" className="flex items-center gap-2 bg-warning-bg px-6 py-2 text-sm text-warning"><Icon name="warn" size={18} />No connection. You see what was saved at {new Date(offline).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}. Agents on this computer still work.</p>}{s.came_back && <CameBack v={s.came_back} />}{s.weak && <Weak why={s.weak} />}<main ref={main} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto outline-none">{(screens[r.screen] ?? screens['']!)()}</main></div>
     </div></div>;
 }
+/** The spec asks for a warning, not for a refusal: only money can't be taken out from such a computer. */
+function Weak({ why }: { why: string }) { const [on, setOn] = useState(sessionStorage.getItem('weak') !== '1'); return on ? <div role="status" className="flex items-center gap-3 bg-warning-bg px-6 py-2 text-sm text-warning"><Icon name="warn" size={18} /><span>{why} Payouts are closed on this computer.</span><Button look="text" className="ml-auto" onClick={() => { sessionStorage.setItem('weak', '1'); setOn(false); }}>Got it</Button></div> : null; }
 function CameBack({ v }: { v: string }) { const [on, setOn] = useState(sessionStorage.getItem('back') !== v); return on ? <div role="status" className="flex items-center gap-3 bg-warning-bg px-6 py-2 text-sm text-warning"><Icon name="undo" size={18} />Version {v} didn’t start twice, so we returned the previous one. Nothing was lost.<Button look="text" className="ml-auto" onClick={() => { sessionStorage.setItem('back', v); setOn(false); }}>Got it</Button></div> : null; }
 
 /** “Find an agent or a command”. */
@@ -64,8 +68,9 @@ function Palette({ agents, site }: { agents: any[]; site: any }) {
   const all = useMemo(() => [
     ...agents.map((a) => ({ id: a.id, icon: a.icon, name: a.name, about: 'Agent', run: () => go(`/agent/${a.id}`) })),
     ...([['New task', 'plus', '/new'], ['Waiting for you', 'hand', '/approvals'], ['Agents on this computer', 'laptop', '/local'], ['Folder access', 'folder', '/folders'], ['Undo changes in files', 'undo', '/undo'], ['Activity', 'history', '/activity'], ['Settings', 'settings', '/settings'], ['Shortcuts', 'settings', '/settings/shortcuts'], ['Update', 'download', '/update']] as const).map(([name, icon, to]) => ({ id: to, icon, name, about: 'Command', run: () => go(to) })),
+    { id: 'lock', icon: 'lock', name: 'Lock Agentut', about: 'Command', run: () => void host('lock') },
     { id: 'pause', icon: 'pause', name: 'Pause all my agents', about: 'Command', run: () => void act('pause', () => host('pause_all'), { done: 'All your agents are paused' }) },
-    ...([['Catalog', '/catalog'], ['Subscriptions', '/subscriptions'], ['Chats with suppliers', '/chats'], ['Help', '/help']] as const).map(([name, to]) => ({ id: to, icon: 'external', name, about: 'Opens in the browser', run: () => void openSite(to) })),
+    ...([['Catalog', '/explore'], ['Subscriptions', '/subscriptions'], ['Chats with suppliers', '/messages'], ['Help', '/help']] as const).map(([name, to]) => ({ id: to, icon: 'external', name, about: 'Opens in the browser', run: () => void openSite(to) })),
     ...(me.data?.suppliers?.length ? [{ id: 'sup', icon: 'store', name: 'Supplier cabinet', about: 'Opens in a window', run: () => void openSite('/supplier', true) }] : []), ...(me.data?.companies?.length ? [{ id: 'com', icon: 'building', name: 'Company cabinet', about: 'Opens in a window', run: () => void openSite('/company', true) }] : []),
   ], [agents, me.data, act]);
   const found = all.filter((x) => x.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8); const pick = (x?: (typeof all)[number]) => { if (!x) return; setOpen(false); setQ(''); box.current?.blur(); x.run(); };

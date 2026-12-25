@@ -3,6 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "main": "expo-router/entry",
+  "expo": { "autolinking": { "android": { "exclude": ["expo-screen-capture"] } } },
   "scripts": {
     "start": "expo start",
     "typecheck": "tsc --noEmit",
@@ -13,6 +14,7 @@
   },
   "dependencies": {
     "@agentut/shared": "workspace:*",
+    "@expo/app-integrity": "~58.0.2",
     "@expo-google-fonts/inter": "^0.4.3",
     "@expo-google-fonts/unbounded": "^0.4.1",
     "@expo/ui": "~58.2.1",
@@ -44,6 +46,7 @@
     "expo-notifications": "~58.1.12",
     "expo-quick-actions": "^6.0.2",
     "expo-router": "~58.1.2",
+    "expo-screen-capture": "~58.0.6",
     "expo-secure-store": "~58.0.4",
     "expo-sharing": "~58.0.25",
     "expo-speech-recognition": "^58.2.0",

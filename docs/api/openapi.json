@@ -1269,6 +1269,108 @@
     }
    }
   },
+  "/v1/auth/device/check": {
+   "post": {
+    "operationId": "postAuthDeviceCheck",
+    "tags": [
+     "Sign in"
+    ],
+    "summary": "Start the check of the device and of the app on it",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/auth/device/check/finish": {
+   "post": {
+    "operationId": "postAuthDeviceCheckFinish",
+    "tags": [
+     "Sign in"
+    ],
+    "summary": "Send what the device, Apple or Google say",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+         },
+         "broken": {
+          "type": "boolean"
+         },
+         "apple": {
+          "type": "object",
+          "properties": {
+           "key_id": {
+            "type": "string",
+            "maxLength": 100
+           },
+           "attestation": {
+            "type": "string",
+            "maxLength": 20000
+           }
+          },
+          "required": [
+           "key_id",
+           "attestation"
+          ],
+          "additionalProperties": false
+         },
+         "google": {
+          "type": "object",
+          "properties": {
+           "token": {
+            "type": "string",
+            "maxLength": 20000
+           }
+          },
+          "required": [
+           "token"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "required": [
+         "id",
+         "broken"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/v1/auth/device/decision": {
    "post": {
     "operationId": "postAuthDeviceDecision",

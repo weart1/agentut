@@ -53,5 +53,10 @@
       <enabledValue><decimal value="1" /></enabledValue>
       <disabledValue><decimal value="0" /></disabledValue>
     </policy>
+    <policy name="LockMinutes" class="Machine" displayName="$(string.LockMinutes)" explainText="$(string.LockMinutes_Help)" key="Software\Policies\Digital Demons\Agentut" presentation="$(presentation.LockMinutes)">
+      <parentCategory ref="Agentut" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0" />
+      <elements><decimal id="LockMinutes_Value" valueName="LockMinutes" required="true" minValue="0" maxValue="480" /></elements>
+    </policy>
   </policies>
 </policyDefinitions>

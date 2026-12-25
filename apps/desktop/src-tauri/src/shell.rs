@@ -1,5 +1,5 @@
 //! What the core asks the system to do.
-use crate::{app, confirm, notice, tray, updater};
+use crate::{app, confirm, notice, tray, updater, watch};
 use agentut_core::{fail, host::Shell, settings::Settings, Res};
 use serde_json::{json, Value};
 use std::{path::{Path, PathBuf}, sync::Mutex};
@@ -30,6 +30,8 @@ impl Shell for System {
     fn notify(&self, title: &str, body: &str, link: &str) { let sound = self.app.try_state::<app::Core>().is_some_and(|c| c.0.settings().sound); notice::show(&self.app, title, body, link, sound); }
     fn emit(&self, kind: &str, data: Value) {
         if kind == "tray" { tray::show(&self.app, &data); } if kind == "signed_out" { for w in self.site_windows() { let _ = w.destroy(); } }
+        // The cabinets of the site hold more than our window, so they hide together with it.
+        if kind == "locked" { for w in self.site_windows() { let _ = if data["on"] == true { w.hide() } else { w.show() }; } }
         // Pages of the site in our windows hear nothing.
         for l in ["main", "quick"] { let _ = self.app.emit_to(l, "host", json!({ "kind": kind, "data": data })); }
     }
@@ -44,6 +46,8 @@ impl Shell for System {
     fn close_window(&self) { if let Some(w) = self.app.get_webview_window("main") { let _ = w.hide(); } }
     fn close_quick(&self) { if let Some(w) = self.app.get_webview_window("quick") { let _ = w.hide(); } }
     fn quit(&self) { app::quit(&self.app, true); }
+    fn idle(&self) -> Option<i64> { watch::idle() }
+    fn weak(&self) -> Option<&'static str> { watch::weak() }
 }
 
 #[cfg(target_os = "macos")]

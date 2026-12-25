@@ -1,4 +1,6 @@
+import * as Integrity from '@expo/app-integrity';
 import * as ed from '@noble/ed25519';
+import { requireOptionalNativeModule } from 'expo';
 import * as Application from 'expo-application';
 import * as Calendar from 'expo-calendar';
 import Constants from 'expo-constants';
@@ -65,6 +67,20 @@ export const deviceKey = {
   },
   async remove() { await Secure.deleteItemAsync('device_key', LOCK).catch(() => {}); await secrets.remove('device_key_mode'); },
 };
+// ---- is this the real app on a sound phone ----
+export type Proof = { apple?: { key_id: string; attestation: string }; google?: { token: string } };
+/** Is the protection of the phone removed? The answer of the phone itself, so it helps an honest person and doesn't stop a skilled one. */
+export const brokenPhone = () => Device.isRootedExperimentalAsync().catch(() => false);
+/** Apple or Google say that the app is genuine. The question comes from the server, so an old answer is worth nothing. */
+export async function proveApp(challenge: string, project: string | null): Promise<Proof> {
+  try {
+    if (system === 'ios') { if (!Integrity.isSupported) return {}; const key_id = await Integrity.generateKeyAsync(); return { apple: { key_id, attestation: await Integrity.attestKeyAsync(key_id, challenge) } }; }
+    if (!project) return {}; await Integrity.prepareIntegrityTokenProviderAsync(project); return { google: { token: await Integrity.requestIntegrityCheckAsync(challenge) } };
+  } catch { return {}; } // no network to the store or an old Google Play: the server decides what is closed without an answer
+}
+/** A chat or a sum is not seen in the list of open apps. */
+export async function coverInList() { try { if (system === 'ios') await requireOptionalNativeModule<{ enableAppSwitcherProtection: (blur: number) => Promise<void> }>('ExpoScreenCapture')?.enableAppSwitcherProtection(1); else await PhoneCare?.hideInList?.(); } catch { /* an old system without this */ } }
+
 /** Opens the wallet and the queue of decisions after a look at the face. It guards the screen, not the server. */
 export const lookAtMe = async (why: string) => !(await deviceKey.possible()) || (await Local.authenticateAsync({ promptMessage: why })).success;
 

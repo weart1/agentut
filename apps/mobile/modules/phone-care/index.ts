@@ -8,5 +8,6 @@ interface Native {
   /** Bytes in use and in total. */ storage(): Promise<{ used: number; total: number }>;
   hasUsage(): Promise<boolean>; openUsageSettings(): Promise<void>; openStorage(): Promise<boolean>;
   apps(): Promise<InstalledApp[]>; /** True when the person agreed in the system window. */ uninstall(id: string): Promise<boolean>;
+  /** Android: the list of open apps shows no picture of this app. */ hideInList?(): Promise<void>;
 }
 export const PhoneCare = requireOptionalNativeModule<Native>('PhoneCare');

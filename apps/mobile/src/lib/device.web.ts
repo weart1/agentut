@@ -24,6 +24,7 @@ export const deviceKey = {
   async sign(text: string, _why: string): Promise<string | null> { if (s.getItem('agt_refuse') === '1') return null; const k = await secrets.get('device_key'); return k ? b64url(await ed.signAsync(new TextEncoder().encode(text), unb64(k))) : null; },
   async remove() { await secrets.remove('device_key'); },
 };
+export const brokenPhone = async () => s.getItem('agt_broken') === '1'; export const proveApp = async (_challenge: string, _project: string | null) => ({}); export async function coverInList() {}
 export const lookAtMe = async (_why: string) => s.getItem('agt_refuse') !== '1';
 
 const read = (id: AccessId): SystemAnswer => { const v = s.getItem(`agt_access_${id}`); return { granted: v === 'allowed' || v === 'limited', canAskAgain: v !== 'denied', status: v ? 'denied' : 'undetermined', accessPrivileges: v === 'limited' ? 'limited' : 'all' }; };

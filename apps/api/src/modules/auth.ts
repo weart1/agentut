@@ -228,9 +228,9 @@ export class AuthController {
   async browserCheck(@In() i: any) { const c = await this.db.s.one("select c.data, u.email from auth_challenges c join users u on u.id = c.user_id where c.kind = 'browser_login' and c.value = $1 and c.used_at is null and c.expires_at > app_now()", [sha256(i.body.ticket)]); if (!c) throw bad('expired', 'This link worked for one minute. Open the page from the app again'); return { email: c.email, next: c.data.next }; }
   @Api({ m: 'POST', path: '/v1/auth/browser/finish', access: 'public', limit: 30, summary: 'Continue in the browser', body: z.strictObject({ ticket: z.string().max(100), device }) })
   async browserFinish(@In() i: any, @Req() req: Request, @Res() res: Response) {
-    if (i.body.device.platform !== 'web') throw bad('invalid_input', 'This step works in a browser'); const c = await this.auth.take('browser_login', { value: sha256(i.body.ticket) }); const from = await this.db.s.one('select 1 from sessions where id = $1 and revoked_at is null', [c.data.session]); if (!from) throw bad('expired', 'The app was signed out');
+    if (i.body.device.platform !== 'web') throw bad('invalid_input', 'This step works in a browser'); const c = await this.auth.take('browser_login', { value: sha256(i.body.ticket) }); const from = await this.db.s.one('select trust, trust_at from sessions where id = $1 and revoked_at is null', [c.data.session]); if (!from) throw bad('expired', 'The app was signed out');
     const user = await this.db.s.one('select * from users where id = $1', [c.user_id]); const out = await this.auth.finish(user, 'app', i.body.device, req, true, true); if ('mfa' in out) throw unauthorized();
-    await this.db.s.q('update sessions set reauth_at = null where id = $1', [out.sessionId]); // a payment or a new key still needs a passkey or a code
+    await this.db.s.q('update sessions set reauth_at = null, trust = $2, trust_at = $3 where id = $1', [out.sessionId, from.trust === 'broken' ? 'broken' : null, from.trust === 'broken' ? from.trust_at : null]); // a payment or a new key still needs a passkey or a code
     res.json(this.auth.respond(res, 'app', out, 'web', { next: c.data.next }));
   }
 

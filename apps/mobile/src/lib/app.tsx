@@ -8,6 +8,7 @@ import { boot, client, forget, load, netNow, onNet, queue, setConfirm, setEnded,
 import * as device from './device';
 import { startPush, stopPush } from './push';
 import { showWork } from './surface';
+import { checkPhone, forgetTrust } from './trust';
 import { Confirm } from '../ui/confirm';
 
 export interface Me { id: string; email: string; name: string | null; mfa: boolean; approvals: number; unread: number; unread_chats: number; companies: { id: string; name: string; role: string; plan: string }[]; suppliers: { id: string; name: string; slug: string; role: string; status: string }[]; [k: string]: any }
@@ -30,7 +31,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const leave = useCallback(async () => { stopPush(); await forget(); setIn(false); router.replace('/sign-in' as any); }, [router]);
   const signOut = useCallback(async () => { try { await client.post('/v1/auth/logout'); } catch { /* the phone forgets everything even without a connection */ } await leave(); }, [leave]);
   const site = useCallback(async (path: string) => { const { url } = await client.post('/v1/auth/browser/start', { next: path }); await WebBrowser.openAuthSessionAsync(url, 'agentut://'); await again('/v1/'); }, []);
-  useEffect(() => { if (signedIn) { void startPush(router); void queue.flush(); } }, [signedIn, router]); useLive(signedIn);
+  useEffect(() => { if (signedIn) { void startPush(router); void queue.flush(); void checkPhone(); } else forgetTrust(); }, [signedIn, router]); useLive(signedIn);
   const value = useMemo(() => ({ ready, signedIn, enter, signOut, dropAccount: leave, site }), [ready, signedIn, enter, signOut, leave, site]);
   return <SWRConfig value={SWR}><Ctx.Provider value={value}>{children}{ask && <Confirm done={ask} />}</Ctx.Provider></SWRConfig>;
 }

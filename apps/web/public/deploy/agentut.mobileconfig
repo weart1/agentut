@@ -32,6 +32,8 @@
       <!-- From 0 to 30. Security updates are never held. -->
       <key>UpdateDelayDays</key><integer>7</integer>
       <key>Diagnostics</key><false/>
+      <!-- Minutes without a touch of the computer until the window locks. 0 means never. -->
+      <key>LockMinutes</key><integer>15</integer>
     </dict>
     <dict>
       <!-- Lets the quick call read the text that a person selected. macOS checks the signature of the app here. -->

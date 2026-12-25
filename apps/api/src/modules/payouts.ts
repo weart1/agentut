@@ -16,6 +16,7 @@ import { pdf, type PdfLine } from '../core/pdf.js';
 import { Vault } from '../core/vault.js';
 import { needMfa, setting } from './common.js';
 import { Hooks } from './hooks.js';
+import { Integrity } from './integrity.js';
 import { Ledger } from './ledger.js';
 import { Providers } from './providers.js';
 
@@ -108,7 +109,7 @@ export class Payouts implements OnModuleInit {
 const range = z.object({ from: z.string().date().optional(), to: z.string().date().optional() });
 @Controller()
 export class WalletController {
-  constructor(private readonly db: Db, private readonly ledger: Ledger, private readonly payouts: Payouts, private readonly clock: Clock, private readonly vault: Vault, private readonly audit: Audit) {}
+  constructor(private readonly db: Db, private readonly ledger: Ledger, private readonly payouts: Payouts, private readonly clock: Clock, private readonly vault: Vault, private readonly audit: Audit, private readonly integrity: Integrity) {}
   @Api({ m: 'GET', path: '/v1/supplier/balance', access: 'supplier:withdraw', summary: 'Balance, holds and payouts' })
   async balance(@C() ctx: Ctx) {
     return this.db.service(async (t) => {
@@ -125,7 +126,7 @@ export class WalletController {
     return { totals, items: rows.map((h) => ({ id: h.id, created_at: h.created_at, agent: h.agent, order: h.order_number, plan: h.plan, period: h.period, status: h.status, order_status: h.order_status, available_at: h.available_at, channel: h.channel, channel_label: CHANNEL_FEES[h.channel as 'card']?.label ?? h.channel, gross_cents: h.gross_cents, tax_cents: h.tax_cents, channel_fee_cents: h.fee_cents, run_reserve_cents: h.run_reserve_cents, base_cents: h.gross_cents - h.tax_cents - h.fee_cents - h.run_reserve_cents, commission_bps: h.rate_bps, commission_cents: h.commission_cents, your_share_cents: h.supplier_cents, reversed_cents: h.reversed_cents, country: h.country, conversation_id: h.conversation_id, refunds: h.refunds, can_refund: h.order_status === 'paid' && !['app_store', 'google_play'].includes(h.channel) })), next_cursor: rows.length === q.limit ? cursorOf(rows.at(-1)) : null };
   }
   @Api({ m: 'POST', path: '/v1/supplier/payouts', access: 'supplier:withdraw', idempotent: true, reauth: true, summary: 'Withdraw money', body: z.strictObject({ amount_cents: z.number().int().positive().optional() }) })
-  async withdraw(@C() ctx: Ctx, @In() i: any, @Req() r: Request) { needMfa(ctx); const p = await this.payouts.request(ctx.supplier!.id, i.body.amount_cents ?? null, ctx, r.header('idempotency-key')!); return { id: p.id, amount_cents: p.amount_cents, status: p.status }; }
+  async withdraw(@C() ctx: Ctx, @In() i: any, @Req() r: Request) { needMfa(ctx); await this.integrity.needSound(ctx); const p = await this.payouts.request(ctx.supplier!.id, i.body.amount_cents ?? null, ctx, r.header('idempotency-key')!); return { id: p.id, amount_cents: p.amount_cents, status: p.status }; }
   @Api({ m: 'POST', path: '/v1/supplier/tax-form', access: 'supplier:withdraw', reauth: true, summary: 'Submit a tax form. The number is kept in the vault and only the last digits are shown', body: z.strictObject({ type: z.enum(['W-9', 'W-8BEN', 'W-8BEN-E']), name: z.string().trim().min(2).max(120), tax_id: z.string().trim().regex(/^[A-Za-z0-9 -]{5,30}$/, 'Check the number'), certify: z.literal(true, { message: 'Confirm that the form is true' }) }) })
   async taxForm(@C() ctx: Ctx, @In() i: any) {
     needMfa(ctx); const b = i.body; return this.db.service(async (t) => {
@@ -137,7 +138,7 @@ export class WalletController {
   }
   @Api({ m: 'PATCH', path: '/v1/supplier/payout-settings', access: 'supplier:withdraw', reauth: true, summary: 'Payout schedule and bank account', body: z.strictObject({ schedule: z.enum(['weekly', 'biweekly', 'monthly']).optional(), bank_last4: z.string().regex(/^\d{4}$/).optional() }) })
   async settings(@C() ctx: Ctx, @In() i: any) {
-    needMfa(ctx); await this.db.service(async (t) => {
+    needMfa(ctx); if (i.body.bank_last4) await this.integrity.needSound(ctx); await this.db.service(async (t) => {
       const s = (await t.one('select * from suppliers where id = $1 for no key update', [ctx.supplier!.id]))!; if (i.body.schedule) await t.q('update suppliers set payout_schedule = $2 where id = $1', [s.id, i.body.schedule]);
       if (i.body.bank_last4 && i.body.bank_last4 !== s.bank_last4) {
         if (config.PAYMENT_MODE === 'stripe') throw conflict('use_stripe', 'Change bank details on the Stripe page');

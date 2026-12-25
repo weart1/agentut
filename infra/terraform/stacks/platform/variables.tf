@@ -44,7 +44,7 @@ variable "staff_group" { type = string }
 variable "connections" {
   type        = list(string)
   default     = []
-  description = "Names of optional secrets that are filled in: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_PLAY_TOKEN…"
+  description = "Names of optional secrets that are filled in: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_PLAY_KEY…"
 }
 variable "agent_keys_generation" {
   type        = number
@@ -66,6 +66,11 @@ variable "push_relay_url" { type = string }
 variable "android_passkey_origin" {
   type    = string
   default = ""
+}
+variable "app_checks" {
+  type        = object({ apple_app_id = optional(string, ""), google_cloud_project = optional(string, "") })
+  default     = {}
+  description = "Team and bundle of the iOS app and the number of the project in Google Cloud. After that payouts work only from an app that Apple or Google call genuine. Android also needs GOOGLE_PLAY_KEY in connections."
 }
 variable "collector_image" { type = string }
 variable "antivirus_image" { type = string }

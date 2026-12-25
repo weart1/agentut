@@ -16,4 +16,8 @@ const main = app.application[0].$; if (main['android:allowBackup'] !== 'false') 
 const NEVER = /^NS(Location|Health|Motion|HomeKit|Bluetooth|Siri(?!Usage)|LocalNetwork|UserTracking)/; for (const k of Object.keys(r.ios.infoPlist)) if (NEVER.test(k)) bad.push(`iOS asks for ${k}`);
 for (const [k, v] of Object.entries(r.ios.infoPlist)) if (/UsageDescription$/.test(k) && !/Agentut/.test(String(v))) bad.push(`${k} doesn't say why Agentut needs it`);
 
+// 3. The app talks only to our API, and the content is not seen in the list of open apps.
+if (!main['android:networkSecurityConfig']) bad.push('Android would believe a certificate that somebody has put on the phone'); const pins = Object.values(r.ios.infoPlist.NSAppTransportSecurity?.NSPinnedDomains ?? {})[0]?.NSPinnedCAIdentities ?? []; if (pins.length !== 5 || r.ios.infoPlist.NSAppTransportSecurity.NSAllowsArbitraryLoads) bad.push('iOS would believe a certificate that somebody has put on the phone');
+if (!/coverInList\(\)/.test(readFileSync(join(root, 'src/app/_layout.tsx'), 'utf8'))) bad.push('The list of open apps shows the content');
+
 if (bad.length) { console.error(bad.join('\n')); process.exit(1); } console.log('The app keeps the rules of the stores');

@@ -9,6 +9,7 @@ mod selection;
 mod shell;
 mod tray;
 mod updater;
+mod watch;
 
 fn main() {
     let a: Vec<String> = std::env::args().collect(); let at = |k: &str| a.iter().position(|x| x == k);

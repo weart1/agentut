@@ -4,6 +4,7 @@ import { randomBytes, X509Certificate } from 'node:crypto';
 import { decodeProtectedHeader, importX509, jwtVerify } from 'jose';
 import { channelFee } from '@agentut/shared';
 import { config } from '../core/config.js';
+import { googleToken } from '../core/google.js';
 import { hmac, safeEqual, sha256 } from '../core/crypto.js';
 import { Db } from '../core/db.js';
 import { bad } from '../core/errors.js';
@@ -144,8 +145,8 @@ export async function verifyAppleTransaction(jws: string, now = new Date()): Pro
 }
 /** Google Play: the purchase token is checked with Google, the app is never trusted. */
 export async function verifyGooglePurchase(packageName: string, token: string): Promise<StorePurchase> {
-  if (!config.GOOGLE_PLAY_TOKEN) throw bad('store_unavailable', 'Google Play purchases are not switched on');
-  const r = await fetch(`https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(packageName)}/purchases/subscriptionsv2/tokens/${encodeURIComponent(token)}`, { headers: { authorization: `Bearer ${config.GOOGLE_PLAY_TOKEN}` } });
+  if (!config.GOOGLE_PLAY_KEY) throw bad('store_unavailable', 'Google Play purchases are not switched on');
+  const r = await fetch(`https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(packageName)}/purchases/subscriptionsv2/tokens/${encodeURIComponent(token)}`, { headers: { authorization: `Bearer ${await googleToken('https://www.googleapis.com/auth/androidpublisher')}` } });
   if (!r.ok) throw bad('store_signature', 'Google Play does not know this purchase');
   const p = await r.json() as any; const line = p.lineItems?.[0]; const price = line?.autoRenewingPlan?.recurringPrice;
   return { store: 'google', externalId: p.latestOrderId, originalId: token, productId: line?.productId, expiresAt: line?.expiryTime ? new Date(line.expiryTime) : null, revoked: ['SUBSCRIPTION_STATE_EXPIRED', 'SUBSCRIPTION_STATE_ON_HOLD'].includes(p.subscriptionState), priceCents: price ? Number(price.units ?? 0) * 100 + Math.round((price.nanos ?? 0) / 1e7) : null, currency: price?.currencyCode ?? null, accountToken: p.externalAccountIdentifiers?.obfuscatedExternalAccountId ?? null, sandbox: !!p.testPurchase };

@@ -70,7 +70,7 @@ locals {
     ANDROID_PASSKEY_ORIGIN      = var.android_passkey_origin
     CLAMAV_HOST                 = "antivirus.agentut.internal:3310"
     OTEL_EXPORTER_OTLP_ENDPOINT = "http://collector.agentut.internal:4318"
-    }, var.stage == "test" ? {
+    }, { for name, value in { APPLE_APP_ID = var.app_checks.apple_app_id, GOOGLE_CLOUD_PROJECT = var.app_checks.google_cloud_project } : name => value if value != "" }, var.stage == "test" ? {
     # The test copy has a practice bank and shows sign-in codes, so checks can walk through it. It never holds real people.
     NODE_ENV     = "test-copy"
     DEV_LOGIN    = "true"

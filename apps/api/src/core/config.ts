@@ -39,9 +39,14 @@ const schema = z.object({
   CRYPTO_ENABLED: bool.default(false),
   CRYPTO_PARTNER_URL: z.string().optional(),
   CRYPTO_WEBHOOK_SECRET: z.string().default('crypto_dev_only'),
-  APPLE_BUNDLE_ID: z.string().default('com.digitaldemons.agentut'),
+  APPLE_BUNDLE_ID: z.string().default('com.agentut.app'),
   APPLE_ROOT_CERT_SHA256: z.string().default('63343abfb89a6a03ebb57e9b3f5fa7be7c4f5c756f3017b3a8c488c3653e9179'),
-  GOOGLE_PLAY_TOKEN: z.string().optional(),
+  /** Team and bundle, TEAMID.com.agentut.app. With it the server asks Apple whether the app is genuine. */
+  APPLE_APP_ID: z.string().optional(),
+  /** The JSON key of a service account of Google, as it is or in base64: purchases in the store and Play Integrity. */
+  GOOGLE_PLAY_KEY: z.string().optional(),
+  /** The number of the project in Google Cloud. With it the server asks Google whether the app is genuine. */
+  GOOGLE_CLOUD_PROJECT: z.string().regex(/^\d+$/).optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
   ANTHROPIC_BASE_URL: z.string().default('https://api.anthropic.com'),
   OPENAI_COMPATIBLE_URL: z.string().optional(),

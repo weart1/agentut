@@ -35,6 +35,8 @@ impl Shell for Fake {
     fn close_window(&self) { self.wrote("close", json!("window")); }
     fn close_quick(&self) { self.wrote("close", json!("quick")); }
     fn quit(&self) { self.wrote("quit", json!(true)); }
+    fn idle(&self) -> Option<i64> { self.told("idle").as_i64() }
+    fn weak(&self) -> Option<&'static str> { std::env::var_os("PREVIEW_WEAK").map(|_| "System Integrity Protection is off on this Mac, so any program can change Agentut.") }
 }
 
 fn main() {

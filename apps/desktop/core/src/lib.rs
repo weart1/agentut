@@ -6,6 +6,7 @@ pub mod error;
 pub mod folder;
 pub mod grants;
 pub mod host;
+pub mod idle;
 pub mod isolate;
 pub mod package;
 pub mod places;

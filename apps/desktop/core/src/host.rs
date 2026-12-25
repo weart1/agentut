@@ -3,6 +3,7 @@ use crate::agent::{self, Limits, Stop};
 use crate::client::{ended, Client};
 use crate::folder::Folder;
 use crate::grants::{give, refresh, Grant};
+use crate::idle::Idle;
 use crate::places::Places;
 use crate::plan::{self, Op, Opened, Plan, Status, Wish};
 use crate::policy::Policy;
@@ -19,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 /// What only the system can do: windows, the clipboard, Touch ID and Windows Hello.
@@ -40,6 +41,10 @@ pub trait Shell: Send + Sync {
     fn quit(&self) {}
     /// Registers the shortcut and the start at login. The error `shortcut_taken` means that another program has it.
     fn use_settings(&self, s: &Settings) -> Res<()>;
+    /// How long nobody has touched the keyboard and the mouse, in milliseconds. `None` where the system doesn’t tell.
+    fn idle(&self) -> Option<i64> { None }
+    /// The protection that the system itself has switched off, in words for a person. Money can’t be taken out from such a computer.
+    fn weak(&self) -> Option<&'static str> { None }
     /// Keeps a copy of this version, starts the installer and closes the app.
     fn install(&self, file: &Path, version: &str) -> Res<()>;
 }
@@ -68,8 +73,10 @@ struct Late { key: String, path: String, body: Value, /** For a task that starte
 pub struct Host {
     o: Options, pub store: Arc<Store>, pub client: Client, settings: Mutex<Settings>, troubles: Troubles, opened_at: i64,
     /// One lock for each list on the disk, so two threads never lose a change of the other.
-    lists: Mutex<()>, running: Mutex<HashMap<String, Stop>>, sign_in: Mutex<Option<(String, String)>>, shortcut_ok: Mutex<bool>, seen: Mutex<HashSet<String>>, offer: Mutex<Option<Offer>>, load: Mutex<sysinfo::System>, updating: Mutex<()>, /** What the icon near the clock knows now. */ near: Mutex<Value>, news_at: Mutex<i64>,
+    lists: Mutex<()>, running: Mutex<HashMap<String, Stop>>, sign_in: Mutex<Option<(String, String)>>, shortcut_ok: Mutex<bool>, seen: Mutex<HashSet<String>>, offer: Mutex<Option<Offer>>, load: Mutex<sysinfo::System>, updating: Mutex<()>, /** What the icon near the clock knows now. */ near: Mutex<Value>, news_at: Mutex<i64>, idle: Mutex<Idle>, weak: OnceLock<Option<&'static str>>,
 }
+/// Works while the window is locked: nothing of this shows what the account holds.
+const WHILE_LOCKED: [&str; 13] = ["state", "touch", "lock", "unlock", "confirm.email", "sign_out", "started", "news", "wake", "pause_all", "window.close", "quick.close", "quit"];
 const RUN_LIFE: i64 = DAY;
 const CLOSED: &str = "The app was closed before the agent finished";
 /// How long a local agent may work without asking the platform if it is still allowed.
@@ -81,7 +88,7 @@ impl Host {
     pub fn new(o: Options) -> Res<Arc<Self>> {
         let store = Arc::new(Store::new(o.data.clone(), o.keys.clone())?); let settings = Settings::load(&o.data); let eff = settings.clone().with(&o.policy);
         let client = Client::new(o.api.clone(), store.clone(), &eff.proxy, o.device_name.clone(), o.policy.device_key.clone());
-        let h = Arc::new(Self { client, settings: Mutex::new(settings), troubles: Troubles::default(), opened_at: now(), lists: Mutex::new(()), running: Mutex::default(), sign_in: Mutex::default(), shortcut_ok: Mutex::new(true), seen: Mutex::default(), offer: Mutex::default(), load: Mutex::new(sysinfo::System::new()), updating: Mutex::default(), near: Mutex::new(Value::Null), news_at: Mutex::new(0), store, o });
+        let h = Arc::new(Self { client, settings: Mutex::new(settings), troubles: Troubles::default(), opened_at: now(), lists: Mutex::new(()), running: Mutex::default(), sign_in: Mutex::default(), shortcut_ok: Mutex::new(true), seen: Mutex::default(), offer: Mutex::default(), load: Mutex::new(sysinfo::System::new()), updating: Mutex::default(), near: Mutex::new(Value::Null), news_at: Mutex::new(0), idle: Mutex::new(Idle { last: store.get("seen_at").unwrap_or_else(now), locked: store.get("window_locked").unwrap_or(false) }), weak: OnceLock::new(), store, o });
         h.wake(); Ok(h)
     }
     /// After a start: finishes what was cut off.
@@ -97,20 +104,37 @@ impl Host {
     fn edit<T: Serialize + for<'a> Deserialize<'a>, R>(&self, name: &str, f: impl FnOnce(&mut Vec<T>) -> R) -> R { let _g = self.lists.lock().unwrap(); let mut l: Vec<T> = self.store.get(name).unwrap_or_default(); let r = f(&mut l); if self.store.put(name, &l).is_err() { self.troubles.add(name, "not_saved"); } r }
     fn changed(&self, what: &str) { self.o.shell.emit("changed", json!({ "what": what })); }
     /// The server ended the session: everything of this account leaves the computer (APP-4).
-    fn gone(&self, why: &str) { self.stop_all(); self.client.forget(); self.store.wipe(); self.seen.lock().unwrap().clear(); self.near_is(json!({ "signed_in": false })); self.o.shell.emit("signed_out", json!({ "why": why })); }
+    fn gone(&self, why: &str) { self.stop_all(); self.client.forget(); self.store.wipe(); self.idle.lock().unwrap().open(now()); self.seen.lock().unwrap().clear(); self.near_is(json!({ "signed_in": false })); self.o.shell.emit("signed_out", json!({ "why": why })); }
     fn hear<T>(&self, r: Res<T>) -> Res<T> { if let Err(e) = &r { if e.code == "signed_out" { self.gone("Your session on this computer has ended"); } } r }
+
+    // ---- the lock of the window ----
+    /// Asks the system when somebody was here last. `touch` comes from the window, for systems that don’t tell.
+    fn locked(&self, touch: bool) -> bool {
+        if !self.client.signed_in() { return false; } let minutes = self.settings().lock_minutes; let mut i = self.idle.lock().unwrap(); let was = i.last;
+        let last = if touch { now() } else { self.o.shell.idle().map(|ms| now() - ms).unwrap_or(i.last) }; let just = i.seen(last, now(), minutes); let r = *i; drop(i);
+        if just { self.lock(); } else if r.last - was > 20_000 { let _ = self.store.put("seen_at", &r.last); } r.locked
+    }
+    fn lock(&self) { self.idle.lock().unwrap().locked = true; let _ = self.store.put("window_locked", &true); self.o.shell.emit("locked", json!({ "on": true })); }
+    fn open(&self) { self.idle.lock().unwrap().open(now()); let _ = self.store.put("window_locked", &false); let _ = self.store.put("seen_at", &now()); self.o.shell.emit("locked", json!({ "on": false })); }
+    fn weak(&self) -> Option<&'static str> { *self.weak.get_or_init(|| self.o.shell.weak()) }
+    /// The platform hears once in a session that the system has no protection, and closes payouts for this computer.
+    fn tell_weak(&self) {
+        if self.weak().is_none() || self.store.get("weak_told").unwrap_or(false) { return; }
+        let r = self.client.post("/v1/auth/device/check", json!({})).and_then(|c| self.client.post("/v1/auth/device/check/finish", json!({ "id": c["id"], "broken": true }))); if r.is_ok() { let _ = self.store.put("weak_told", &true); }
+    }
 
     // ---- requests of the window ----
     pub fn call(self: &Arc<Self>, name: &str, a: &Value) -> Res<Value> {
         let r = self.route(name, a); if let Err(e) = &r { if !["offline", "invalid_input", "cancelled"].contains(&e.code.as_str()) { self.troubles.add(name, &e.code); } } r
     }
     fn route(self: &Arc<Self>, name: &str, a: &Value) -> Res<Value> {
-        let ok = Ok(json!({ "ok": true }));
+        let ok = Ok(json!({ "ok": true })); if !WHILE_LOCKED.contains(&name) && self.locked(false) { return Err(fail("locked", "Agentut is locked. Open it to continue")); }
         match name {
             "state" => Ok(self.state()),
             "sign_in.start" => self.sign_in_start(), "sign_in.check" => self.sign_in_check(), "sign_in.open" => { let u = text(a, "url")?; Ok(json!({ "opened": self.site_url(&u) && self.o.shell.open_browser(&u) })) }
             "sign_out" => { let _ = self.client.post("/v1/auth/logout", json!({ "audience": "app" })); self.gone(""); ok }
-            "api" => self.api(a), "confirm.email" => self.confirm_email(a),
+            "api" => self.api(a), "confirm.email" => { let r = self.confirm_email(a)?; if a["code"].is_string() && self.locked(false) { self.open(); } Ok(r) }
+            "touch" => { self.locked(true); ok } "lock" => { self.lock(); ok } "unlock" => { self.o.shell.confirm("open Agentut")?; self.open(); ok }
             // An address from an answer of an agent opens in the browser, never in the window of the app.
             "link" => { let u = text(a, "url")?; if !u.starts_with("https://") || u.chars().any(char::is_control) { return Err(fail("invalid_input", "This address can’t be opened")); } self.o.shell.open_browser(&u); ok }
             "site" => { let next = text(a, "path")?; if !next.starts_with('/') || next.starts_with("//") { return Err(fail("invalid_input", "This address is not on Agentut")); } let r = self.hear(self.client.post("/v1/auth/browser/start", json!({ "next": next })))?; let u = text(&r, "url")?; if !self.site_url(&u) { return Err(fail("invalid_input", "This address is not on Agentut")); } if a["window"].as_bool() == Some(true) { self.o.shell.open_site(&u) } else { self.o.shell.open_browser(&u); } ok }
@@ -138,7 +162,7 @@ impl Host {
     }
     fn state(&self) -> Value {
         let s = self.settings(); let g = Guard::load(&self.updates_dir()); let size = self.store.size("saved") + self.store.size("packages");
-        json!({ "version": VERSION, "publisher": PUBLISHER, "platform": self.client.device.platform, "computer": self.client.device.name, "signed_in": self.client.signed_in(), "settings": s, "locked": self.o.policy.locked(), "managed_by": self.o.policy.company, "managed": self.o.policy != Policy::default(), "local_agents_allowed": self.o.policy.local_agents != Some(false),
+        json!({ "version": VERSION, "publisher": PUBLISHER, "platform": self.client.device.platform, "computer": self.client.device.name, "signed_in": self.client.signed_in(), "window_locked": self.locked(false), "weak": self.weak(), "settings": s, "locked": self.o.policy.locked(), "managed_by": self.o.policy.company, "managed": self.o.policy != Policy::default(), "local_agents_allowed": self.o.policy.local_agents != Some(false),
             "shortcut_works": *self.shortcut_ok.lock().unwrap(), "other_shortcuts": OTHER_SHORTCUTS, "cache_bytes": size, "update": self.update_state(), "came_back": g.came_back, "too_old": self.too_old(), "working": self.working(), "site": self.o.site, "api": self.o.api, "paused": self.store.get::<Vec<String>>("paused").map(|p| p.len()).unwrap_or(0) })
     }
     fn site_url(&self, u: &str) -> bool { u.strip_prefix(self.o.site.as_str()).is_some_and(|r| r.is_empty() || r.starts_with('/') || r.starts_with('?')) }
@@ -151,7 +175,7 @@ impl Host {
     fn sign_in_check(self: &Arc<Self>) -> Res<Value> {
         let Some((id, secret)) = self.sign_in.lock().unwrap().clone() else { return Err(fail("no_sign_in", "Start the sign-in again")) };
         let r = self.client.post("/v1/auth/device/token", json!({ "id": id, "secret": secret }))?; if r["pending"].as_bool() == Some(true) { return Ok(json!({ "pending": true })); }
-        self.client.enter(&r)?; *self.sign_in.lock().unwrap() = None;
+        self.client.enter(&r)?; *self.sign_in.lock().unwrap() = None; self.open();
         // The key of this computer: its private half never leaves the store of keys.
         let seed = random::<32>(); let k = ed25519_dalek::SigningKey::from_bytes(&seed); self.store.keys().set("device", &seed)?;
         if let Err(e) = self.client.post("/v1/auth/device-key", json!({ "public_key": URL_SAFE_NO_PAD.encode(k.verifying_key().as_bytes()) })) { self.troubles.add("device_key", &e.code); self.store.keys().delete("device"); }
@@ -398,6 +422,7 @@ impl Host {
         let locked = self.o.policy.locked(); let o = a.as_object().ok_or_else(|| fail("invalid_input", "This request can’t be read"))?; if o.keys().any(|k| locked.contains(&k.as_str())) { return Err(fail("managed", "Managed by your company")); }
         let old = self.settings.lock().unwrap().clone(); let mut v = serde_json::to_value(&old)?; for (k, x) in o { v[k.as_str()] = x.clone(); } let new: Settings = serde_json::from_value(v).map_err(|_| fail("invalid_input", "This setting can’t be saved"))?;
         if !(["system", "none"].contains(&new.proxy.as_str()) || ureq::Proxy::new(&new.proxy).is_ok()) { return Err(fail("invalid_input", "Write the address of the proxy as http://host:port")); }
+        if new.lock_minutes > 480 { return Err(fail("invalid_input", "Choose up to 8 hours")); }
         let eff = new.clone().with(&self.o.policy);
         match self.o.shell.use_settings(&eff) { Ok(()) => *self.shortcut_ok.lock().unwrap() = true, Err(e) => { if e.code == "shortcut_taken" && old.shortcut != new.shortcut { let _ = self.o.shell.use_settings(&old.clone().with(&self.o.policy)); } else { *self.shortcut_ok.lock().unwrap() = false; } if o.contains_key("shortcut") || e.code != "shortcut_taken" { return Err(e); } } }
         if old.proxy != new.proxy { self.client.set_proxy(&eff.proxy); } new.save(&self.o.data)?; *self.settings.lock().unwrap() = new; self.changed("settings"); Ok(self.state())
@@ -464,7 +489,7 @@ impl Host {
     /// Called every few seconds and after each message of the platform about this computer.
     pub fn tick(self: &Arc<Self>) {
         if let Err(e) = self.update_check(false) { if e.status != 0 && e.code != "offline" { self.troubles.add("update", &e.code); } } if !self.client.signed_in() { return; }
-        self.news(false);
+        self.locked(false); self.tell_weak(); self.news(false);
         self.send_late(); if !self.client.signed_in() { return self.gone("Your session on this computer has ended"); }
         let ended = self.edit("folders", |l: &mut Vec<Grant>| { let had: Vec<String> = l.iter().filter(|g| g.ended.is_none()).map(|g| g.id.clone()).collect(); refresh(l, now()).then(|| l.iter().filter(|g| g.ended.is_some() && had.contains(&g.id)).map(|g| (g.agent.clone(), g.label.clone())).collect::<Vec<_>>()) });
         if let Some(l) = ended { for (agent, label) in l { self.o.shell.notify(&agent, &format!("The access to “{label}” has ended. Choose the folder again if the agent still needs it"), "/folders"); } self.changed("folders"); }
