@@ -38,6 +38,6 @@ jobs:
         env: { DEMO_DAYS: "20" }
       - run: node scripts/restore-drill.mjs
         env: { DRILL_REPORT: "${{ runner.temp }}/drill.json" }
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with: { name: recovery, path: "${{ runner.temp }}/drill.json", retention-days: 400 }
       - run: echo "Now the copy of the real database, by a person. docs/runbooks/restore.md, part Drill" >> "$GITHUB_STEP_SUMMARY"
