@@ -1,7 +1,7 @@
 import { Controller, Injectable, type OnModuleInit } from '@nestjs/common';
 import { extractText } from './extract.js';
 import type { Request, Response } from 'express';
-import { CONNECTOR_MAP, PLAN_MAP, runBuilder, SCOPE_MAP, settingDefaults, TOOL_MAP, toolsFor, usd, withoutAccount, type AgentInput, type Manifest, type PlanId, type Region } from '@agentut/shared';
+import { CONNECTOR_MAP, PLAN_MAP, runBuilder, SCOPE_MAP, settingDefaults, takesInstructions, TOOL_MAP, toolsFor, usd, withoutAccount, type AgentInput, type Manifest, type PlanId, type Region } from '@agentut/shared';
 import { z } from 'zod';
 import { Api, cursorOf, page, readCursor, uuid } from '../core/api.js';
 import { Audit } from '../core/audit.js';
@@ -167,7 +167,7 @@ export class Runs implements OnModuleInit {
       const [a, b] = await Promise.all([this.content.get(r.region, r.owner, x.input_ref), this.content.get(r.region, r.owner, x.output_ref)]); if (a?.task && b?.text) history.push({ role: 'user', content: a.task }, { role: 'assistant', content: b.text });
     }
     const tz = (await this.db.s.one('select timezone from users where id = $1', [r.run.user_id]))?.timezone ?? 'UTC';
-    return { task: input.task, settings: r.settings, instructions: [r.man.instructions ?? '', ...(r.man.knowledge ?? []).map((k) => `<file name=${JSON.stringify(k.name)}>\n${k.text}\n</file>`)].join('\n\n'), own_instructions: r.man.customization === 'closed' ? '' : r.inst?.own_instructions, now: r.run.started_at?.toISOString() ?? this.clock.now().toISOString(), timezone: tz, history, untrusted: input.data ? JSON.stringify(input.data).slice(0, 70_000) : undefined };
+    return { task: input.task, settings: r.settings, instructions: [r.man.instructions ?? '', ...(r.man.knowledge ?? []).map((k) => `<file name=${JSON.stringify(k.name)}>\n${k.text}\n</file>`)].join('\n\n'), own_instructions: takesInstructions(r.man.customization) ? r.inst?.own_instructions : '', now: r.run.started_at?.toISOString() ?? this.clock.now().toISOString(), timezone: tz, history, untrusted: input.data ? JSON.stringify(input.data).slice(0, 70_000) : undefined };
   }
   private async builder(r: Rc, input: any): Promise<string> {
     let seq = 0; const limit = this.clockOf(r);
@@ -253,6 +253,7 @@ export class Runs implements OnModuleInit {
     const l = r.lic; if (!l) return; const order = l.last_order_id ?? l.first_order_id; const charge = ok || (run.status === 'cancelled' && !!run.started_at); // work that was done and then stopped by the buyer is counted
     if (run.credits_reserved > 0) {
       const cents = run.credits_reserved; await t.q('update runs set credits_reserved = 0, credits_spent = $2, charged = $3 where id = $1', [run.id, ok ? cents : 0, ok]);
+      if (ok && !r.agent.resale) { const spent = await this.ledger.postOwnUsage(t, { runId: run.id, userId: run.org_id ?? run.user_id, reserved: cents, costMicros: run.cost_micros }); await t.q('update runs set credits_spent = $2 where id = $1', [run.id, spent]); return; }
       if (ok) { await this.ledger.postUsage(t, { runId: run.id, userId: run.org_id ?? run.user_id, supplierId: r.agent.supplier_id, agentId: run.agent_id, cents, costMicros: Math.min(run.cost_micros, cents * 10_000) }); return; }
       await this.ledger.releaseCredits(t, run.id);
     } else if (!charge && run.charged) { await t.q('update licenses set runs_used = greatest(0, runs_used - 1) where id = $1', [l.id]); await t.q('update runs set charged = false where id = $1', [run.id]); }

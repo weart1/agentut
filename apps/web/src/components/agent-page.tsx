@@ -9,7 +9,7 @@ import { track } from './cookies';
 import { ReportButton } from './report';
 
 const TABS = [['overview', 'Overview'], ['access', 'Access'], ['reviews', 'Reviews'], ['versions', 'Versions'], ['terms', 'Terms']] as const;
-const DEVICE: Record<string, string> = { web: 'Web', ios: 'iPhone', android: 'Android', macos: 'Mac', windows: 'Windows' }; const LEVEL: Record<string, string> = { none: 'Works as it is, without settings', parameters: 'You choose settings and add your own notes', instructions: 'You can also write your own instructions', full: 'Settings, instructions and your own knowledge files' };
+const DEVICE: Record<string, string> = { web: 'Web', ios: 'iPhone', android: 'Android', macos: 'Mac', windows: 'Windows' }; const LEVEL: Record<string, string> = { closed: 'Works as it is, without settings', parameters: 'You choose the settings below', advanced: 'You also add your own instructions and files', open_copy: 'You can make your own version and change everything in it' };
 export const priceOf = (p: any, period: 'month' | 'year') => (period === 'year' && p.price_year ? p.price_year : p.price_month) ?? 0;
 
 export function AgentPage({ a }: { a: any }) {
@@ -77,6 +77,7 @@ function Details({ a, tab, go, plan }: { a: any; tab: string; go: (t: string) =>
         <section><h2 className="mb-3 text-block font-bold">Support</h2><Facts items={[['Channel', 'Chat on Agentut'], ['Usual reply', a.support.reply_seconds ? fmtDuration(a.support.reply_seconds) : 'Not enough data yet'], ['Answers on time', a.support.on_time !== null && `${Math.round(a.support.on_time * 100)}%`], ['Terms', a.support.terms]]} /></section>
         <section><h2 className="mb-3 text-block font-bold">Money</h2><ul className="flex list-disc flex-col gap-1.5 pl-5 text-sm"><li>You buy from Digital Demons LLC. The supplier of the agent is {a.supplier.name}.</li>{plan?.model !== 'one_time' && <li>A subscription renews until you cancel. Two clicks are enough.</li>}<li>A run that failed because of the agent is not charged.</li><li><A href="/legal/refunds">Refund policy</A> · <A href="/legal/terms">Terms of service</A></li></ul></section>
         <section><h2 className="mb-3 text-block font-bold">Seller of the agent</h2><Facts items={[['Name', a.seller.name], ['Kind', a.seller.trader ? 'Trader: consumer protection laws apply' : 'Private person, not a trader'], ['Country', a.seller.country], ['Address', a.seller.address], ['Phone', a.seller.phone], ['Email', a.seller.email], a.seller.registration_no && ['Registration', a.seller.registration_no]]} /></section>
+        {a.customization === 'open_copy' && <p className="text-sm">{a.resale_allowed ? 'You may copy this agent, change it and sell your version.' : 'You may copy this agent and change it. Only you or your company can use the copy, and it can’t be sold.'}</p>}
         <p className="text-sm">{a.resale_allowed ? 'You may use the results for your clients.' : 'The license is for you or your company. You can’t resell the agent.'}</p>
       </div></TabPanel>}
     </div>

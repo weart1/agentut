@@ -56,12 +56,12 @@ export class Orders implements OnModuleInit {
     const price = i.period === 'year' ? plan.price_year ?? null : plan.price_month;
     if (!renewal) {
       if (agent.status !== 'selling' || agent.supplier_status !== 'active') throw conflict('not_for_sale', 'This agent is not for sale right now');
-      if (agent.private_org_id && agent.private_org_id !== i.org_id) throw notFound('This agent');
+      if ((agent.private_org_id && agent.private_org_id !== i.org_id) || (agent.only_user_id && agent.only_user_id !== ctx.userId)) throw notFound('This agent');
       if (await killReason(t, { agent: agent.id, version: agent.live_version_id, supplier: agent.supplier_id })) throw conflict('stopped', 'This agent is stopped while we check it');
       if (!agent.sale_countries.includes(country)) throw conflict('country_closed', `This agent is not sold in ${COUNTRY_MAP.get(country)?.name ?? country} yet`);
       if (agent.eu_blocked && regionOf(country) === 'eu') throw conflict('country_closed', 'This agent is not sold in Europe yet');
       if (agent.dispute_state === 'stopped') throw conflict('not_for_sale', 'New sales of this supplier are paused');
-      if (ctx.suppliers.some((s) => s.id === agent.supplier_id)) throw forbidden('You can’t buy your own agent. Use the test mode in the lab');
+      if (agent.resale && ctx.suppliers.some((s) => s.id === agent.supplier_id)) throw forbidden('You can’t buy your own agent. Use the test mode in the lab');
     }
     if (price === null || (i.period === 'year' && !['subscription', 'per_seat'].includes(plan.model))) throw bad('no_yearly', 'This plan has no yearly price');
     let one = price ?? 0;

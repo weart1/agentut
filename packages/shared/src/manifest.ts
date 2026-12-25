@@ -27,6 +27,9 @@ export const permissionSchema = z.object({
 
 export const CUSTOMIZATION_LEVELS = ['closed', 'parameters', 'advanced', 'open_copy'] as const;
 export type CustomizationLevel = (typeof CUSTOMIZATION_LEVELS)[number];
+/** From the third level a buyer adds own instructions and files with knowledge (INS-3). */
+export const takesInstructions = (level: string | null | undefined) => level === 'advanced' || level === 'open_copy';
+export const takesFiles = (m: { customization?: string; permissions: { scope: string }[] }) => takesInstructions(m.customization) || m.permissions.some((p) => p.scope.startsWith('knowledge.'));
 
 export const manifestSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]{2,60}$/, 'Use lowercase letters, digits and hyphens'),

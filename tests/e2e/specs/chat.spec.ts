@@ -1,3 +1,4 @@
+import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { call, fresh, open, saved } from '../lib';
 
@@ -26,4 +27,10 @@ test('a conversation of other people doesn’t open', async ({ browser }) => {
 test('an offer for custom work is accepted once and paid through the platform', async ({ browser }) => {
   const { buyer, seller } = await pair(browser, 'Could you add our price list to it?'); await seller.getByRole('button', { name: 'Send offer' }).click(); const d = seller.getByRole('dialog'); await d.getByLabel('Title').fill('Add the price list'); await d.getByLabel('What you will do').fill('Load the price list and check ten answers'); await d.getByLabel('Sum').fill('120'); await d.getByLabel(/^Days/).fill('5'); await d.getByRole('button', { name: 'Send offer' }).click(); await expect(seller.getByText('The offer is sent')).toBeVisible();
   await expect(log(buyer).getByText('Add the price list')).toBeVisible(); await expect(log(buyer).getByText(/\$120/).first()).toBeVisible(); await log(buyer).getByRole('button', { name: /^Accept/ }).dblclick(); await expect(buyer).toHaveURL(/\/(checkout|pay|orders|projects)/); const { items } = await call(buyer, 'GET', '/v1/orders'); expect(items.filter((o: any) => o.total_cents >= 12_000).length).toBeLessThanOrEqual(1);
+});
+test('a whole conversation works with the keyboard and a screen reader hears new messages (CHAT-11)', async ({ browser }) => {
+  const { buyer, seller, id } = await pair(browser, 'Can I write without a mouse?'); await buyer.goto('/messages'); const to = async (what: () => Promise<boolean>, key = 'Tab') => { for (let n = 0; n < 60; n++) { if (await what()) return; await buyer.keyboard.press(key); } throw new Error('The keyboard does not reach it'); };
+  await to(() => buyer.evaluate((x) => (document.activeElement as HTMLAnchorElement | null)?.href?.endsWith(x) ?? false, id)); await buyer.keyboard.press('Enter'); await expect(buyer).toHaveURL(new RegExp(id)); await to(() => buyer.evaluate(() => document.activeElement?.tagName === 'TEXTAREA')); await buyer.keyboard.type('Written with the keyboard'); await buyer.keyboard.press('Enter'); await expect(log(seller).getByText('Written with the keyboard')).toBeVisible();
+  await buyer.keyboard.type('Two'); await buyer.keyboard.press('Shift+Enter'); await buyer.keyboard.type('lines'); await expect(buyer.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Two\nlines'); await write(seller, 'I hear you'); await expect(log(buyer).getByText('I hear you')).toBeVisible(); /* the role "log" is read aloud politely by itself */
+  const bad = (await new AxeBuilder({ page: buyer }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()).violations; expect(bad.map((v) => v.id)).toEqual([]);
 });

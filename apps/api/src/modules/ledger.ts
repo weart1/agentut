@@ -6,6 +6,8 @@ import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
 import { setting } from './common.js';
 
+/** What one task of an own version costs: the cost and 15%, at least one cent and never more than was reserved. */
+export const ownRunPrice = (costCents: number, max = Infinity) => Math.min(max, Math.max(1, Math.ceil(costCents * 1.15)));
 export interface Line { account: string; owner?: string | null; debit?: number; credit?: number }
 export interface Posting { kind: string; ref?: [string, string]; supplier?: string | null; order?: string | null; memo?: string; dedupe?: string; reverses?: number; lines: Line[]; micros?: boolean }
 
@@ -94,6 +96,12 @@ export class Ledger implements OnModuleInit {
     const days = await this.holdDays(p.supplierId, t);
     await t.insert('sale_holds', { run_id: p.runId, supplier_id: p.supplierId, agent_id: p.agentId, channel: 'credits', gross_cents: p.cents, tax_cents: 0, fee_cents: fee, run_reserve_cents: cost, commission_cents: s.commission, supplier_cents: s.supplier, rate_bps: rate, available_at: this.clock.in(days * DAY), reserve_released: true });
     await this.addSales(t, p.supplierId, p.cents);
+  }
+  /** An own version of an agent under a licence without resale: its author pays what the task has cost and 15%, nobody earns. The rest of the reserved sum goes back. */
+  async postOwnUsage(t: Tx, p: { runId: string; userId: string; reserved: number; costMicros: number }): Promise<number> {
+    const cost = Math.min(p.reserved, microsToCents(p.costMicros)); const cents = ownRunPrice(cost, p.reserved); let back = p.reserved - cents; const parts = await t.q("select l.account, (l.debit / $2)::int as cents from ledger_lines l join ledger_tx x on x.id = l.tx_id where x.dedupe_key = $1 and l.account <> 'credits.reserved' order by l.id desc", [`reserve:${p.runId}`, MICROS_PER_CENT]);
+    const returned: Line[] = []; for (const l of parts) { const n = Math.min(back, l.cents); if (n > 0) returned.push({ account: l.account, owner: p.userId, credit: n }); back -= n; }
+    await this.post(t, { kind: 'own_usage', ref: ['run', p.runId], dedupe: `usage:${p.runId}`, lines: [{ account: 'credits.reserved', owner: p.userId, debit: p.reserved }, ...returned, ...(cost ? [{ account: 'provider.payable', credit: cost }] : []), { account: 'income.commission', credit: cents - cost }] }); return cents;
   }
   /** Model and sandbox cost of a run that belongs to a subscription, a trial or a failed attempt. */
   async postRunCost(t: Tx, p: { runId: string; orderId: string | null; supplierId: string; micros: number; payer: 'reserve' | 'supplier' | 'platform' }) {

@@ -54,7 +54,7 @@ export class Catalog implements OnModuleInit {
   }
   async cards(t: Tx, ids: string[]) {
     if (!ids.length) return [];
-    const rows = await t.q(`select ${CARD}, p.any_trial ${FROM} where a.id = any($1) and a.status = 'selling' and a.private_org_id is null`, [ids]);
+    const rows = await t.q(`select ${CARD}, p.any_trial ${FROM} where a.id = any($1) and a.status = 'selling' and a.open_to_all`, [ids]);
     return ids.map((id) => rows.find((r) => r.id === id)).filter(Boolean).map((r) => this.card(r));
   }
 
@@ -62,7 +62,7 @@ export class Catalog implements OnModuleInit {
   private words(q: string): string[] { return [...new Set((q.toLowerCase().match(/[a-z0-9]{2,}/g) ?? []).filter((w) => !STOP.has(w)))].slice(0, 12); }
 
   async search(ctx: Ctx | null, f: CatalogQuery) {
-    const words = f.q ? this.words(f.q) : []; const p: unknown[] = []; const w: string[] = ["a.status = 'selling'", "s.status = 'active'", "(a.private_org_id is null or a.private_org_id = any($1))"]; p.push(ctx?.orgs.map((o) => o.id) ?? []);
+    const words = f.q ? this.words(f.q) : []; const p: unknown[] = []; const w: string[] = ["a.status = 'selling'", "s.status = 'active'", "(a.open_to_all or a.private_org_id = any($1) or a.only_user_id = $2)"]; p.push(ctx?.orgs.map((o) => o.id) ?? [], ctx?.userId ?? null);
     const add = (sql: string, v: unknown) => { p.push(v); w.push(sql.replaceAll('?', `$${p.length}`)); };
     if (ctx && regionOf(ctx.country) === 'eu') w.push('not a.eu_blocked');
     if (f.category) add('a.category = ?', f.category);
@@ -98,7 +98,7 @@ export class Catalog implements OnModuleInit {
   /** One marked advertisement per page of at least eight cards, inside a daily budget (CAT-8). */
   private async ad(f: CatalogQuery, shown: string[]) {
     if (f.limit < 8 || !(await switchedOn(this.db.s, 'campaigns'))) return null;
-    const r = await this.db.s.one(`select ${CARD}, p.any_trial, c.id as campaign ${FROM} join campaigns c on c.agent_id = a.id where a.status = 'selling' and s.status = 'active' and a.private_org_id is null and c.status = 'active' and (c.spent_on is distinct from app_now()::date or c.spent_today_cents + c.click_cents <= c.daily_budget_cents) and ($1::text is null or a.category = $1) and not (a.id = any($2)) order by random() limit 1`, [f.category ?? null, shown]);
+    const r = await this.db.s.one(`select ${CARD}, p.any_trial, c.id as campaign ${FROM} join campaigns c on c.agent_id = a.id where a.status = 'selling' and s.status = 'active' and a.open_to_all and c.status = 'active' and (c.spent_on is distinct from app_now()::date or c.spent_today_cents + c.click_cents <= c.daily_budget_cents) and ($1::text is null or a.category = $1) and not (a.id = any($2)) order by random() limit 1`, [f.category ?? null, shown]);
     if (!r) return null;
     await this.db.s.q('update campaigns set impressions = impressions + 1 where id = $1', [r.campaign]);
     return this.card(r, r.campaign);
@@ -116,16 +116,16 @@ export class Catalog implements OnModuleInit {
 
   async detail(ctx: Ctx | null, key: string) {
     const isId = uuid.safeParse(key).success; const t = this.db.s;
-    const a = await t.one(`select ${CARD}, p.any_trial, a.description, a.examples, a.limitations, a.support_terms, a.age_min, a.sale_countries, a.eu_blocked, a.private_org_id, a.video_url, a.screenshots, a.status_reason, a.live_version_id, a.updated_at,
+    const a = await t.one(`select ${CARD}, p.any_trial, a.description, a.examples, a.limitations, a.support_terms, a.age_min, a.sale_countries, a.eu_blocked, a.private_org_id, a.only_user_id, a.video_url, a.screenshots, a.status_reason, a.live_version_id, a.updated_at,
       v.manifest, v.version, v.reviewed_at, v.released_at as version_date, s.legal_name, s.kind as supplier_kind, s.country as supplier_country, s.address, s.phone, s.contact_email, s.registration_no, s.trader, s.reply_seconds_avg, s.reply_on_time, s.created_at as supplier_since ${FROM} where a.${isId ? 'id' : 'slug'} = $1`, [key]);
-    if (!a || !['selling', 'sales_stopped', 'suspended'].includes(a.status) || !a.manifest || (a.private_org_id && !ctx?.orgs.some((o) => o.id === a.private_org_id))) throw notFound('This agent');
+    if (!a || !['selling', 'sales_stopped', 'suspended'].includes(a.status) || !a.manifest || (a.private_org_id && !ctx?.orgs.some((o) => o.id === a.private_org_id)) || (a.only_user_id && a.only_user_id !== ctx?.userId)) throw notFound('This agent');
     const m = a.manifest as Manifest; const orgs = ctx?.orgs.map((o) => o.id) ?? [];
     const [plans, versions, mine, fav, kill, similar, stars] = await Promise.all([
       t.q('select * from plans where agent_id = $1 and active order by position, price_month', [a.id]),
       t.q("select version, changelog, released_at, new_access, status from agent_versions where agent_id = $1 and status in ('released','rolled_back') order by released_at desc nulls last limit 20", [a.id]),
       ctx ? t.one("select l.id as license_id, l.status, l.period_end, i.id as installation_id from licenses l left join installations i on i.license_id = l.id and i.removed_at is null and i.user_id = $2 where l.agent_id = $1 and l.status in ('trial','active','past_due','paused') and (l.user_id = $2 or l.org_id = any($3)) order by l.created_at desc limit 1", [a.id, ctx.userId, orgs]) : null,
       ctx ? t.one('select 1 from favorites where user_id = $1 and agent_id = $2', [ctx.userId, a.id]) : null, killReason(t, { agent: a.id, version: a.live_version_id, supplier: a.supplier_id }),
-      t.q(`select ${CARD}, p.any_trial ${FROM} where a.category = $1 and a.id <> $2 and a.status = 'selling' and s.status = 'active' and a.private_org_id is null order by a.rating desc nulls last, a.installs desc limit 3`, [a.category, a.id]),
+      t.q(`select ${CARD}, p.any_trial ${FROM} where a.category = $1 and a.id <> $2 and a.status = 'selling' and s.status = 'active' and a.open_to_all order by a.rating desc nulls last, a.installs desc limit 3`, [a.category, a.id]),
       t.q('select rating, count(*)::int as n from reviews where agent_id = $1 and hidden_at is null and counted group by rating', [a.id]),
     ]);
     const tests = ctx ? await t.q('select * from price_tests where plan_id = any($1) and active', [plans.map((x) => x.id)]) : [];
@@ -150,7 +150,7 @@ export class Catalog implements OnModuleInit {
   }
 
   async categories() {
-    const n = await this.db.s.q("select a.category, count(*)::int as n from agents a join suppliers s on s.id = a.supplier_id where a.status = 'selling' and s.status = 'active' and a.private_org_id is null group by a.category");
+    const n = await this.db.s.q("select a.category, count(*)::int as n from agents a join suppliers s on s.id = a.supplier_id where a.status = 'selling' and s.status = 'active' and a.open_to_all group by a.category");
     const rows = await this.db.s.q('select * from categories where not hidden order by position');
     return rows.map((r) => { const c = CATEGORY_MAP.get(r.slug); return { slug: r.slug, name: r.name, kind: r.kind, icon: c?.icon ?? 'spark', tone: c?.tone ?? 'blue', tasks: c?.tasks ?? [], connections: c?.connections ?? [], rule: c?.rule ?? null, sensitive: c?.sensitive ?? false, agents: n.find((x) => x.category === r.slug)?.n ?? 0 }; });
   }
@@ -209,7 +209,7 @@ export class CatalogController {
   search(@C() ctx: Ctx | null, @In() i: { query: CatalogQuery }) { return this.cat.search(ctx, i.query); }
   @Api({ m: 'GET', path: '/v1/agents/suggest', access: 'public', summary: 'Search suggestions', query: z.object({ q: z.string().min(2).max(80) }), limit: 240 })
   async suggest(@In() i: any) {
-    const q = i.query.q.toLowerCase(); const rows = await this.db.s.q("select a.slug, a.name, a.icon, a.cover from agents a join suppliers s on s.id = a.supplier_id where a.status = 'selling' and s.status = 'active' and a.private_org_id is null and (a.name ilike $1 or a.name % $2) order by similarity(a.name, $2) desc limit 5", [`%${q.replace(/[%_\\]/g, '')}%`, q]);
+    const q = i.query.q.toLowerCase(); const rows = await this.db.s.q("select a.slug, a.name, a.icon, a.cover from agents a join suppliers s on s.id = a.supplier_id where a.status = 'selling' and s.status = 'active' and a.open_to_all and (a.name ilike $1 or a.name % $2) order by similarity(a.name, $2) desc limit 5", [`%${q.replace(/[%_\\]/g, '')}%`, q]);
     const tasks = CATEGORIES.flatMap((c) => c.tasks.map((x) => ({ text: x, category: c.slug }))).filter((x) => x.text.toLowerCase().includes(q)).slice(0, 4);
     return { agents: rows, tasks, categories: CATEGORIES.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 3).map((c) => ({ slug: c.slug, name: c.name })) };
   }
@@ -271,10 +271,10 @@ export class CatalogController {
   async storefront(@C() ctx: Ctx | null) {
     const s = await this.db.s.one("select * from storefront where status = 'published' or (status = 'scheduled' and publish_at <= app_now()) order by version desc limit 1");
     const picks = await this.db.s.q('select list, agent_id from storefront_picks order by list, position'); const eu = ctx && regionOf(ctx.country) === 'eu';
-    const rows = picks.length ? await this.db.s.q(`select ${CARD}, p.any_trial ${FROM} where a.id = any($1) and a.status = 'selling' and s.status = 'active' and a.private_org_id is null ${eu ? 'and not a.eu_blocked' : ''}`, [picks.map((p) => p.agent_id)]) : [];
+    const rows = picks.length ? await this.db.s.q(`select ${CARD}, p.any_trial ${FROM} where a.id = any($1) and a.status = 'selling' and s.status = 'active' and a.open_to_all ${eu ? 'and not a.eu_blocked' : ''}`, [picks.map((p) => p.agent_id)]) : [];
     const byId = new Map(rows.map((r) => [r.id, this.cat.card(r)])); const lists: Record<string, any[]> = {};
     for (const p of picks) { const c = byId.get(p.agent_id); if (c) (lists[p.list] ??= []).push(c); }
-    const total = await this.db.s.one("select count(*)::int as agents, count(distinct supplier_id)::int as suppliers from agents where status = 'selling' and private_org_id is null");
+    const total = await this.db.s.one("select count(*)::int as agents, count(distinct supplier_id)::int as suppliers from agents where status = 'selling' and open_to_all");
     return { blocks: s?.blocks ?? [], lists, categories: await this.cat.categories(), totals: total };
   }
 }
