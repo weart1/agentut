@@ -27,7 +27,7 @@ time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
 # The TLS of the system: it knows the certificates that a company installed on its computers.
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
 uuid = { version = "1", features = ["v4"] }
-wasmi = "1"
+wasmi = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
