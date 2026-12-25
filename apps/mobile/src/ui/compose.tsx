@@ -1,4 +1,4 @@
-import { asksOffPlatformPayment, findSecret } from '@agentut/shared';
+import { asksOffPlatformPayment, findSecret } from '@agentut/shared/phone';
 import { useCallback, useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { useNet } from '../lib/app';

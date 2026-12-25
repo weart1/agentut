@@ -1,4 +1,4 @@
-import { usd } from '@agentut/shared';
+import { usd } from '@agentut/shared/phone';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Linking } from 'react-native';

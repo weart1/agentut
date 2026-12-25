@@ -1,4 +1,4 @@
-import { fmtDate, usd } from '@agentut/shared';
+import { fmtDate, usd } from '@agentut/shared/phone';
 import { useRouter } from 'expo-router';
 import { useMine, useSession } from '../lib/app';
 import { NetNote } from '../ui/agent';

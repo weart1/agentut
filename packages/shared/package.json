@@ -13,6 +13,10 @@
     "./pack": {
       "types": "./dist/pack.d.ts",
       "default": "./dist/pack.js"
+    },
+    "./phone": {
+      "types": "./dist/phone.d.ts",
+      "default": "./dist/phone.js"
     }
   },
   "scripts": {

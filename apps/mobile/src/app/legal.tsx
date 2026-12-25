@@ -1,4 +1,4 @@
-import { fmtDate } from '@agentut/shared';
+import { fmtDate } from '@agentut/shared/phone';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useApi } from '../lib/app';
 import { Line, Lines, Load, Screen, T } from '../ui';

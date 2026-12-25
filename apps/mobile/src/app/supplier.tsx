@@ -1,4 +1,4 @@
-import { fmtDate, usd } from '@agentut/shared';
+import { fmtDate, usd } from '@agentut/shared/phone';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';

@@ -1,4 +1,4 @@
-import { ASKS, CONNECTOR_MAP, withoutAccount } from '@agentut/shared';
+import { ASKS, CONNECTOR_MAP, withoutAccount } from '@agentut/shared/phone';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';

@@ -1,4 +1,4 @@
-import { fmtAgo } from '@agentut/shared';
+import { fmtAgo } from '@agentut/shared/phone';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';

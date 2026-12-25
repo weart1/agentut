@@ -1,4 +1,4 @@
-import { fmtDate } from '@agentut/shared';
+import { fmtDate } from '@agentut/shared/phone';
 import { useState } from 'react';
 import { useMine, useSession } from '../lib/app';
 import { client } from '../lib/core';

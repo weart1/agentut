@@ -1,4 +1,4 @@
-import { fmtDate } from '@agentut/shared';
+import { fmtDate } from '@agentut/shared/phone';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { AppState } from 'react-native';

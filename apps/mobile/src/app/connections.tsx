@@ -1,4 +1,4 @@
-import { fmtAgo } from '@agentut/shared';
+import { fmtAgo } from '@agentut/shared/phone';
 import { again, useMine, useSession } from '../lib/app';
 import { client } from '../lib/core';
 import { NetNote } from '../ui/agent';

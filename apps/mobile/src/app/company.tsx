@@ -1,4 +1,4 @@
-import { fmtDate, usd } from '@agentut/shared';
+import { fmtDate, usd } from '@agentut/shared/phone';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useMe, useMine, useSession } from '../lib/app';

@@ -1,4 +1,4 @@
-import { fmtAgo, fmtDateTime, priceLabel, usd } from '@agentut/shared';
+import { fmtAgo, fmtDateTime, priceLabel, usd } from '@agentut/shared/phone';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';

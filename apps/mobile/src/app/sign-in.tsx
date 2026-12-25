@@ -1,4 +1,4 @@
-import { COUNTRIES } from '@agentut/shared';
+import { COUNTRIES } from '@agentut/shared/phone';
 import { Image } from 'expo-image';
 import { getLocales } from 'expo-localization';
 import { useLocalSearchParams, useRouter } from 'expo-router';

@@ -1,4 +1,4 @@
-import { ASKS, fmtDate, usd, withoutAccount } from '@agentut/shared';
+import { ASKS, fmtDate, usd, withoutAccount } from '@agentut/shared/phone';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Linking, ScrollView } from 'react-native';

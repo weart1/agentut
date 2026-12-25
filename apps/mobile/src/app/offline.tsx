@@ -1,4 +1,4 @@
-import { fmtAgo } from '@agentut/shared';
+import { fmtAgo } from '@agentut/shared/phone';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useNet, useQueue, useSession } from '../lib/app';

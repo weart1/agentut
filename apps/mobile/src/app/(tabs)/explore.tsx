@@ -1,4 +1,4 @@
-import { CATEGORIES } from '@agentut/shared';
+import { CATEGORIES } from '@agentut/shared/phone';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ScrollView, useWindowDimensions, View } from 'react-native';

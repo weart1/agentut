@@ -1,4 +1,4 @@
-import { fmtAgo } from '@agentut/shared';
+import { fmtAgo } from '@agentut/shared/phone';
 import { useEffect, useState } from 'react';
 import * as Passkeys from 'react-native-passkeys';
 import { useMine, useSession } from '../lib/app';

@@ -1,4 +1,4 @@
-import { asksOffPlatformPayment, fmtDate, fmtTime } from '@agentut/shared';
+import { asksOffPlatformPayment, fmtDate, fmtTime } from '@agentut/shared/phone';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
