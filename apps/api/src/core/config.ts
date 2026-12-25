@@ -15,6 +15,8 @@ const schema = z.object({
   DATABASE_SERVICE_URL: z.string().default('postgres://agentut_service:service_dev@localhost:5432/agentut'),
   DATABASE_VAULT_URL: z.string().default('postgres://agentut_vault:vault_dev@localhost:5432/agentut'),
   DATABASE_ADMIN_URL: z.string().default('postgres://postgres:postgres@localhost:5432/postgres'),
+  /** Administrators of the content databases, when these live on other servers. Only scripts/db.ts needs them. */
+  CONTENT_US_ADMIN_URL: z.string().optional(), CONTENT_EU_ADMIN_URL: z.string().optional(),
   CONTENT_DB_US: z.string().default('postgres://agentut_service:service_dev@localhost:5432/agentut_content_us'),
   CONTENT_DB_EU: z.string().default('postgres://agentut_service:service_dev@localhost:5432/agentut_content_eu'),
   /** 32 bytes, base64. In production the wrapping key stays in KMS and this value is not set. */
@@ -56,8 +58,13 @@ const schema = z.object({
   RUN_WORKERS: z.coerce.number().default(4),
   /** How long a stopping process waits for the work it has already taken. What is not finished goes to another worker. */
   DRAIN_SECONDS: z.coerce.number().default(5),
-  /** How many proxies stand in front of the API. The address of a person is taken from the last trusted one. */
-  TRUST_PROXY: z.coerce.number().int().min(0).default(1),
+  /**
+   * How many proxies stand in front of the API, or 'private': every proxy with an address of a private network is ours.
+   * The address of a person is the first one that is not ours, counted from the server.
+   */
+  TRUST_PROXY: z.union([z.literal('private'), z.coerce.number().int().min(0)]).default(1),
+  /** The header where our own entry writes the country of a person. Any other header could come from the person. */
+  COUNTRY_HEADER: z.string().default('x-client-country'),
   INLINE_WORKER: bool.default(true),
   /** Shows sign-in codes on the page. Refused in production. */
   DEV_LOGIN: bool.default(false),

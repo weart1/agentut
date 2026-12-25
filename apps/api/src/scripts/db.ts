@@ -9,18 +9,30 @@ import { config } from '../core/config.js';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = here.includes('/dist/') ? join(here, '../..') : join(here, '../..');
 const dbName = (url: string) => new URL(url).pathname.slice(1);
-const withDb = (name: string) => { const u = new URL(config.DATABASE_ADMIN_URL); u.pathname = `/${name}`; return u.toString(); };
+const MAIN = dbName(config.DATABASE_URL); const US = dbName(config.CONTENT_DB_US); const EU = dbName(config.CONTENT_DB_EU);
+/** The administrator of the server that holds this database. The content of the EU lives on a server in the EU. */
+const adminOf = (name: string) => (name === US && config.CONTENT_US_ADMIN_URL) || (name === EU && config.CONTENT_EU_ADMIN_URL) || config.DATABASE_ADMIN_URL;
+const withDb = (name: string) => { const u = new URL(adminOf(name)); u.pathname = `/${name}`; return u.toString(); };
 
 async function using<T>(url: string, fn: (c: pg.Client) => Promise<T>): Promise<T> { const c = new pg.Client({ connectionString: url }); await c.connect(); try { return await fn(c); } finally { await c.end(); } }
 
-async function roles(c: pg.Client) {
-  for (const [url, extra] of [[config.DATABASE_URL, 'nobypassrls'], [config.DATABASE_SERVICE_URL, 'nobypassrls'], [config.DATABASE_VAULT_URL, 'nobypassrls']] as const) {
+/** Roles start without special rights. An administrator of a managed server may not even mention some of them, so the result is checked instead. */
+async function roles(c: pg.Client, urls: string[]) {
+  for (const url of urls) {
     const u = new URL(url); const name = u.username; const pass = decodeURIComponent(u.password).replace(/'/g, "''");
     if (!/^[a-z_]+$/.test(name)) throw new Error('Bad role name');
     await c.query(`do $$ begin if not exists (select 1 from pg_roles where rolname = '${name}') then create role ${name} login; end if; end $$`);
-    await c.query(`alter role ${name} with login nosuperuser nocreatedb nocreaterole ${extra} password '${pass}'`);
+    await c.query(`alter role ${name} with login password '${pass}'`);
+    const r = (await c.query('select rolsuper or rolbypassrls or rolcreatedb or rolcreaterole or rolreplication as strong from pg_roles where rolname = $1', [name])).rows[0]; if (r.strong) await c.query(`alter role ${name} with nosuperuser nobypassrls nocreatedb nocreaterole noreplication`);
   }
 }
+/**
+ * Row rules bind the owner of a table too, and on a managed server the owner is no superuser. Without this rule the owner
+ * could not prepare data, and the function that links the journal into a chain would not see the previous row.
+ */
+const OWNER = `do $$ declare t record; begin for t in select n.nspname as s, c.relname as r from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where c.relkind = 'r' and c.relforcerowsecurity and c.relowner = current_user::regrole and not exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'owner_all')
+  loop execute format('create policy owner_all on %I.%I to %I using (true) with check (true)', t.s, t.r, current_user); end loop; end $$`;
 async function migrate(name: string, dir: string) {
   await using(withDb(name), async (c) => {
     await c.query('create table if not exists schema_migrations (name text primary key, at timestamptz not null default now())');
@@ -28,7 +40,7 @@ async function migrate(name: string, dir: string) {
     for (const f of readdirSync(dir).filter((x) => x.endsWith('.sql')).sort()) {
       if (done.has(f)) continue;
       await c.query('begin');
-      try { await c.query(readFileSync(join(dir, f), 'utf8')); await c.query('insert into schema_migrations (name) values ($1)', [f]); await c.query('commit'); }
+      try { await c.query(readFileSync(join(dir, f), 'utf8')); await c.query(OWNER); await c.query('insert into schema_migrations (name) values ($1)', [f]); await c.query('commit'); }
       catch (e) { await c.query('rollback'); throw new Error(`${name}/${f}: ${(e as Error).message}`); }
     }
   });
@@ -59,19 +71,20 @@ async function reference(name: string) {
   });
 }
 export async function setup(reset: boolean) {
-  const main = dbName(config.DATABASE_URL); const content = [dbName(config.CONTENT_DB_US), dbName(config.CONTENT_DB_EU)];
+  const names = [MAIN, US, EU];
   if (reset && process.env.NODE_ENV === 'production') throw new Error('Reset is not available in production');
-  await using(config.DATABASE_ADMIN_URL, async (c) => {
-    await roles(c);
-    for (const n of [main, ...content]) {
+  for (const server of new Set(names.map(adminOf))) await using(server, async (c) => {
+    // A server with letters and files of people knows only the role that serves them.
+    await roles(c, server === config.DATABASE_ADMIN_URL ? [config.DATABASE_URL, config.DATABASE_SERVICE_URL, config.DATABASE_VAULT_URL] : [server === config.CONTENT_US_ADMIN_URL ? config.CONTENT_DB_US : config.CONTENT_DB_EU]);
+    for (const n of names.filter((x) => adminOf(x) === server)) {
       if (!/^[a-z0-9_]+$/.test(n)) throw new Error('Bad database name');
       if (reset) await c.query(`drop database if exists ${n} with (force)`);
       if (!(await c.query('select 1 from pg_database where datname = $1', [n])).rowCount) await c.query(`create database ${n}`);
     }
   });
-  await migrate(main, join(root, 'migrations'));
-  for (const n of content) await migrate(n, join(root, 'migrations-content'));
-  await reference(main);
+  await migrate(MAIN, join(root, 'migrations'));
+  for (const n of [US, EU]) await migrate(n, join(root, 'migrations-content'));
+  await reference(MAIN);
 }
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const cmd = process.argv[2];

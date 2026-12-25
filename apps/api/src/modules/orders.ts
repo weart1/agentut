@@ -356,7 +356,7 @@ export class Orders implements OnModuleInit {
   }
 }
 
-const ipCountry = (r: Request) => { const v = r.header('cf-ipcountry') ?? r.header('x-vercel-ip-country') ?? r.header('x-client-country'); return v && /^[A-Z]{2}$/.test(v) && v !== 'XX' ? v : null; };
+const ipCountry = (r: Request) => { const v = r.header(config.COUNTRY_HEADER); return v && /^[A-Z]{2}$/.test(v) && v !== 'XX' ? v : null; };
 @Controller()
 export class OrdersController {
   constructor(private readonly orders: Orders, private readonly db: Db) {}
