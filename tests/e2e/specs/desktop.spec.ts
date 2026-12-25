@@ -3,6 +3,7 @@ import { expect, test as base, type Page } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { createServer as http, request as ask } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -112,4 +113,41 @@ test('large text and the keyboard work in every part of the window (APP-8)', asy
   for (const to of ['/', '/new', '/approvals', '/folders', '/local', '/undo', '/activity', '/update', '/settings']) { await p.goto(`${pc.url}/#${to}`); await expect(p.getByRole('heading', { level: 1 })).toBeVisible(); expect(await p.evaluate(() => { const m = document.querySelector('main')!; return m.clientWidth > 200; }), to).toBeTruthy(); }
   await p.setViewportSize({ width: 1280, height: 800 }); await p.reload(); for (const to of ['/new', '/approvals', '/undo', '/activity', '/update']) { await p.goto(`${pc.url}/#${to}`); await expect(p.getByRole('heading', { level: 1 })).toBeVisible(); await axe(p); }
   await p.keyboard.press('Control+K'); await expect(p.getByRole('combobox', { name: 'Find an agent or a command' })).toBeFocused(); await p.keyboard.type('folder acc'); await p.keyboard.press('Enter'); await expect(p.getByRole('heading', { name: 'Folders' })).toBeVisible();
+});
+
+/** A server of releases with its own key. */
+async function releases(make: (s: typeof import('../../../apps/desktop/scripts/sign.mjs'), secret: string, url: string) => { json: string; signature: string; file: Buffer }) {
+  const s = await import('../../../apps/desktop/scripts/sign.mjs'); const k = s.pair(); const p = await port(); const url = `http://localhost:${p}`; const r = make(s, k.secret, url); const files: Record<string, string | Buffer> = { '/feed.json': r.json, '/feed.json.minisig': r.signature, '/new.bin': r.file };
+  const server = http((q, a) => { const f = files[q.url!]; a.statusCode = f ? 200 : 404; a.end(f); }); await new Promise<void>((ok) => server.listen(p, 'localhost', ok)); return { env: { PREVIEW_UPDATES: `${url}/feed.json`, PREVIEW_UPDATE_KEY: k.key }, stop: () => server.close() };
+}
+const HERE = `${process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux'}-${process.arch === 'arm64' ? 'aarch64' : 'x86_64'}`; const NEW = Buffer.from('a new version of the app');
+
+test('a signed update shows what is new and is installed only after its signature is checked (D-09)', async ({ page: p }) => {
+  const r = await releases((s, k, url) => ({ ...s.feed({ version: '1.1.0', notes: ['Agents open twice as fast.', 'Undo shows the time of each change.'], security: true, reason: 'The previous version could show a file name on the lock screen.', builds: { [HERE]: { data: NEW, url: `${url}/new.bin` } } }, k), file: NEW })); const pc = await computer(r.env);
+  try {
+    await enter(p, pc, await person(fresh())); await p.goto(`${pc.url}/#/update`); await expect(p.getByText('Agents open twice as fast.')).toBeVisible({ timeout: 15_000 }); await expect(p.getByText('1.1.0')).toBeVisible(); await expect(p.getByText(/could show a file name on the lock screen/)).toBeVisible(); await expect(p.getByText('Right. The file is from Digital Demons LLC')).toBeVisible(); await axe(p);
+    await p.getByRole('button', { name: 'Update on quit' }).click(); await expect(p.getByText('The update is installed when you quit the app')).toBeVisible(); expect((await pc.told()).some((x) => x.what === 'install')).toBeFalsy();
+    await p.getByRole('button', { name: 'Update now' }).click(); await expect.poll(async () => (await pc.told()).filter((x) => x.what === 'install').length).toBe(1);
+  } finally { pc.stop(); r.stop(); }
+});
+
+for (const [name, version, spoil] of [['a file with a wrong signature', '1.1.0', 'file'], ['a feed that somebody changed', '1.1.0', 'feed'], ['an older version', '0.9.0', '']] as const) test(`${name} is never installed (APP-6)`, async ({ page: p }) => {
+  const r = await releases((s, k, url) => { const f = s.feed({ version, notes: ['Something new.'], builds: { [HERE]: { data: NEW, url: `${url}/new.bin` } } }, k); return { json: spoil === 'feed' ? f.json.replace('Something new.', 'Something bad.') : f.json, signature: f.signature, file: spoil === 'file' ? Buffer.from('a bad version of the app') : NEW }; }); const pc = await computer(r.env);
+  try {
+    await enter(p, pc, await person(fresh())); await p.goto(`${pc.url}/#/update`); const again = p.getByRole('button', { name: 'Check now' }); await again.click(); await expect(again).toBeEnabled(); if (spoil) await expect(p.getByText('The signature of this update is wrong, so it was not installed')).toBeVisible(); await expect(p.getByText(/Something/)).toHaveCount(0);
+    const c = await fetch(`${pc.url}/host/call`, { method: 'POST', headers: { 'x-agentut-preview': '1' }, body: JSON.stringify({ name: 'update.install', args: { now: true } }) }); expect((await c.json()).fail).toBeTruthy(); expect((await pc.told()).some((x) => x.what === 'install')).toBeFalsy();
+  } finally { pc.stop(); r.stop(); }
+});
+
+test('without the network the app shows what it saved, and one task never becomes two (APP-9)', async ({ page: p }) => {
+  // A road to the platform that can break before the request, or after it and before the answer.
+  let mode: 'open' | 'cut' | 'deaf' = 'open'; const at = new URL(API); const made: string[] = []; const road = http((q, a) => { if (mode === 'cut') return void q.socket.destroy(); const one = q.method === 'POST' && q.url === '/v1/runs'; if (one) made.push(String(q.headers['idempotency-key'])); const f = ask({ host: at.hostname, port: at.port, method: q.method, path: q.url, headers: q.headers }, (b) => { if (mode === 'deaf' && one) { b.resume(); mode = 'open'; return void q.socket.destroy(); } a.writeHead(b.statusCode!, b.headers); b.pipe(a); }); f.on('error', () => a.destroy()); q.pipe(f); });
+  const rp = await port(); await new Promise<void>((ok) => road.listen(rp, 'localhost', ok)); const pc = await computer({ PREVIEW_API: `http://localhost:${rp}` });
+  try {
+    const who = await person(fresh()); await buy(who, 'folder-keeper'); const d = loose(pc); await enter(p, pc, who); await p.getByRole('link', { name: 'Folders', exact: true }).click(); await openFolder(p, pc, d); await p.getByRole('link', { name: 'Folder Keeper' }).first().click();
+    // The answer is lost on the way: the same request goes again, and the platform sees one task.
+    mode = 'deaf'; await p.getByLabel('Task for Folder Keeper').fill('Find copies and sort loose files'); await p.getByRole('button', { name: 'Send' }).click(); await expect.poll(async () => (await who.req('GET', '/v1/runs')).items.length, { timeout: 30_000 }).toBe(1); await expect.poll(async () => (await who.req('GET', '/v1/runs')).items[0].status, { timeout: 30_000 }).toBe('waiting_approval'); expect(new Set(made).size).toBe(1); expect((await who.req('GET', '/v1/runs')).items).toHaveLength(1);
+    mode = 'cut'; await p.getByRole('link', { name: 'Today', exact: true }).click(); await expect(p.getByText(/No connection\. You see what was saved at/)).toBeVisible({ timeout: 20_000 }); await expect(p.getByRole('link', { name: 'Folder Keeper' }).first()).toBeVisible(); await axe(p);
+    mode = 'open'; await expect(p.getByText(/No connection/)).toBeHidden({ timeout: 30_000 });
+  } finally { pc.stop(); road.closeAllConnections(); road.close(); }
 });

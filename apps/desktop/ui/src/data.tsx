@@ -49,7 +49,7 @@ export function ConfirmByEmail({ onDone }: { onDone: () => void }) {
 }
 
 // ---- words and numbers ----
-export const size = (b: number) => (b < 1000 ? `${b} B` : b < 1e6 ? `${Math.round(b / 1000)} KB` : b < 1e9 ? `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0)} MB` : `${(b / 1e9).toFixed(1)} GB`);
+export { fmtSize as size } from '@agentut/shared';
 export const files = (n: number, one = 'file', many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 /** “Alt+Space” is stored in one form, and each system shows it in its own words. */
 export const keysOf = (s: string, platform: string) => s.split('+').map((k) => (platform === 'macos' ? ({ Alt: 'Option', Ctrl: 'Control', Super: 'Command', CmdOrCtrl: 'Command' } as Record<string, string>)[k] : ({ Super: 'Windows', CmdOrCtrl: 'Ctrl' } as Record<string, string>)[k]) ?? k).join(' + ');

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>Agentut</displayName>
+  <description>Settings of Agentut for computers of a company</description>
+  <resources>
+    <stringTable>
+      <string id="Agentut">Agentut</string>
+      <string id="Company">Company name</string>
+      <string id="Company_Help">The app shows who manages this computer.</string>
+      <string id="DeviceKey">Key of the company</string>
+      <string id="DeviceKey_Help">A key from Company, Data policies, Company computers. It proves that this computer belongs to your company.</string>
+      <string id="LocalAgents">Agents may work on this computer</string>
+      <string id="LocalAgents_Help">When this is off, agents work only in the cloud and never see folders.</string>
+      <string id="OpenAtLogin">Open Agentut at login</string>
+      <string id="OpenAtLogin_Help">The app starts together with Windows.</string>
+      <string id="QuickCall">Quick call over other programs</string>
+      <string id="QuickCall_Help">A small window that opens with a shortcut.</string>
+      <string id="Shortcut">Shortcut of the quick call</string>
+      <string id="Shortcut_Help">For example Alt+Space or Ctrl+Shift+A.</string>
+      <string id="Proxy">Proxy</string>
+      <string id="Proxy_Help">Write system, none or an address like http://proxy.company.com:8080.</string>
+      <string id="UpdateDelayDays">Hold ordinary updates, days</string>
+      <string id="UpdateDelayDays_Help">From 0 to 30. Security updates are never held.</string>
+      <string id="Diagnostics">Send reports about errors</string>
+      <string id="Diagnostics_Help">Reports never have texts of tasks, names of files or addresses.</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="Company"><textBox refId="Company_Value"><label>Company name</label></textBox></presentation>
+      <presentation id="DeviceKey"><textBox refId="DeviceKey_Value"><label>Key of the company</label></textBox></presentation>
+      <presentation id="Shortcut"><textBox refId="Shortcut_Value"><label>Shortcut of the quick call</label></textBox></presentation>
+      <presentation id="Proxy"><textBox refId="Proxy_Value"><label>Proxy</label></textBox></presentation>
+      <presentation id="UpdateDelayDays"><decimalTextBox refId="UpdateDelayDays_Value" defaultValue="0">Hold ordinary updates, days</decimalTextBox></presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

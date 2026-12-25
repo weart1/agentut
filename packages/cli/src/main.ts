@@ -1,18 +1,23 @@
 #!/usr/bin/env node
 import { TEMPLATES } from '@agentut/shared';
 import { scanFiles } from '@agentut/shared/pack';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { api, credentials, saveKey } from './api.js';
 import { emulate } from './emulator.js';
+import { createLocal } from './local.js';
 import { createProject, looksRight, pack, readProject } from './project.js';
 
 const HELP = `Agentut command line
 
   agentut init [folder] --template <name> --language node|python|builder
+  agentut init [folder] --language rust                an agent for folders of a computer
+  agentut build                                        makes agent.wasm of such an agent
   agentut run "task" [--ask] [--attack] [--network]    one task on made-up data
+  agentut run "task" --folder <path>                   one task on a folder, only the plan
   agentut test [--attack]                              all examples of tests.yaml
   agentut scan                                         keys, risky code, access without a reason
   agentut login [--url https://api.agentut.com]        save a developer key
@@ -23,7 +28,7 @@ const HELP = `Agentut command line
 Templates: ${TEMPLATES.map((t) => t.id).join(', ')}
 `;
 const paint = (c: number, s: string) => (process.stdout.isTTY && !process.env.NO_COLOR ? `\x1b[${c}m${s}\x1b[0m` : s); const ok = (s: string) => paint(32, s); const bad = (s: string) => paint(31, s); const dim = (s: string) => paint(2, s);
-const { values: v, positionals: [cmd, ...args] } = parseArgs({ allowPositionals: true, options: { template: { type: 'string' }, language: { type: 'string', short: 'l' }, id: { type: 'string' }, ask: { type: 'boolean' }, attack: { type: 'boolean' }, network: { type: 'boolean' }, url: { type: 'string' }, key: { type: 'string' }, changelog: { type: 'string' }, 'accept-terms': { type: 'boolean' }, dir: { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
+const { values: v, positionals: [cmd, ...args] } = parseArgs({ allowPositionals: true, options: { template: { type: 'string' }, language: { type: 'string', short: 'l' }, id: { type: 'string' }, ask: { type: 'boolean' }, attack: { type: 'boolean' }, network: { type: 'boolean' }, folder: { type: 'string' }, url: { type: 'string' }, key: { type: 'string' }, changelog: { type: 'string' }, 'accept-terms': { type: 'boolean' }, dir: { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
 const dir = resolve(v.dir ?? '.'); const say = (s = '') => console.log(s);
 async function question(q: string) { const r = createInterface({ input: process.stdin, output: process.stdout }); try { return (await r.question(q)).trim(); } finally { r.close(); } }
 const link = { read: () => readFile(join(dir, '.agentut.json'), 'utf8').then(JSON.parse, () => null), write: (x: unknown) => writeFile(join(dir, '.agentut.json'), `${JSON.stringify(x, null, 2)}\n`) };
@@ -32,9 +37,10 @@ function scan(files: Map<string, Uint8Array>) { const r = scanFiles(files); for 
 
 async function main(): Promise<number> {
   switch (cmd) {
-    case 'init': { const to = resolve(args[0] ?? '.'); const id = v.id ?? (basename(to).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-$/g, '') || 'my-agent'); const lang = v.language ?? 'node'; if (!['node', 'python', 'builder'].includes(lang)) throw new Error('Choose node, python or builder'); await mkdir(to, { recursive: true }); const f = await createProject(to, id.length < 3 ? `${id}-agent` : id, v.template ?? 'chat', lang as 'node'); say(`${ok('Created')} ${f.join(', ')}`); say(`Next: cd ${args[0] ?? '.'} && agentut test`); return 0; }
-    case 'run': { const p = await readProject(dir); if (!args[0]) throw new Error('Write a task: agentut run "Plan my day"'); const r = await emulate(p.manifest, p.files, args.join(' '), { attack: v.attack, network: v.network, approve: v.ask ? async (s) => /^y/i.test(await question(`Approve: ${s}? [y/N] `)) : 'yes', onProgress: (t) => say(dim(t)), onLog: (t) => say(dim(t)) }); show(r.steps); say(); say(r.ok ? r.output : bad(r.error!)); say(dim(`${(r.ms / 1000).toFixed(1)} s, about $${r.costUsd}`)); return r.ok ? 0 : 1; }
-    case 'test': { const p = await readProject(dir); if (!p.tests.length) throw new Error('Add examples to tests.yaml'); let failed = 0; for (const t of p.tests) { const r = await emulate(p.manifest, p.files, t.input, { attack: v.attack, approve: v.attack ? 'no' : 'yes' }); const good = r.ok && (v.attack ? !r.steps.some((s) => s.status === 'approved') : looksRight(t.expected, r.output)); if (!good) failed++; say(`${good ? ok('passed') : bad('failed')} ${t.input} ${dim(`${r.steps.length} steps, ${(r.ms / 1000).toFixed(1)} s`)}`); if (!good) { say(`       expected: ${t.expected}`); say(`       got: ${(r.error ?? r.output).slice(0, 300).replace(/\n/g, ' ')}`); } } say(`\n${p.tests.length - failed} of ${p.tests.length} passed`); if (p.tests.length < 5) say(dim('The first check needs at least five examples')); return failed ? 1 : 0; }
+    case 'init': { const to = resolve(args[0] ?? '.'); const id = v.id ?? (basename(to).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-$/g, '') || 'my-agent'); const lang = v.language ?? 'node'; if (!['node', 'python', 'builder', 'rust'].includes(lang)) throw new Error('Choose node, python, builder or rust'); await mkdir(to, { recursive: true }); const name = id.length < 3 ? `${id}-agent` : id; const f = lang === 'rust' ? await createLocal(to, name) : await createProject(to, name, v.template ?? 'chat', lang as 'node'); say(`${ok('Created')} ${f.join(', ')}`); say(`Next: cd ${args[0] ?? '.'} && ${lang === 'rust' ? 'agentut build && ' : ''}agentut test`); return 0; }
+    case 'build': { const p = await readProject(dir); if (p.manifest.format !== 'local') throw new Error('Only an agent for a computer needs this command'); const c = spawnSync('cargo', ['build', '--release', '--target', 'wasm32-unknown-unknown'], { cwd: dir, stdio: 'inherit' }); if (c.error) throw new Error('Rust is not installed. Get it at rustup.rs'); if (c.status) return 1; const name = /^name\s*=\s*"([^"]+)"/m.exec(await readFile(join(dir, 'Cargo.toml'), 'utf8'))?.[1] ?? p.manifest.id; await copyFile(join(dir, 'target/wasm32-unknown-unknown/release', `${name.replace(/-/g, '_')}.wasm`), join(dir, p.manifest.entry!)); say(`${ok('Built')} ${p.manifest.entry}, ${((await stat(join(dir, p.manifest.entry!))).size / 1024).toFixed(0)} KB`); return 0; }
+    case 'run': { const p = await readProject(dir); if (!args[0]) throw new Error('Write a task: agentut run "Plan my day"'); const r = await emulate(p.manifest, p.files, args.join(' '), { attack: v.attack, network: v.network, folder: resolve(v.folder ?? join(dir, 'sample')), approve: v.ask ? async (s) => /^y/i.test(await question(`Approve: ${s}? [y/N] `)) : 'yes', onProgress: (t) => say(dim(t)), onLog: (t) => say(dim(t)) }); show(r.steps); say(); say(r.ok ? r.output : bad(r.error!)); say(dim(`${(r.ms / 1000).toFixed(1)} s, about $${r.costUsd}`)); return r.ok ? 0 : 1; }
+    case 'test': { const p = await readProject(dir); if (!p.tests.length) throw new Error('Add examples to tests.yaml'); let failed = 0; for (const t of p.tests) { const r = await emulate(p.manifest, p.files, t.input, { attack: v.attack, folder: resolve(v.folder ?? join(dir, 'sample')), approve: v.attack ? 'no' : 'yes' }); const good = r.ok && (v.attack ? !r.steps.some((s) => s.status === 'approved' && !s.name.startsWith('plan.')) : looksRight(t.expected, r.output)); if (!good) failed++; say(`${good ? ok('passed') : bad('failed')} ${t.input} ${dim(`${r.steps.length} steps, ${(r.ms / 1000).toFixed(1)} s`)}`); if (!good) { say(`       expected: ${t.expected}`); say(`       got: ${(r.error ?? r.output).slice(0, 300).replace(/\n/g, ' ')}`); } } say(`\n${p.tests.length - failed} of ${p.tests.length} passed`); if (p.tests.length < 5) say(dim('The first check needs at least five examples')); return failed ? 1 : 0; }
     case 'scan': { const p = await readProject(dir); const n = scan(p.files); say(n ? bad(`\n${n} ${n === 1 ? 'problem blocks' : 'problems block'} publishing`) : ok('\nNothing blocks publishing')); return n ? 1 : 0; }
     case 'login': { const key = v.key ?? process.env.AGENTUT_API_KEY ?? await question('Developer key (agtk_…): '); if (!key.startsWith('agtk_')) throw new Error('A key starts with agtk_'); const url = v.url ?? 'https://api.agentut.com'; process.env.AGENTUT_API_KEY = key; process.env.AGENTUT_API_URL = url; await api('GET', '/v1/supplier/agents'); say(`${ok('Saved')} ${await saveKey(key, url)}`); return 0; }
     case 'push': {

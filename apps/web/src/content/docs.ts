@@ -159,6 +159,78 @@ createServer(remoteAgent(run, {
 })).listen(8080);
 ${T}
 The same function works in the sandbox and on your server.` },
+  { slug: 'computer', title: 'Agents for a computer', icon: 'laptop', about: 'Work with files, without an upload', body: `
+Such an agent runs inside the Agentut app on macOS and Windows. It is a WebAssembly module in a separate process without
+access to files, network and time. It sees names of files in the folders that the person chose, may read them, and returns
+a plan. The person checks every line, and only the app changes files. Everything can be taken back for 30 days.
+
+## 1. Create and build
+${T}
+npx agentut init my-folders --language rust
+cd my-folders
+rustup target add wasm32-unknown-unknown
+npx agentut build
+${T}
+
+## 2. Look at the plan
+${T}
+npx agentut run "Put my files in order" --folder ~/Downloads
+npx agentut test
+${T}
+The command reads the folder and shows the plan. It changes nothing.
+
+## 3. The code
+${T}rust
+use agentut_local::{agent, Context, Fail, Plan};
+
+fn work(ctx: &Context) -> Result<Plan, Fail> {
+    let mut plan = Plan::new("Empty files go to the Trash");
+    for f in ctx.files()?.iter().filter(|f| !f.folder && f.size == 0) {
+        plan.trash(&f.path, "The file is empty");
+    }
+    Ok(plan)
+}
+agent!(work);
+${T}
+
+${table(['Call', 'What it gives'], [['ctx.files()', 'Names, sizes and dates in the chosen folders'], ['ctx.read(path, max)', 'Text of a file, up to 8 MB'], ['ctx.hash(path)', 'SHA-256, to find equal files without reading them'], ['ctx.progress(text)', 'One line for the person while the agent works'], ['ctx.model(request)', 'A model on the platform. The text leaves the computer, so say it in the description'], ['ctx.tool(name, params)', 'A connected account, with the same approvals as in the cloud']])}
+
+${table(['Change', 'What the app does'], [['plan.move_file(from, to, reason)', 'Moves or renames. It never replaces another file'], ['plan.trash(path, reason)', 'Puts the file into the Trash of the system'], ['plan.write(path, text, reason)', 'Writes a text file and keeps the old one for undo']])}
+
+## Rules
+- A path is “name of the folder/path inside it”. The place on the disk stays unknown to the agent
+- Hidden files, keys, passwords and links are never in the list
+- A file that changed after the plan is skipped
+- Without \`device.folder_write\` in the manifest a plan with changes is refused
+- The module may take 256 MB of memory and the time from \`max_run_seconds\`. The time while the person thinks is not counted
+- The package goes through all checks, then we sign it. The app doesn’t start a module without both signatures
+` },
+  { slug: 'company-computers', title: 'The app in a company', icon: 'building', about: 'Install and manage it on many computers', body: `
+## Install
+${table(['System', 'File', 'How'], [['macOS 13 and later', 'DMG with the app', 'Copy the app to Applications with your management system'], ['Windows 11', 'MSI', '`msiexec /i Agentut.msi /qn COMPANY="Acme" DEVICEKEY="agtd_…" LOCALAGENTS=1`']])}
+
+Files are on the [Apps](/apps) page. Every file is signed by Digital Demons LLC.
+
+## Mark computers of the company
+1. Open Company, Data policies, and create a key in Company computers. We show it once
+2. Put the key into the settings below as \`DeviceKey\`
+3. Switch on “Only on computers managed by the company” if agents must not work on private computers
+
+## Settings
+Take the [profile for Mac](/deploy/agentut.mobileconfig) or the policies for Windows: [agentut.admx](/deploy/agentut.admx) and
+[agentut.adml](/deploy/agentut.adml). In Intune import both files as custom administrative templates. A person sees these
+settings but can’t change them.
+
+${table(['Setting', 'Values', 'What it does'], [['Company', 'Text', 'The app shows who manages the computer'], ['DeviceKey', 'agtd_…', 'Proves that the computer belongs to the company'], ['LocalAgents', 'Yes or no', 'May agents work with folders on this computer'], ['OpenAtLogin', 'Yes or no', 'The app starts with the system'], ['QuickCall', 'Yes or no', 'A small window over other programs'], ['Shortcut', 'For example Alt+Space', 'Opens the quick call'], ['Proxy', 'system, none or an address', 'The way to the network'], ['UpdateDelayDays', '0 to 30', 'Holds ordinary updates. Security updates are never held'], ['Diagnostics', 'Yes or no', 'Sends reports about errors, without texts and names of files']])}
+
+On Windows they are in \`HKLM\\Software\\Policies\\Digital Demons\\Agentut\`, on a Mac in the domain \`com.digitaldemons.agentut\`.
+
+## Network
+The app needs HTTPS to \`agentut.com\`, \`api.agentut.com\` and \`downloads.agentut.com\`. It uses the proxy and the certificates of the system.
+
+## Remove
+A Mac: delete the app and \`~/Library/Application Support/com.digitaldemons.agentut\`. Windows: \`msiexec /x Agentut.msi /qn\`. A person who removes the app through Settings chooses if the data goes with it.
+` },
   { slug: 'prices', title: 'Prices and money', icon: 'coins', about: 'Commission, fees and payouts', body: `
 The price is set in US dollars without tax. We add the tax of the buyer and pay it.
 

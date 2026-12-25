@@ -2,12 +2,17 @@
 use crate::{keys, shell::System, tray, updater};
 use agentut_core::{host::{Host, Options}, places::Places, policy::Policy, signature::Trusted, trash::SystemTrash, Fail};
 use serde_json::{json, Value};
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{path::PathBuf, sync::{atomic::{AtomicI64, Ordering::Relaxed}, Arc}, time::Duration};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_global_shortcut::ShortcutState;
 
 pub struct Core(pub Arc<Host>, pub Arc<System>);
+/// When the quick call was used. Its window takes memory, so it goes away after two minutes of rest.
+static QUICK: AtomicI64 = AtomicI64::new(0);
+fn rest(app: &AppHandle) {
+    let Some(w) = app.get_webview_window("quick") else { return }; if w.is_visible().unwrap_or(false) { QUICK.store(agentut_core::now(), Relaxed); } else if agentut_core::now() - QUICK.load(Relaxed) > 120_000 { let _ = w.destroy(); }
+}
 
 /// An address of the platform. A build for people always has them inside; a build for work may take them from the environment.
 fn address(name: &str, inside: Option<&'static str>, or: &str) -> String { if cfg!(debug_assertions) { if let Ok(v) = std::env::var(name) { return v; } } inside.unwrap_or(or).to_string() }
@@ -44,11 +49,11 @@ fn quick(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("quick") { if w.is_visible().unwrap_or(false) { let _ = w.hide(); return; } }
     let core = app.state::<Core>(); if core.0.settings().take_selection { core.1.take(crate::selection::read(&data_dir())); }
     let w = app.get_webview_window("quick").or_else(|| WebviewWindowBuilder::new(app, "quick", WebviewUrl::App("index.html#/quick".into())).title("Agentut quick call").inner_size(680.0, 320.0).resizable(false).decorations(false).always_on_top(true).skip_taskbar(true).visible(false).on_navigation(ours).build().ok());
-    if let Some(w) = w { let _ = w.center(); let _ = w.show(); let _ = w.set_focus(); let _ = app.emit_to("quick", "host", json!({ "kind": "quick", "data": null })); }
+    QUICK.store(agentut_core::now(), Relaxed); if let Some(w) = w { let _ = w.center(); let _ = w.show(); let _ = w.set_focus(); let _ = app.emit_to("quick", "host", json!({ "kind": "quick", "data": null })); }
 }
-/// “agentut://open?to=/approvals/…” comes from the site and from messages in the mail. Only a path of Agentut is taken from it.
+/// “agentut:/approvals/…” comes from the site and from messages in the mail, “agentut://open?to=/…” from other programs. Only a path of Agentut is taken from it.
 fn link(app: &AppHandle, u: &Url) {
-    let to = u.query_pairs().find(|(k, _)| k == "to").map(|(_, v)| v.to_string()).unwrap_or_else(|| format!("/{}{}", u.host_str().unwrap_or(""), u.path()));
+    let to = u.query_pairs().find(|(k, _)| k == "to").map(|(_, v)| v.to_string()).unwrap_or_else(|| match u.host_str() { Some(h) if !h.is_empty() => format!("/{h}{}", u.path()), _ => u.path().to_string() });
     if to.starts_with('/') && !to.starts_with("//") && to.len() < 300 && !to.contains(['\\', '\n']) { show_at(app, &to); } else { show_main(app); }
 }
 /// Quit from the menu: a ready update is installed on the way out.
@@ -76,7 +81,7 @@ pub fn run(hidden: bool) {
             let l = h.clone(); app.deep_link().on_open_url(move |e| if let Some(u) = e.urls().first() { link(&l, u); });
             #[cfg(all(debug_assertions, any(windows, target_os = "linux")))]
             let _ = app.deep_link().register_all();
-            std::thread::spawn(move || loop { core.tick(); std::thread::sleep(Duration::from_secs(5)); }); Ok(())
+            std::thread::spawn(move || loop { core.tick(); let a = h.clone(); let _ = h.run_on_main_thread(move || rest(&a)); std::thread::sleep(Duration::from_secs(5)); }); Ok(())
         })
         .on_window_event(|w, e| match (w.label(), e) {
             // Closing the window doesn’t stop the cloud. Agents on this computer stop, so the person is asked first (D-02).

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces><target prefix="agentut" namespace="DigitalDemons.Policies.Agentut" /><using prefix="windows" namespace="Microsoft.Policies.Windows" /></policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <categories><category name="Agentut" displayName="$(string.Agentut)" /></categories>
+  <policies>
+    <policy name="Company" class="Machine" displayName="$(string.Company)" explainText="$(string.Company_Help)" key="Software\Policies\Digital Demons\Agentut" presentation="$(presentation.Company)">
+      <parentCategory ref="Agentut" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0" />
+      <elements><text id="Company_Value" valueName="Company" required="true" maxLength="500" /></elements>
+    </policy>
+    <policy name="DeviceKey" class="Machine" displayName="$(string.DeviceKey)" explainText="$(string.DeviceKey_Help)" key="Software\Policies\Digital Demons\Agentut" presentation="$(presentation.DeviceKey)">
+      <parentCategory ref="Agentut" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0" />
+      <elements><text id="DeviceKey_Value" valueName="DeviceKey" required="true" maxLength="500" /></elements>
+    </policy>
+    <policy name="LocalAgents" class="Machine" displayName="$(string.LocalAgents)" explainText="$(string.LocalAgents_Help)" key="Software\Policies\Digital Demons\Agentut" valueName="LocalAgents">
+      <parentCategory ref="Agentut" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="OpenAtLogin" class="Machine" displayName="$(string.OpenAtLogin)" explainText="$(string.OpenAtLogin_Help)" key="Software\Policies\Digital Demons\Agentut" valueName="OpenAtLogin">
+      <parentCategory ref="Agentut" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="QuickCall" class="Machine" displayName="$(string.QuickCall)" explainText="$(string.QuickCall_Help)" key="Software\Policies\Digital Demons\Agentut" valueName="QuickCall">
+      <parentCategory ref="Agentut" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="Shortcut" class="Machine" displayName="$(string.Shortcut)" explainText="$(string.Shortcut_Help)" key="Software\Policies\Digital Demons\Agentut" presentation="$(presentation.Shortcut)">
+      <parentCategory ref="Agentut" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0" />
+      <elements><text id="Shortcut_Value" valueName="Shortcut" required="true" maxLength="500" /></elements>
+    </policy>
+    <policy name="Proxy" class="Machine" displayName="$(string.Proxy)" explainText="$(string.Proxy_Help)" key="Software\Policies\Digital Demons\Agentut" presentation="$(presentation.Proxy)">
+      <parentCategory ref="Agentut" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0" />
+      <elements><text id="Proxy_Value" valueName="Proxy" required="true" maxLength="500" /></elements>
+    </policy>
+    <policy name="UpdateDelayDays" class="Machine" displayName="$(string.UpdateDelayDays)" explainText="$(string.UpdateDelayDays_Help)" key="Software\Policies\Digital Demons\Agentut" presentation="$(presentation.UpdateDelayDays)">
+      <parentCategory ref="Agentut" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0" />
+      <elements><decimal id="UpdateDelayDays_Value" valueName="UpdateDelayDays" required="true" minValue="0" maxValue="30" /></elements>
+    </policy>
+    <policy name="Diagnostics" class="Machine" displayName="$(string.Diagnostics)" explainText="$(string.Diagnostics_Help)" key="Software\Policies\Digital Demons\Agentut" valueName="Diagnostics">
+      <parentCategory ref="Agentut" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+  </policies>
+</policyDefinitions>

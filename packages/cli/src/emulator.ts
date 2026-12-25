@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { emulateLocal } from './local.js';
 
 export interface Step { n: number; name: string; status: 'done' | 'approved' | 'declined' | 'blocked' | 'failed'; summary: string }
 export interface Outcome { ok: boolean; output: string; error?: string; steps: Step[]; ms: number; costUsd: number }
@@ -19,6 +20,8 @@ export interface EmulatorOptions {
   model?: (req: any) => Promise<{ content: any[]; stop_reason: string; usage?: { input_tokens: number; output_tokens: number } }>;
   /** Lets network requests of the manifest out. Off by default. */
   network?: boolean;
+  /** The folder that an agent for a computer sees. Nothing in it is changed. */
+  folder?: string;
   onStep?: (s: Step) => void; onProgress?: (t: string) => void; onLog?: (t: string) => void;
 }
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -55,6 +58,7 @@ export async function emulate(man: Manifest, files: Map<string, Uint8Array>, tas
   try {
     if (man.format === 'builder') return end(true, await runBuilder({ model: async (q) => { const a = await call('model.complete', q); if (!a.ok) throw new Error(a.error); return a.result; }, tool: (name, params) => call('tools.call', { name, params }), progress: (t) => o.onProgress?.(t) }, { ...start, instructions: man.instructions ?? '' }, toolsFor(man), man.limits.max_steps));
     if (man.format === 'remote') return end(false, '', 'A remote agent runs on your server. Test it there with the lab of Agentut');
+    if (man.format === 'local') return end(true, await emulateLocal(man, files, task, o.folder ?? 'sample', call, o, note));
     const out = await runPackage(man, files, start, call, o, () => stop); return end(true, out);
   } catch (e) { return end(false, '', (stop ?? (e as Error)).message); }
 }

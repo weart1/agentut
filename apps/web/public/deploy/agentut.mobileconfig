@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Settings of Agentut for managed Macs. Fill in Company and DeviceKey, delete the settings you don't need
+     and upload the file to your MDM. A setting from this file can't be changed by the person. -->
+<plist version="1.0">
+<dict>
+  <key>PayloadType</key><string>Configuration</string>
+  <key>PayloadVersion</key><integer>1</integer>
+  <key>PayloadIdentifier</key><string>com.digitaldemons.agentut.settings</string>
+  <key>PayloadUUID</key><string>5F1F2C1E-0B5C-4E0B-9C43-6B2C0D1E7A10</string>
+  <key>PayloadDisplayName</key><string>Agentut</string>
+  <key>PayloadOrganization</key><string>YOUR COMPANY</string>
+  <key>PayloadScope</key><string>System</string>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>PayloadType</key><string>com.digitaldemons.agentut</string>
+      <key>PayloadVersion</key><integer>1</integer>
+      <key>PayloadIdentifier</key><string>com.digitaldemons.agentut.settings.app</string>
+      <key>PayloadUUID</key><string>5F1F2C1E-0B5C-4E0B-9C43-6B2C0D1E7A11</string>
+      <key>PayloadDisplayName</key><string>Agentut settings</string>
+      <key>Company</key><string>YOUR COMPANY</string>
+      <!-- From Company, Data policies, Company computers. -->
+      <key>DeviceKey</key><string>agtd_PASTE_THE_KEY_HERE</string>
+      <!-- May agents work with folders on this computer? -->
+      <key>LocalAgents</key><true/>
+      <key>OpenAtLogin</key><true/>
+      <key>QuickCall</key><true/>
+      <key>Shortcut</key><string>Alt+Space</string>
+      <!-- "system", "none" or an address like http://proxy.company.com:8080 -->
+      <key>Proxy</key><string>system</string>
+      <!-- From 0 to 30. Security updates are never held. -->
+      <key>UpdateDelayDays</key><integer>7</integer>
+      <key>Diagnostics</key><false/>
+    </dict>
+    <dict>
+      <!-- Lets the quick call read the text that a person selected. macOS checks the signature of the app here. -->
+      <key>PayloadType</key><string>com.apple.TCC.configuration-profile-policy</string>
+      <key>PayloadVersion</key><integer>1</integer>
+      <key>PayloadIdentifier</key><string>com.digitaldemons.agentut.settings.access</string>
+      <key>PayloadUUID</key><string>5F1F2C1E-0B5C-4E0B-9C43-6B2C0D1E7A12</string>
+      <key>PayloadDisplayName</key><string>Agentut access</string>
+      <key>Services</key>
+      <dict>
+        <key>Accessibility</key>
+        <array>
+          <dict>
+            <key>Identifier</key><string>com.digitaldemons.agentut</string>
+            <key>IdentifierType</key><string>bundleID</string>
+            <key>CodeRequirement</key><string>anchor apple generic and identifier "com.digitaldemons.agentut" and certificate leaf[subject.OU] = "TEAM_ID_OF_DIGITAL_DEMONS"</string>
+            <key>Authorization</key><string>Allow</string>
+          </dict>
+        </array>
+      </dict>
+    </dict>
+  </array>
+</dict>
+</plist>
