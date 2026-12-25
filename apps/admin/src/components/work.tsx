@@ -7,7 +7,7 @@ import { day, Due, J, Only, ROLE, time, useForm, useStaff } from './frame';
 
 const URGENT: Record<string, [string, (id: string) => string, string]> = { incident: ['Incident', (id) => `/security/incidents/${id}`, 'incidents'], review: ['Late check', (id) => `/reviews/${id}`, 'review'], mismatch: ['Books differ', () => '/payouts?tab=books', 'payouts'], report: ['Threat to life', () => '/content', 'content'] };
 const share = (a: number, b: number) => (b ? `${Math.round((a / b) * 1000) / 10}%` : 'No data');
-const change = (now: number, was: number) => (was ? `${now >= was ? '+' : ''}${Math.round((now / was - 1) * 100)}% to the period before` : 'No earlier data');
+const change = (now: number, was: number) => (was && now === was ? 'Same as before' : was ? `${now >= was ? '+' : ''}${Math.round((now / was - 1) * 100)}% to the period before` : 'No earlier data');
 /** A-01. */
 export function Overview() {
   const me = useStaff(); const [days, setDays] = useState(30); const q = useApi(`/v1/staff/overview?days=${days}`, { refreshInterval: 60_000 });

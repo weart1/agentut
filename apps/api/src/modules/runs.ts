@@ -18,7 +18,7 @@ import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
 import { measure } from '../core/telemetry.js';
 import { OwnerKeyClosed } from '../core/vault.js';
-import { companyWorks, first, killReason } from './common.js';
+import { companyWorks, first, killReason, overLimit } from './common.js';
 import { Connectors } from './connectors.js';
 import { Gateway, RunStop, Suspend, type Answer, type Fault, type Rc } from './gateway.js';
 import { Hooks } from './hooks.js';
@@ -90,11 +90,10 @@ export class Runs implements OnModuleInit {
     if (!x || x.member !== 'active' || x.status !== 'active') throw forbidden('You no longer have access to this company'); if (x.own_key_state === 'closed') throw new OwnerKeyClosed(); if (x.stopped_all) throw conflict('org_stopped', 'Your company stopped all agents'); if (!companyWorks(x, this.clock.now())) throw new ApiError(402, 'company_plan', 'The plan of your company has ended. The owner can choose a plan in Billing'); if (x.state === 'blocked') throw conflict('org_blocked', 'Your company does not allow this agent'); if (i.format === 'local' && x.local_agents === false) throw conflict('org_blocked', 'Your company doesn’t allow agents on computers');
     if (i.user_id !== o.user.id && !(await t.one('select 1 from license_seats where license_id = $1 and user_id = $2', [i.license_id, o.user.id]))) throw forbidden('Ask your company for a seat for this agent');
   }
-  /** Limits of a person, a department and an agent count the money of the task before it starts, so nobody goes over by one task (ORG-3). */
+  /** Limits of a person, a department, an agent and the company count the money of the task before it starts, so nobody goes over by one task (ORG-3). */
   private async orgLimits(t: Tx, run: any, i: any, price: number) {
-    const x = (await t.one('select m.month_limit_cents as person, d.month_limit_cents as department, p.month_limit_cents as agent, m.department_id from org_members m left join departments d on d.id = m.department_id left join org_agent_policy p on p.org_id = m.org_id and p.agent_id = $3 where m.org_id = $1 and m.user_id = $2', [run.org_id, run.user_id, i.agent_id]))!;
-    const check = async (limit: number | null, w: string, v: unknown, text: string) => { if (limit === null) return; const s = (await t.one(`select coalesce(sum(r.credits_spent + r.credits_reserved),0)::int as v from runs r left join org_members m on m.org_id = r.org_id and m.user_id = r.user_id where r.org_id = $1 and r.queued_at >= date_trunc('month', app_now()) and ${w} = $2`, [run.org_id, v]))!.v; if (s + price > limit) throw conflict('limit', text, { limit_cents: limit }); };
-    await check(x.person, 'r.user_id', run.user_id, 'This task is over your monthly limit. Ask a manager to change it'); await check(x.department, 'm.department_id', x.department_id, 'This task is over the monthly limit of your department'); await check(x.agent, 'r.agent_id', i.agent_id, 'This task is over the monthly limit of this agent in your company');
+    const [over] = await overLimit(t, { org: run.org_id, user: run.user_id, agent: i.agent_id, cents: price }); if (!over) return;
+    throw conflict('limit', { person: 'This task is over your monthly limit. Ask a manager to change it', department: 'This task is over the monthly limit of your department', agent: 'This task is over the monthly limit of this agent in your company', company: 'This task is over the budget of your company for this month' }[over.who], { limit_cents: over.limit });
   }
   /** A run of the plan is counted at the start and given back if the agent fails (BUY-6). */
   private async pay(t: Tx, run: any, l: any, i: any) {

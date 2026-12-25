@@ -8,7 +8,7 @@ import { FirstSteps } from './supplier-start';
 import { useSupplier } from './supplier-shell';
 
 const pct = (n: number | null) => (n === null ? 'No runs' : `${Number((n * 100).toFixed(1))}%`);
-export const change = (now: number, before: number) => (!before ? (now ? 'New in this period' : 'Same as before') : `${now >= before ? '+' : '−'}${Math.abs(Math.round(((now - before) / before) * 100))}% to the period before`);
+export const change = (now: number, before: number) => (now === before ? 'Same as before' : !before ? 'New in this period' : `${now >= before ? '+' : '−'}${Math.abs(Math.round(((now - before) / before) * 100))}% to the period before`);
 const left = (d: string | null) => { if (!d) return ''; const h = (new Date(d).getTime() - Date.now()) / 3_600_000; return h < 0 ? 'the answer is late' : h < 1 ? 'less than an hour left' : h < 48 ? `${Math.floor(h)} hours left` : `until ${fmtDate(d)}`; };
 export const FORMATS: Record<string, string> = { builder: 'Built in Agentut', package: 'Code package', remote: 'Own server', local: 'Runs on a computer' };
 // ---- S-01 ----

@@ -14,7 +14,7 @@ import { Db, type Tx } from '../core/db.js';
 import { ApiError, bad, conflict, forbidden, notFound } from '../core/errors.js';
 import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
-import { addMonths, companyWorks, first, killReason, needOrg, orgOf, orgRight } from './common.js';
+import { addMonths, companyWorks, first, killReason, needOrg, orgOf, orgRight, overLimit } from './common.js';
 import { Fraud } from './fraud.js';
 import { Hooks } from './hooks.js';
 import { Ledger } from './ledger.js';
@@ -155,13 +155,9 @@ export class Orders implements OnModuleInit {
     const chain = (await t.q("select * from org_rules where org_id = $1 and subject = 'purchase' and active", [org.id])).find((r) => (r.min_cents === null || it.net >= r.min_cents) && (!r.risk || r.risk === it.agent.risk));
     const mine = orgOf(ctx, org.id).role;
     if (chain && mine !== 'owner' && !(chain.chain.length === 1 && chain.chain[0] === mine)) throw new ApiError(403, 'request_needed', `Your company asks for an approval here (${chain.name})`, { agent_id: it.agent.id });
-    if (level === 'within_limit') {
-      const me = await t.one('select m.*, d.month_limit_cents as dep_limit from org_members m left join departments d on d.id = m.department_id where m.org_id = $1 and m.user_id = $2', [org.id, ctx.userId]);
-      const spent = (await t.one("select coalesce(sum(total_cents),0)::int as v from orders where org_id = $1 and user_id = $2 and status = 'paid' and paid_at >= date_trunc('month', app_now())", [org.id, ctx.userId]))!.v;
-      const cap = Math.min(me?.month_limit_cents ?? Infinity, me?.dep_limit ?? Infinity);
-      if (spent + it.net > cap) throw new ApiError(403, 'request_needed', `This is over your monthly limit of ${usd(cap)}`, { agent_id: it.agent.id });
-    }
-    if (org.month_budget_cents !== null) { const spent = (await t.one("select coalesce(sum(total_cents),0)::int as v from orders where org_id = $1 and status = 'paid' and paid_at >= date_trunc('month', app_now())", [org.id]))!.v; if (spent + it.net > org.month_budget_cents) throw conflict('limit_reached', 'This purchase is over the company budget for this month'); }
+    const over = await overLimit(t, { org: org.id, user: ctx.userId, agent: it.agent.id, cents: it.net }); const mineOver = over.find((x) => x.who !== 'company');
+    if (level === 'within_limit' && mineOver) throw new ApiError(403, 'request_needed', `This is over ${{ person: 'your monthly limit', department: 'the monthly limit of your department', agent: 'the monthly limit for this agent', company: '' }[mineOver.who]} of ${usd(mineOver.limit)}`, { agent_id: it.agent.id });
+    if (over.some((x) => x.who === 'company')) throw conflict('limit_reached', 'This purchase is over the company budget for this month');
   }
   private async methods(t: Tx, ctx: Ctx, total: number, cn: any, org: boolean, agent: any, i: OrderIn): Promise<Quote['methods']> {
     const out: Quote['methods'] = [{ id: 'card', label: 'Card, Apple Pay or Google Pay', available: true }];
