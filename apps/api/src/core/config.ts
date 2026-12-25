@@ -20,6 +20,8 @@ const schema = z.object({
   /** 32 bytes, base64. In production the wrapping key stays in KMS and this value is not set. */
   KMS_LOCAL_KEY: z.string().default('ZGV2LW9ubHkta2V5LWRldi1vbmx5LWtleS0zMmJ5dGU='),
   KMS_KEY_ARN: z.string().optional(),
+  /** A bucket with object lock in the security account. The journal is copied there every minute. */
+  AUDIT_BUCKET: z.string().optional(), AUDIT_REGION: z.string().default('us-east-1'),
   JWT_SECRET: z.string().min(32).default('dev-only-jwt-secret-dev-only-jwt-secret'),
   SIGNING_BUILD_KEY: z.string().optional(),
   SIGNING_RELEASE_KEY: z.string().optional(),
@@ -70,6 +72,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (c.DEV_LOGIN) bad.push('DEV_LOGIN');
     if (c.JWT_SECRET.startsWith('dev-only')) bad.push('JWT_SECRET');
     if (!c.KMS_KEY_ARN && !env.KMS_LOCAL_KEY) bad.push('KMS_KEY_ARN');
+    if (!c.AUDIT_BUCKET) bad.push('AUDIT_BUCKET');
     if (c.PAYMENT_MODE === 'sandbox') bad.push('PAYMENT_MODE');
     if (c.VAT_PROVIDER === 'offline') bad.push('VAT_PROVIDER');
     if (c.STRIPE_WEBHOOK_SECRET === 'whsec_dev_only') bad.push('STRIPE_WEBHOOK_SECRET');

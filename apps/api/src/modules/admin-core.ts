@@ -4,6 +4,8 @@ import { FOUR_EYES, STAFF_MATRIX, STAFF_ROLES, staffCan, type FourEyesAction, ty
 import { z } from 'zod';
 import { Api, uuid } from '../core/api.js';
 import { Audit } from '../core/audit.js';
+import { putObject } from '../core/aws.js';
+import { config } from '../core/config.js';
 import { C, In, Res, type Ctx } from '../core/context.js';
 import { Db, type Tx } from '../core/db.js';
 import { bad, conflict, forbidden } from '../core/errors.js';
@@ -51,6 +53,7 @@ export class StaffJobs implements OnModuleInit {
   constructor(private readonly db: Db, private readonly audit: Audit, private readonly jobs: Jobs, private readonly notify: Notify) {}
   onModuleInit() {
     this.jobs.every('audit.alerts', 300, async () => { for (const a of await this.db.s.q('select * from alerts')) { const q = auditArgs(a.query); const n = await this.db.s.one(`select count(*)::int as n, max(l.id) as last ${AUDIT_FROM} where ${AUDIT_WHERE} and l.at > app_now() - interval '5 minutes'`, q); if (n!.n) await this.notify.mail(a.email, `Alert “${a.name}”: ${n!.n} ${n!.n === 1 ? 'event' : 'events'}`, `The audit log has new events for your alert “${a.name}”. Open the audit log to see them.`); } });
+    if (config.AUDIT_BUCKET) this.jobs.every('audit.copy', 60, () => this.audit.copy((key, body) => putObject(config.AUDIT_BUCKET!, config.AUDIT_REGION, key, body)));
     this.jobs.every('staff.unusual', 3600, async () => { for (const s of await this.db.s.q("select actor_id, count(distinct object_id)::int as n from audit_log where actor_type = 'staff' and action in ('user.open','conversation.open','run.open') and at > app_now() - interval '1 day' group by 1 having count(distinct object_id) > 10")) if (!(await this.db.s.one("select 1 from security_events where kind = 'staff_many_clients' and user_id = $1 and at > app_now() - interval '1 day'", [s.actor_id]))) await this.audit.security('staff_many_clients', 'high', { user: s.actor_id, details: { clients: s.n }, action: 'sent to security review' }); });
     this.jobs.every('status.days', 3600, async () => { await this.db.s.q("insert into status_days (component, day, uptime) select c.id, app_now()::date, case c.state when 'major' then 0 else 100 end from status_components c on conflict (component, day) do nothing"); await this.db.s.q("update status_days d set uptime = greatest(0, d.uptime - case c.state when 'major' then 4.17 when 'partial' then 2 else 0 end) from status_components c where c.id = d.component and d.day = app_now()::date and c.state in ('major','partial')"); });
   }

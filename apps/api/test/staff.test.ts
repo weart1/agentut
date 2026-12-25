@@ -1,7 +1,11 @@
+import { createServer } from 'node:http';
 import { describe, expect, it } from 'vitest';
 import { STAFF_MATRIX } from '@agentut/shared';
 import { ROUTES } from '../src/core/api.js';
+import { Audit } from '../src/core/audit.js';
+import { putObject } from '../src/core/aws.js';
 import { DAY } from '../src/core/clock.js';
+import { PULSE } from '../src/core/telemetry.js';
 import { useKit } from './kit.js';
 
 const k = useKit(); const why = 'A reason for the record';
@@ -29,4 +33,18 @@ describe('console of the team', () => {
     const two = await make('2', 'The second text of the document'); const d = await a.get(`/v1/staff/documents/${two.id}`); expect([d.previous.version, d.document.version]).toEqual(['1', '2']);
   });
   it('people to pass work to have the needed right', async () => { const m = await k.employee('moderator'); const f = await k.employee('finance'); const ids = (await m.get('/v1/staff/colleagues?right=review')).items.map((x: any) => x.id); expect(ids).toContain(m.id); expect(ids).not.toContain(f.id); });
+});
+describe('copies and measurements', () => {
+  it('the journal is copied row by row, once, and waits when the storage is closed', async () => {
+    const audit = k.get(Audit); await audit.log('system', { action: 'test.first' }); await audit.security('test_event', 'low', {}); await k.db.s.q("select 1"); k.travel(60_000);
+    await expect(audit.copy(async () => { throw new Error('closed'); })).rejects.toThrow('closed'); const files = new Map<string, string>(); const put = async (key: string, body: Buffer) => { expect(files.has(key)).toBe(false); files.set(key, body.toString()); };
+    while (await audit.copy(put)); const rows = [...files].filter(([n]) => n.startsWith('audit_log/')).flatMap(([, b]) => b.trim().split('\n').map((l) => JSON.parse(l))); const all = await k.db.s.q('select id, hash from audit_log order by id');
+    expect(rows.map((r) => [r.id, r.hash])).toEqual(all.map((r) => [r.id, r.hash])); expect([...files.keys()].some((n) => /^security_events\/\d{4}-\d\d-\d\d\/\d{14}-\d{14}\.ndjson$/.test(n))).toBe(true); expect(await audit.copy(put)).toBe(0);
+  });
+  it('a file for the locked storage is signed and carries its digest', async () => {
+    const seen: any[] = []; const s = createServer((q, r) => { const c: Buffer[] = []; q.on('data', (d) => c.push(d)); q.on('end', () => { seen.push({ url: q.url, h: q.headers, body: Buffer.concat(c).toString() }); r.end(); }); }); await new Promise<void>((ok) => s.listen(0, 'localhost', ok)); process.env.AWS_ACCESS_KEY_ID = 'AKIDEXAMPLE'; process.env.AWS_SECRET_ACCESS_KEY = 'not-a-real-key';
+    await putObject('journal', 'us-east-1', 'audit_log/x.ndjson', Buffer.from('{"a":1}\n'), `http://localhost:${(s.address() as any).port}`); s.close(); delete process.env.AWS_ACCESS_KEY_ID; delete process.env.AWS_SECRET_ACCESS_KEY;
+    expect(seen[0].url).toBe('/journal/audit_log/x.ndjson'); expect(seen[0].body).toBe('{"a":1}\n'); expect(Buffer.from(seen[0].h['x-amz-checksum-sha256'], 'base64').toString('hex')).toBe(seen[0].h['x-amz-content-sha256']); expect(seen[0].h.authorization).toMatch(/^AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE\/\d{8}\/us-east-1\/s3\/aws4_request, SignedHeaders=content-type;host;x-amz-checksum-sha256;x-amz-content-sha256;x-amz-date, Signature=[0-9a-f]{64}$/);
+  });
+  it('the state of the platform is counted with one query', async () => { const p = await k.db.s.one(PULSE); expect(p).toMatchObject({ ledger_difference_micros: 0, money_mismatches: 0 }); expect(Object.values(p!).every((v) => typeof v === 'number')).toBe(true); });
 });

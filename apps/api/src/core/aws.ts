@@ -28,3 +28,9 @@ export async function signAws(p: { service: string; region: string; method: stri
   delete headers.host;
   return { ...headers, authorization: `AWS4-HMAC-SHA256 Credential=${c.id}/${scope}, SignedHeaders=${names.join(';')}, Signature=${sig}` };
 }
+/** Puts one new object. The bucket keeps it for a fixed time and lets nobody change it, so its digest goes along. */
+export async function putObject(bucket: string, region: string, key: string, body: Buffer, endpoint = process.env.S3_ENDPOINT): Promise<void> {
+  const url = endpoint ? `${endpoint}/${bucket}/${key}` : `https://${bucket}.s3.${region}.amazonaws.com/${key}`;
+  const headers = await signAws({ service: 's3', region, method: 'PUT', url, body, headers: { 'content-type': 'application/x-ndjson', 'x-amz-checksum-sha256': Buffer.from(sha256(body as any), 'hex').toString('base64') } });
+  const r = await fetch(url, { method: 'PUT', headers, body: new Uint8Array(body), signal: AbortSignal.timeout(20_000) }); if (!r.ok) throw new Error(`The storage answered ${r.status}`);
+}
