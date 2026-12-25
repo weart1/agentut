@@ -9,7 +9,7 @@ import { Db, type Tx } from '../core/db.js';
 import { ApiError, bad, conflict, forbidden } from '../core/errors.js';
 import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
-import { first } from './common.js';
+import { first, switchedOn } from './common.js';
 import { Orgs } from './orgs.js';
 import { FINAL, Runs } from './runs.js';
 
@@ -67,7 +67,7 @@ export class WorkflowsController {
   @Api({ m: 'GET', path: '/v1/orgs/:orgId/workflows', access: 'org:member', summary: 'Processes and templates' })
   async list(@In() i: any) { const t = this.db.s; const w = await t.q("select w.*, u.name as owner, (select count(*)::int from workflow_runs r where r.workflow_id = w.id) as runs, (select status from workflow_runs r where r.workflow_id = w.id order by started_at desc limit 1) as last_status from workflows w left join users u on u.id = w.owner_id where w.org_id = $1 order by w.created_at desc", [i.params.orgId]); return { items: await Promise.all(w.map(async (x) => ({ ...x, problems: await this.wf.problems(t, x) }))), templates: WORKFLOW_TEMPLATES }; }
   @Api({ m: 'POST', path: '/v1/orgs/:orgId/workflows', access: 'org:member', status: 201, summary: 'Create a process', body: z.strictObject({ name: z.string().trim().min(2).max(80), steps: z.array(step).max(20).default([]) }) })
-  async add(@C() ctx: Ctx, @In() i: any) { this.admin(ctx); return this.db.s.insert('workflows', { org_id: i.params.orgId, name: i.body.name, steps: JSON.stringify(i.body.steps), owner_id: ctx.userId }); }
+  async add(@C() ctx: Ctx, @In() i: any) { this.admin(ctx); if (!(await switchedOn(this.db.s, 'workflows', i.params.orgId))) throw conflict('not_open', 'Processes are switched off right now'); return this.db.s.insert('workflows', { org_id: i.params.orgId, name: i.body.name, steps: JSON.stringify(i.body.steps), owner_id: ctx.userId }); }
   @Api({ m: 'PATCH', path: '/v1/orgs/:orgId/workflows/:id', access: 'org:member', summary: 'Change, publish or pause a process', body: z.strictObject({ name: z.string().trim().min(2).max(80).optional(), steps: z.array(step).max(20).optional(), owner_id: uuid.optional(), month_limit_cents: z.number().int().min(0).nullable().optional(), status: z.enum(['draft', 'published', 'paused']).optional() }) })
   async change(@C() ctx: Ctx, @In() i: any) { this.admin(ctx); return this.db.service(async (t) => { const w = first(await t.one('select * from workflows where id = $1 and org_id = $2 for no key update', [i.params.id, i.params.orgId]), 'This process'); const b = { ...i.body } as any; if (b.owner_id) first(await t.one("select 1 from org_members where org_id = $1 and user_id = $2 and status = 'active'", [i.params.orgId, b.owner_id]), 'This person'); const next = { ...w, ...b }; if (b.steps) { b.steps = JSON.stringify(b.steps); if (!b.status && w.status === 'published') b.status = 'draft'; } if (b.status === 'published') { const p = await this.wf.problems(t, next); if (p.length) throw bad('not_ready', p[0], { problems: p }); } await t.update('workflows', w.id, b); await this.audit.log(ctx, { action: `workflow.${b.status ?? 'change'}`, object: ['workflow', w.id], org: i.params.orgId }, t); return { ok: true, status: b.status ?? w.status, problems: await this.wf.problems(t, next) }; }); }
   @Api({ m: 'DELETE', path: '/v1/orgs/:orgId/workflows/:id', access: 'org:member', summary: 'Delete a process' })

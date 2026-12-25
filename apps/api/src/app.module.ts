@@ -17,6 +17,7 @@ import { StaffMoneyController } from './modules/admin-money.js';
 import { StaffPeopleController } from './modules/admin-people.js';
 import { Safety, StaffSafetyController } from './modules/admin-safety.js';
 import { PublicSiteController, Settings, StaffSiteController } from './modules/admin-site.js';
+import { Appeals, AppealsController, StaffAppealsController } from './modules/appeals.js';
 import { AuthController, AuthService } from './modules/auth.js';
 import { Billing, BillingController } from './modules/billing.js';
 import { Cases, CasesController } from './modules/cases.js';
@@ -34,6 +35,7 @@ import { ModelGateway } from './modules/models.js';
 import { Orders, OrdersController } from './modules/orders.js';
 import { ScimController, Sso, SsoController } from './modules/org-access.js';
 import { Orgs, OrgsController } from './modules/orgs.js';
+import { Plans } from './modules/plans.js';
 import { Payouts, WalletController } from './modules/payouts.js';
 import { CryptoPartner, Providers, SandboxProvider, StripeProvider } from './modules/providers.js';
 import { Review } from './modules/review.js';
@@ -48,11 +50,11 @@ import { Workflows, WorkflowsController } from './modules/workflows.js';
 const providers: Provider[] = [
   Clock, Db, Telemetry, Bus, Vault, ContentStore, Jobs, Notify, Audit, SessionReader,
   { provide: APP_GUARD, useClass: ApiGuard }, { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor }, { provide: APP_FILTER, useClass: ErrorFilter },
-  AuthService, Accounts, Billing, Cases, Catalog, Chat, Connectors, Fraud, Gateway, Hooks, Installs, Ledger, Media, ModelGateway, Orders, Orgs, Sso, Payouts, CryptoPartner, Providers, SandboxProvider, StripeProvider,
-  Review, Runs, Devices, BubblewrapDriver, FirecrackerDriver, Sandbox, FileScanner, Suppliers, Vat, Workflows, FourEyes, StaffJobs, Safety, Settings,
+  AuthService, Accounts, Billing, Cases, Catalog, Chat, Connectors, Fraud, Gateway, Hooks, Installs, Ledger, Media, ModelGateway, Orders, Orgs, Sso, Payouts, Plans, CryptoPartner, Providers, SandboxProvider, StripeProvider,
+  Review, Runs, Devices, BubblewrapDriver, FirecrackerDriver, Sandbox, FileScanner, Suppliers, Vat, Workflows, FourEyes, StaffJobs, Safety, Settings, Appeals,
 ];
-export const publicControllers: Type[] = [HealthController, AuthController, AccountController, CatalogController, OrdersController, BillingController, WalletController, InstallsController, ConnectionsController, RunsController, DeviceController, MediaController, SupplierController, ChatController, CasesController, OrgsController, SsoController, ScimController, WorkflowsController, PublicSiteController];
-export const staffControllers: Type[] = [StaffController, StaffSafetyController, StaffPeopleController, StaffMoneyController, StaffSiteController];
+export const publicControllers: Type[] = [HealthController, AuthController, AccountController, CatalogController, OrdersController, BillingController, WalletController, InstallsController, ConnectionsController, RunsController, DeviceController, MediaController, SupplierController, ChatController, CasesController, AppealsController, OrgsController, SsoController, ScimController, WorkflowsController, PublicSiteController];
+export const staffControllers: Type[] = [StaffController, StaffSafetyController, StaffPeopleController, StaffMoneyController, StaffSiteController, StaffAppealsController];
 
 /** The site, the apps and the public API. Staff routes do not exist in this process. */
 @Module({ providers, controllers: publicControllers })

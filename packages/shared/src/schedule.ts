@@ -44,7 +44,18 @@ export function runsBetween(r: ScheduleRule, from: Date, to: Date, max = 1000): 
   return out;
 }
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-export function describeSchedule(r: ScheduleRule): string {
+/** An agent also starts by an event (RUN-1). The access says what the agent has to read for it. */
+export const START_EVENTS = {
+  'mail.received': { label: 'When a new letter comes', scope: 'mail.read', needs: 'This agent does not read email' },
+  'order.created': { label: 'When a new order comes to the store', scope: 'shop.read', needs: 'This agent does not read orders' },
+  'webhook.received': { label: 'When another service sends a signal', scope: null, needs: '' },
+} as const;
+export type StartEvent = keyof typeof START_EVENTS;
+export function describeSchedule(r: ScheduleRule | { frequency: 'event'; event: StartEvent }): string {
+  if (r.frequency === 'event') return START_EVENTS[(r as { event: StartEvent }).event].label;
+  return describeTime(r as ScheduleRule);
+}
+function describeTime(r: ScheduleRule): string {
   const [h, m] = r.at_time.split(':').map(Number); const at = `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
   switch (r.frequency) {
     case 'hourly': return (r.every_hours ?? 1) === 1 ? 'Every hour' : `Every ${r.every_hours} hours`;

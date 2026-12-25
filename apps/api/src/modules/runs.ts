@@ -1,7 +1,7 @@
 import { Controller, Injectable, type OnModuleInit } from '@nestjs/common';
 import { extractText } from './extract.js';
 import type { Request, Response } from 'express';
-import { CONNECTOR_MAP, runBuilder, SCOPE_MAP, settingDefaults, TOOL_MAP, toolsFor, usd, withoutAccount, type AgentInput, type Manifest, type Region } from '@agentut/shared';
+import { CONNECTOR_MAP, PLAN_MAP, runBuilder, SCOPE_MAP, settingDefaults, TOOL_MAP, toolsFor, usd, withoutAccount, type AgentInput, type Manifest, type PlanId, type Region } from '@agentut/shared';
 import { z } from 'zod';
 import { Api, cursorOf, page, readCursor, uuid } from '../core/api.js';
 import { Audit } from '../core/audit.js';
@@ -17,7 +17,7 @@ import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
 import { measure } from '../core/telemetry.js';
 import { OwnerKeyClosed } from '../core/vault.js';
-import { first, killReason } from './common.js';
+import { companyWorks, first, killReason } from './common.js';
 import { Connectors } from './connectors.js';
 import { Gateway, RunStop, Suspend, type Answer, type Fault, type Rc } from './gateway.js';
 import { Hooks } from './hooks.js';
@@ -76,20 +76,24 @@ export class Runs implements OnModuleInit {
       const ref = await this.content.put(i.region, ownerOf(i), 'run', { task: o.task, data: o.data ?? null, ...(o.images?.length ? { images: o.images } : {}) }, { days: Math.max(1, this.days(m, i.retention_days)) });
       const r = (await t.one('update runs set input_ref = $2, input_hash = $3 where id = $1 returning *', [run.id, ref, sha256(o.task)]))!;
       await t.insert('run_events', { run_id: r.id, user_id: r.user_id, org_id: r.org_id, type: 'queued' }, '');
-      if (m.format === 'local') t.onCommit(() => this.bus.publish(`user:${r.user_id}`, { kind: 'device_run', id: r.id })); else await this.jobs.add('run.execute', { id: r.id }, { tx: t, max: 4, org: i.org_id });
+      if (m.format === 'local') t.onCommit(() => this.bus.publish(`user:${r.user_id}`, { kind: 'device_run', id: r.id })); else await this.jobs.add('run.execute', { id: r.id }, { tx: t, max: 4, org: i.org_id, ahead: await this.ahead(t, r) });
       return r;
     };
     return t ? go(t) : this.db.service(go);
   }
+  /** Paid plans go first: their tasks pass the ones that came up to a minute earlier. */
+  private async ahead(t: Tx, r: { user_id: string; org_id: string | null }) { return r.org_id || (await t.one('select plan from users where id = $1', [r.user_id]))?.plan !== 'free' ? 60 : 0; }
   private days(m: Manifest, own?: number | null, org?: number | null) { return Math.min(m.data.retention_days, own ?? 30, org ?? 30); }
   private async orgMayRun(t: Tx, i: any, o: StartOptions) {
-    const x = await t.one("select o.stopped_all, o.status, sec.own_key_state, m.status as member, m.month_limit_cents, m.department_id, d.month_limit_cents as dep_limit, p.state, p.month_limit_cents as agent_limit, dp.local_agents from orgs o join org_members m on m.org_id = o.id and m.user_id = $2 left join departments d on d.id = m.department_id left join org_agent_policy p on p.org_id = o.id and p.agent_id = $3 left join org_policies dp on dp.org_id = o.id left join org_security sec on sec.org_id = o.id where o.id = $1", [i.org_id, o.user.id, i.agent_id]);
-    if (!x || x.member !== 'active' || x.status !== 'active') throw forbidden('You no longer have access to this company'); if (x.own_key_state === 'closed') throw new OwnerKeyClosed(); if (x.stopped_all) throw conflict('org_stopped', 'Your company stopped all agents'); if (x.state === 'blocked') throw conflict('org_blocked', 'Your company does not allow this agent'); if (i.format === 'local' && x.local_agents === false) throw conflict('org_blocked', 'Your company doesn’t allow agents on computers');
+    const x = await t.one("select o.stopped_all, o.status, o.plan, o.plan_renews_at, o.trial_until, o.contract, sec.own_key_state, m.status as member, p.state, dp.local_agents from orgs o join org_members m on m.org_id = o.id and m.user_id = $2 left join org_agent_policy p on p.org_id = o.id and p.agent_id = $3 left join org_policies dp on dp.org_id = o.id left join org_security sec on sec.org_id = o.id where o.id = $1", [i.org_id, o.user.id, i.agent_id]);
+    if (!x || x.member !== 'active' || x.status !== 'active') throw forbidden('You no longer have access to this company'); if (x.own_key_state === 'closed') throw new OwnerKeyClosed(); if (x.stopped_all) throw conflict('org_stopped', 'Your company stopped all agents'); if (!companyWorks(x, this.clock.now())) throw new ApiError(402, 'company_plan', 'The plan of your company has ended. The owner can choose a plan in Billing'); if (x.state === 'blocked') throw conflict('org_blocked', 'Your company does not allow this agent'); if (i.format === 'local' && x.local_agents === false) throw conflict('org_blocked', 'Your company doesn’t allow agents on computers');
     if (i.user_id !== o.user.id && !(await t.one('select 1 from license_seats where license_id = $1 and user_id = $2', [i.license_id, o.user.id]))) throw forbidden('Ask your company for a seat for this agent');
-    const spent = async (w: string, v: unknown) => (await t.one(`select coalesce(sum(r.credits_spent + r.credits_reserved),0)::int as v from runs r left join org_members m on m.org_id = r.org_id and m.user_id = r.user_id where r.org_id = $1 and r.queued_at >= date_trunc('month', app_now()) and ${w} = $2`, [i.org_id, v]))!.v;
-    if (x.month_limit_cents !== null && (await spent('r.user_id', o.user.id)) >= x.month_limit_cents && x.month_limit_cents > 0) throw conflict('limit', 'You reached your monthly limit. Ask a manager to change it');
-    if (x.dep_limit && (await spent('m.department_id', x.department_id)) >= x.dep_limit) throw conflict('limit', 'Your department reached its monthly limit');
-    if (x.agent_limit && (await spent('r.agent_id', i.agent_id)) >= x.agent_limit) throw conflict('limit', 'This agent reached its monthly limit in your company');
+  }
+  /** Limits of a person, a department and an agent count the money of the task before it starts, so nobody goes over by one task (ORG-3). */
+  private async orgLimits(t: Tx, run: any, i: any, price: number) {
+    const x = (await t.one('select m.month_limit_cents as person, d.month_limit_cents as department, p.month_limit_cents as agent, m.department_id from org_members m left join departments d on d.id = m.department_id left join org_agent_policy p on p.org_id = m.org_id and p.agent_id = $3 where m.org_id = $1 and m.user_id = $2', [run.org_id, run.user_id, i.agent_id]))!;
+    const check = async (limit: number | null, w: string, v: unknown, text: string) => { if (limit === null) return; const s = (await t.one(`select coalesce(sum(r.credits_spent + r.credits_reserved),0)::int as v from runs r left join org_members m on m.org_id = r.org_id and m.user_id = r.user_id where r.org_id = $1 and r.queued_at >= date_trunc('month', app_now()) and ${w} = $2`, [run.org_id, v]))!.v; if (s + price > limit) throw conflict('limit', text, { limit_cents: limit }); };
+    await check(x.person, 'r.user_id', run.user_id, 'This task is over your monthly limit. Ask a manager to change it'); await check(x.department, 'm.department_id', x.department_id, 'This task is over the monthly limit of your department'); await check(x.agent, 'r.agent_id', i.agent_id, 'This task is over the monthly limit of this agent in your company');
   }
   /** A run of the plan is counted at the start and given back if the agent fails (BUY-6). */
   private async pay(t: Tx, run: any, l: any, i: any) {
@@ -97,7 +101,8 @@ export class Runs implements OnModuleInit {
     if (l.model === 'usage' || l.model === 'per_result') price = l.plan_price ?? 0;
     else if (over) { if (!l.overage_credits || !run.use_credits) throw new ApiError(402, 'no_runs', 'You’ve used all runs for this month. New runs arrive on your renewal date', { overage_credits: l.overage_credits, renews_at: l.runs_reset_at ?? l.period_end, license_id: l.id }); price = l.overage_credits; }
     if (price > 0) {
-      if (!run.org_id) { const u = (await t.one('select month_limit_cents, limit_override_until from users where id = $1', [run.user_id]))!; if (u.month_limit_cents && !(u.limit_override_until && u.limit_override_until > this.clock.now())) { const s = (await t.one("select coalesce(sum(credits_spent + credits_reserved),0)::int as v from runs where user_id = $1 and org_id is null and queued_at >= date_trunc('month', app_now())", [run.user_id]))!.v; if (s + price > u.month_limit_cents) throw new ApiError(402, 'limit', 'You reached your monthly spending limit', { limit_cents: u.month_limit_cents }); } }
+      await t.q('select pg_advisory_xact_lock(hashtext($1))', [`spend:${payer}`]); // two tasks at once can't both take the last dollar of a limit
+      if (run.org_id) await this.orgLimits(t, run, i, price); else { const u = (await t.one('select month_limit_cents, limit_override_until from users where id = $1', [run.user_id]))!; if (u.month_limit_cents && !(u.limit_override_until && u.limit_override_until > this.clock.now())) { const s = (await t.one("select coalesce(sum(credits_spent + credits_reserved),0)::int as v from runs where user_id = $1 and org_id is null and queued_at >= date_trunc('month', app_now())", [run.user_id]))!.v; if (s + price > u.month_limit_cents) throw new ApiError(402, 'limit', 'You reached your monthly spending limit', { limit_cents: u.month_limit_cents }); } }
       if (!(await this.ledger.reserveCredits(t, run.id, payer, price))) throw new ApiError(402, 'no_credits', `This task costs ${usd(price)}. Add funds to continue`, { price_cents: price });
       await t.q('update runs set credits_reserved = $2 where id = $1', [run.id, price]); run.credits_reserved = price;
     } else { await t.q('update licenses set runs_used = runs_used + 1 where id = $1', [l.id]); await t.q('update runs set charged = true where id = $1', [run.id]); await this.quota(t, l, i); }
@@ -162,7 +167,7 @@ export class Runs implements OnModuleInit {
       const [a, b] = await Promise.all([this.content.get(r.region, r.owner, x.input_ref), this.content.get(r.region, r.owner, x.output_ref)]); if (a?.task && b?.text) history.push({ role: 'user', content: a.task }, { role: 'assistant', content: b.text });
     }
     const tz = (await this.db.s.one('select timezone from users where id = $1', [r.run.user_id]))?.timezone ?? 'UTC';
-    return { task: input.task, settings: r.settings, instructions: [r.man.instructions ?? '', ...(r.man.knowledge ?? []).map((k) => `<file name=${JSON.stringify(k.name)}>\n${k.text}\n</file>`)].join('\n\n'), own_instructions: r.man.customization === 'closed' ? '' : r.inst?.own_instructions, now: r.run.started_at?.toISOString() ?? this.clock.now().toISOString(), timezone: tz, history, untrusted: input.data ? JSON.stringify(input.data).slice(0, 30_000) : undefined };
+    return { task: input.task, settings: r.settings, instructions: [r.man.instructions ?? '', ...(r.man.knowledge ?? []).map((k) => `<file name=${JSON.stringify(k.name)}>\n${k.text}\n</file>`)].join('\n\n'), own_instructions: r.man.customization === 'closed' ? '' : r.inst?.own_instructions, now: r.run.started_at?.toISOString() ?? this.clock.now().toISOString(), timezone: tz, history, untrusted: input.data ? JSON.stringify(input.data).slice(0, 70_000) : undefined };
   }
   private async builder(r: Rc, input: any): Promise<string> {
     let seq = 0; const limit = this.clockOf(r);
@@ -251,7 +256,7 @@ export class Runs implements OnModuleInit {
       if (ok) { await this.ledger.postUsage(t, { runId: run.id, userId: run.org_id ?? run.user_id, supplierId: r.agent.supplier_id, agentId: run.agent_id, cents, costMicros: Math.min(run.cost_micros, cents * 10_000) }); return; }
       await this.ledger.releaseCredits(t, run.id);
     } else if (!charge && run.charged) { await t.q('update licenses set runs_used = greatest(0, runs_used - 1) where id = $1', [l.id]); await t.q('update runs set charged = false where id = $1', [run.id]); }
-    const free = l.status === 'trial' || l.model === 'free' || l.price_cents === 0;
+    const free = l.status === 'trial' || l.model === 'free' || l.price_cents === 0 || (await t.one('select net_cents from orders where id = $1', [order]))?.net_cents === 0;
     await this.ledger.postRunCost(t, { runId: run.id, orderId: order, supplierId: r.agent.supplier_id, micros: run.cost_micros, payer: !ok && (fault === 'platform' || fault === 'provider') ? 'platform' : !ok && fault === 'agent' ? 'supplier' : free ? 'supplier' : 'reserve' });
     const h = await t.one("select count(*) filter (where queued_at > app_now() - interval '1 hour')::int as hour, coalesce(sum(cost_micros) filter (where queued_at > app_now() - interval '1 hour'),0)::bigint as cost, coalesce(sum(cost_micros),0)::bigint / 168 as avg from runs where installation_id = $1 and queued_at > app_now() - interval '7 days'", [run.installation_id]);
     if (h!.hour > 10 && h!.avg > 0 && h!.cost > h!.avg * 3 && h!.cost > 2_000_000) { // 200% above the usual hour
@@ -264,11 +269,11 @@ export class Runs implements OnModuleInit {
     if (f.status === 'cancelled') return;
     if (!quiet) await this.notify.user(run.user_id, ok ? 'run.completed' : 'run.failed', { title: ok ? `${r.agent.name} finished a task` : `${r.agent.name} did not finish`, body: ok ? 'Open the result' : f.text, link, agentId: run.agent_id, dedupe: `run:${run.id}` }, t);
     await this.hooks.emit({ user: run.user_id, org: run.org_id }, ok ? 'run.completed' : 'run.failed', { run_id: run.id, agent_id: run.agent_id, status: f.status, code: f.code ?? null }, t);
-    if (!ok && run.trigger === 'schedule') { const last = await t.q("select status from runs where installation_id = $1 and trigger = 'schedule' and finished_at is not null order by finished_at desc limit 3", [run.installation_id]); if (last.length === 3 && last.every((x) => x.status === 'failed')) { await t.q("update schedules set status = 'paused', pause_reason = 'errors' where installation_id = $1 and status = 'active'", [run.installation_id]); await this.notify.user(run.user_id, 'run.failed', { title: `We paused the schedule of ${r.agent.name}`, body: 'Three tasks in a row did not finish', link: '/schedules', dedupe: `sched-errors:${run.id}` }, t); } }
+    if (!ok && ['schedule', 'event'].includes(run.trigger)) { const last = await t.q("select status from runs where installation_id = $1 and trigger in ('schedule','event') and finished_at is not null order by finished_at desc limit 3", [run.installation_id]); if (last.length === 3 && last.every((x) => x.status === 'failed')) { await t.q("update schedules set status = 'paused', pause_reason = 'errors' where installation_id = $1 and status = 'active'", [run.installation_id]); await this.notify.user(run.user_id, 'run.failed', { title: `We paused the schedule of ${r.agent.name}`, body: 'Three tasks in a row did not finish', link: '/schedules', dedupe: `sched-errors:${run.id}` }, t); } }
   }
 
   // ---- control ----
-  async resume(id: string) { const r = await this.db.s.one("update runs set status = 'queued' where id = $1 and status = 'waiting_approval' and not on_device returning org_id", [id]); if (r) await this.jobs.add('run.execute', { id }, { max: 4, org: r.org_id }); }
+  async resume(id: string) { const r = await this.db.s.one("update runs set status = 'queued' where id = $1 and status = 'waiting_approval' and not on_device returning org_id, user_id", [id]); if (r) await this.jobs.add('run.execute', { id }, { max: 4, org: r.org_id, ahead: await this.ahead(this.db.s, r) }); }
   async cancel(id: string) {
     const r = await this.db.s.one("update runs set cancel_requested = true where id = $1 and status not in ('succeeded','failed','cancelled','stopped') returning status, on_device", [id]); if (!r) return;
     this.bus.publish(`run:${id}:stop`, {}); if (r.status !== 'running' || r.on_device) await this.finish(id, { status: 'cancelled', code: 'cancelled', text: 'You stopped this task', fault: 'buyer' });
@@ -385,8 +390,10 @@ export class RunsController {
 
   // ---- activity ----
   @Api({ m: 'GET', path: '/v1/activity', access: 'user', summary: 'What agents did, without content', query: page.extend({ installation_id: uuid.optional(), kind: z.string().max(20).optional(), service: z.string().max(30).optional(), from: z.coerce.date().optional(), to: z.coerce.date().optional() }) })
-  async activity(@C() ctx: Ctx, @In() i: any) { const rows = await this.logRows(ctx, i.query); return { items: await Promise.all(rows.map((x) => this.logView(x))), next_cursor: rows.length === i.query.limit ? cursorOf({ created_at: rows.at(-1).at, id: rows.at(-1).id }) : null }; }
-  private async logRows(ctx: Ctx, q: any) { const [at, id] = readCursor(q.cursor); return this.db.tenant(ctx, (t) => t.q("select l.*, a.name as agent, a.icon, r.region from action_log l left join agents a on a.id = l.agent_id left join runs r on r.id = l.run_id where l.user_id = $1 and ($2::uuid is null or l.installation_id = $2) and ($3::text[] is null or l.kind = any($3)) and ($4::text is null or l.service = $4) and ($5::timestamptz is null or l.at >= $5) and ($6::timestamptz is null or l.at < $6) and ($7::timestamptz is null or (l.at, l.id) < ($7, $8::uuid)) order by l.at desc, l.id desc limit $9", [ctx.userId, q.installation_id ?? null, q.kind ? KIND_GROUPS[q.kind] ?? [q.kind] : null, q.service ?? null, q.from ?? null, q.to ?? null, at, id, q.limit])); }
+  async activity(@C() ctx: Ctx, @In() i: any) { const rows = await this.logRows(ctx, i.query); return { items: await Promise.all(rows.map((x) => this.logView(x))), next_cursor: rows.length === i.query.limit ? cursorOf({ created_at: rows.at(-1).at, id: rows.at(-1).id }) : null, days: await this.logDays(ctx) }; }
+  /** How far back the log goes: 30 days for free, a year in Pro. A company has its own rule and its own log. */
+  private async logDays(ctx: Ctx) { return PLAN_MAP.get((await this.db.s.one('select plan from users where id = $1', [ctx.userId]))!.plan as PlanId)!.logDays; }
+  private async logRows(ctx: Ctx, q: any) { const [at, id] = readCursor(q.cursor); const days = await this.logDays(ctx); return this.db.tenant(ctx, (t) => t.q("select l.*, a.name as agent, a.icon, r.region from action_log l left join agents a on a.id = l.agent_id left join runs r on r.id = l.run_id where l.user_id = $1 and (l.org_id is not null or l.at >= app_now() - make_interval(days => $10)) and ($2::uuid is null or l.installation_id = $2) and ($3::text[] is null or l.kind = any($3)) and ($4::text is null or l.service = $4) and ($5::timestamptz is null or l.at >= $5) and ($6::timestamptz is null or l.at < $6) and ($7::timestamptz is null or (l.at, l.id) < ($7, $8::uuid)) order by l.at desc, l.id desc limit $9", [ctx.userId, q.installation_id ?? null, q.kind ? KIND_GROUPS[q.kind] ?? [q.kind] : null, q.service ?? null, q.from ?? null, q.to ?? null, at, id, q.limit, days])); }
   private async logView(x: any) { const to = x.recipient_ref ? await this.content.get(x.region ?? 'us', ownerOf(x), x.recipient_ref) : null; const undoable = !!x.undo && !x.undone_at && x.result === 'done' && x.at.getTime() > this.clock.ms() - 7 * DAY; return { id: x.id, at: x.at, agent: x.agent, icon: x.icon, installation_id: x.installation_id, run_id: x.run_id, version: x.version, kind: x.kind, service: x.service, service_name: CONNECTOR_MAP.get(x.service)?.name ?? null, summary: x.summary.replaceAll('{recipient}', to ?? 'someone'), result: x.result, approved: !!x.approved_by, undo: undoable, undone_at: x.undone_at }; }
   @Api({ m: 'GET', path: '/v1/activity/export', access: 'user', raw: true, limit: 10, summary: 'The log as a CSV file', query: z.object({ installation_id: uuid.optional(), kind: z.string().max(20).optional(), service: z.string().max(30).optional(), from: z.coerce.date().optional(), to: z.coerce.date().optional() }) })
   async exportCsv(@C() ctx: Ctx, @In() i: any, @Res() res: Response) {

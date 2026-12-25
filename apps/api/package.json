@@ -38,6 +38,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@agentut/sdk": "workspace:*",
     "@swc/core": "^1.16.32",
     "@types/cookie-parser": "^1.4.7",
     "@types/express": "^5.0.0",

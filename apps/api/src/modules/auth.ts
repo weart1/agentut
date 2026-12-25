@@ -8,6 +8,7 @@ import { Api, uuid } from '../core/api.js';
 import { Audit } from '../core/audit.js';
 import { Clock, HOUR, MIN } from '../core/clock.js';
 import { config, isProd } from '../core/config.js';
+import { ipCountry } from '../core/country.js';
 import { C, In, Req, Res, type Ctx } from '../core/context.js';
 import { base32, digits, sha256, signedBy, token, totpOk } from '../core/crypto.js';
 import { Db } from '../core/db.js';
@@ -81,12 +82,12 @@ export class AuthService {
       const t = token(); await this.db.s.insert('auth_challenges', { user_id: user.id, kind: 'mfa', value: sha256(t), data: { a, d }, expires_at: this.clock.in(10 * MIN) });
       return { mfa: t };
     }
-    const country = req.header('x-geo-country') ?? null;
+    const country = ipCountry(req); const abroad = !!country && !!(await this.db.s.one('select 1 where exists (select 1 from sessions where user_id = $1 and country is not null) and not exists (select 1 from sessions where user_id = $1 and country = $2)', [user.id, country]));
     const known = await this.db.s.one('select count(*)::int as n, count(*) filter (where device_id = $2)::int as same from sessions where user_id = $1', [user.id, d.id]);
     const dev: Device = { ...d, ip: req.ip ?? '', country };
     const t = await this.sessions.issue(user.id, a, dev);
     if (known!.n > 0 && known!.same === 0) await this.notify.user(user.id, 'login.new_device', { body: `${d.name} signed in to your account. If this wasn’t you, sign out everywhere.`, link: '/app/profile' });
-    await this.db.s.q("update users set last_login_at = app_now(), last_login_country = coalesce($2, last_login_country), status = case when status = 'deleting' then 'active' else status end, delete_at = null where id = $1", [user.id, country]);
+    await this.db.s.q("update users set last_login_at = app_now(), last_login_country = coalesce($2, last_login_country), new_country_at = case when $3 then app_now() else new_country_at end, new_country = case when $3 then $2 else new_country end, status = case when status = 'deleting' then 'active' else status end, delete_at = null where id = $1", [user.id, country, abroad]);
     await this.db.s.q('update org_members set last_seen_at = app_now() where user_id = $1', [user.id]); await this.db.s.q('update supplier_members set last_seen_at = app_now() where user_id = $1', [user.id]);
     await this.audit.log({ userId: user.id, audience: a, ip: req.ip } as Ctx, { action: 'account.sign_in', object: ['session', t.sessionId] });
     return t;
@@ -125,17 +126,17 @@ export class AuthService {
 }
 
 interface Provider { authorize: string; token: string; jwks: string; issuer: string[]; id?: string; secret?: string; scope: string }
-const providers = (): Record<string, Provider> => ({
+export const socialProviders: Record<string, Provider> = {
   google: { authorize: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', jwks: 'https://www.googleapis.com/oauth2/v3/certs', issuer: ['https://accounts.google.com', 'accounts.google.com'], id: config.GOOGLE_CLIENT_ID, secret: config.GOOGLE_CLIENT_SECRET, scope: 'openid email profile' },
   apple: { authorize: 'https://appleid.apple.com/auth/authorize', token: 'https://appleid.apple.com/auth/token', jwks: 'https://appleid.apple.com/auth/keys', issuer: ['https://appleid.apple.com'], id: config.APPLE_CLIENT_ID, secret: config.APPLE_CLIENT_SECRET, scope: 'openid email' },
-});
+};
 
 @Controller()
 export class AuthController {
   constructor(private readonly auth: AuthService, private readonly db: Db, private readonly sessions: SessionReader, private readonly notify: Notify, private readonly clock: Clock, private readonly audit: Audit, private readonly vault: Vault) {}
 
   @Api({ m: 'GET', path: '/v1/auth/methods', access: 'public', summary: 'Ways to sign in that are switched on' })
-  methods() { const p = providers(); return { passkey: true, email: true, google: !!p.google.id, apple: !!p.apple.id, sso: true, dev: config.DEV_LOGIN }; }
+  methods() { const p = socialProviders; return { passkey: true, email: true, google: !!p.google.id, apple: !!p.apple.id, sso: true, dev: config.DEV_LOGIN }; }
 
   @Api({ m: 'POST', path: '/v1/auth/email/start', access: 'public', limit: 20, summary: 'Send a sign-in code. The answer is the same for known and unknown addresses', body: z.object({ email, audience: aud }) })
   async start(@In() i: { body: { email: string; audience: Audience } }) {
@@ -323,7 +324,7 @@ export class AuthController {
 
   @Api({ m: 'GET', path: '/v1/auth/oauth/:provider/start', access: 'public', summary: 'Go to Google or Apple to sign in', query: z.object({ device_id: z.string().min(8).max(100), next: z.string().max(300).optional() }), hidden: true })
   async oauthStart(@In() i: any, @Res() res: Response) {
-    const p = providers()[i.params.provider];
+    const p = socialProviders[i.params.provider];
     if (!p?.id) throw bad('not_available', 'This way to sign in is not switched on');
     const nonce = token(16); const id = await this.auth.challenge('oauth_login', nonce, null, { provider: i.params.provider, device_id: i.query.device_id, next: safeNext(i.query.next) });
     res.cookie('agt_oauth', id, { ...cookieOptions(10 * MIN), sameSite: i.params.provider === 'apple' ? 'none' : 'lax', secure: isProd || i.params.provider === 'apple' });
@@ -336,7 +337,7 @@ export class AuthController {
   @Api({ m: 'POST', path: '/v1/auth/oauth/:provider/callback', access: 'public', summary: 'Return from Apple', hidden: true, body: z.record(z.string(), z.any()) })
   oauthPost(@In() i: any, @Req() req: any, @Res() res: Response) { return this.oauthFinish(i.params.provider, i.body, req, res); }
   private async oauthFinish(name: string, q: any, req: any, res: Response) {
-    const p = providers()[name]; const fail = (m: string) => res.redirect(`${config.WEB_URL}/sign-in?error=${encodeURIComponent(m)}`);
+    const p = socialProviders[name]; const fail = (m: string) => res.redirect(`${config.WEB_URL}/sign-in?error=${encodeURIComponent(m)}`);
     if (!p?.id || !q.state || q.state !== req.cookies?.agt_oauth) return fail('This sign-in has expired. Start again');
     if (q.error || !q.code) return fail('Sign-in was cancelled');
     try {

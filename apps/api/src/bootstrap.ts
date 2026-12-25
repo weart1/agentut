@@ -18,7 +18,8 @@ export function crossSite(req: Request, res: Response, next: NextFunction) {
   if (origin && allowed.has(origin)) { res.setHeader('access-control-allow-origin', origin); res.setHeader('vary', 'Origin'); if (!origin.includes('tauri')) res.setHeader('access-control-allow-credentials', 'true'); }
   if (req.method === 'OPTIONS') { res.setHeader('access-control-allow-methods', 'GET,POST,PUT,PATCH,DELETE'); res.setHeader('access-control-allow-headers', 'authorization,content-type,idempotency-key,x-agentut-csrf,x-supplier-id'); res.setHeader('access-control-max-age', '600'); res.status(204).end(); return; }
   const cookies = (req as any).cookies ?? {}; const byCookie = !req.header('authorization') && Object.keys(cookies).some((k) => k.startsWith('agt_') && k !== 'agt_sso');
-  const free = req.path.startsWith('/webhooks/') || req.path.startsWith('/scim/') || req.path.startsWith('/v1/auth/sso/saml/');
+  // Apple and SAML bring the person back with a form of their own site. Both are protected by a one-time state and a signature.
+  const free = req.path.startsWith('/webhooks/') || req.path.startsWith('/scim/') || req.path.startsWith('/v1/auth/sso/saml/') || req.path === '/v1/auth/oauth/apple/callback';
   if (byCookie && !free && !['GET', 'HEAD'].includes(req.method) && (req.header('x-agentut-csrf') !== '1' || (origin && !allowed.has(origin)))) { res.status(403).json({ error: { code: 'cross_site', message: 'This request came from another site', request_id: (req as any).requestId } }); return; }
   next();
 }

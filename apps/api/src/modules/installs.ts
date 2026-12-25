@@ -1,6 +1,6 @@
 import { Controller, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { accessSummary, asksHow, CONNECTOR_MAP, describeSchedule, nextRun, parseInterval, PLAN_MAP, runsBetween, SCOPE_MAP, settingDefaults, type Manifest, usd, validateSettings, validTimezone, withoutAccount } from '@agentut/shared';
+import { accessSummary, asksHow, CONNECTOR_MAP, describeSchedule, nextRun, parseInterval, PLAN_MAP, runsBetween, SCOPE_MAP, settingDefaults, START_EVENTS, type Manifest, type StartEvent, usd, validateSettings, validTimezone, withoutAccount } from '@agentut/shared';
 import { z } from 'zod';
 import { Api, uuid } from '../core/api.js';
 import { Audit } from '../core/audit.js';
@@ -11,7 +11,7 @@ import { ContentStore, ownerOf } from '../core/content.js';
 import { C, In, Req, Res, type Ctx } from '../core/context.js';
 import { sha256, token } from '../core/crypto.js';
 import { Db, type Tx } from '../core/db.js';
-import { ApiError, bad, conflict, forbidden, notFound } from '../core/errors.js';
+import { ApiError, bad, conflict, forbidden, notFound, tooMany } from '../core/errors.js';
 import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
 import { assertPublicUrl } from '../core/safe-fetch.js';
@@ -22,8 +22,9 @@ import { Connectors, OAUTH, scopesOf, type Secret } from './connectors.js';
 import { extractText } from './extract.js';
 import { Runs } from './runs.js';
 
-const INST = "select i.*, a.name as agent_name, a.slug, a.icon, a.cover, a.status as agent_status, a.format, a.examples, a.supplier_id, a.risk, s.name as supplier, v.version, v.manifest, v.status as version_status, l.status as lic_status, l.model, l.runs_limit, l.runs_used, l.extra_runs, l.period_end, l.runs_reset_at, l.export_until, pv.version as pending_version, pv.new_access as pending_access, pv.changelog as pending_changelog, (select min(next_run_at) from schedules x where x.installation_id = i.id and x.status = 'active') as next_run_at from installations i join agents a on a.id = i.agent_id join suppliers s on s.id = a.supplier_id join agent_versions v on v.id = i.version_id join licenses l on l.id = i.license_id left join agent_versions pv on pv.id = i.pending_version_id";
-const scheduleBody = z.strictObject({ task: z.string().trim().min(1).max(5000), frequency: z.enum(['hourly', 'daily', 'weekdays', 'weekly', 'monthly']), at_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time such as 08:00').default('09:00'), weekday: z.number().int().min(0).max(6).optional(), monthday: z.number().int().min(1).max(31).optional(), every_hours: z.number().int().min(1).max(24).optional(), timezone: z.string().max(60).refine(validTimezone, 'Unknown time zone').optional(), condition: z.enum(['always', 'new_mail', 'new_orders']).default('always') });
+const INST = "select i.*, a.name as agent_name, a.slug, a.icon, a.cover, a.status as agent_status, a.format, a.examples, a.supplier_id, a.risk, s.name as supplier, v.version, v.manifest, v.status as version_status, l.status as lic_status, l.model, l.runs_limit, l.runs_used, l.extra_runs, l.period_end, l.runs_reset_at, l.export_until, pv.version as pending_version, pv.new_access as pending_access, pv.changelog as pending_changelog, (select min(next_run_at) from schedules x where x.installation_id = i.id and x.status = 'active' and x.event is null) as next_run_at from installations i join agents a on a.id = i.agent_id join suppliers s on s.id = a.supplier_id join agent_versions v on v.id = i.version_id join licenses l on l.id = i.license_id left join agent_versions pv on pv.id = i.pending_version_id";
+const scheduleBody = z.strictObject({ task: z.string().trim().min(1).max(5000), frequency: z.enum(['hourly', 'daily', 'weekdays', 'weekly', 'monthly', 'event']), event: z.enum(['mail.received', 'order.created', 'webhook.received']).optional(), at_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time such as 08:00').default('09:00'), weekday: z.number().int().min(0).max(6).optional(), monthday: z.number().int().min(1).max(31).optional(), every_hours: z.number().int().min(1).max(24).optional(), timezone: z.string().max(60).refine(validTimezone, 'Unknown time zone').optional(), condition: z.enum(['always', 'new_mail', 'new_orders']).default('always') }).refine((b) => (b.frequency === 'event') === !!b.event, { path: ['event'], message: 'Choose the event' });
+const EVENT_PAUSE = 2 * MIN;
 export const rule = (s: any) => ({ frequency: s.frequency, at_time: s.at_time, weekday: s.weekday, monthday: s.monthday, every_hours: s.every_hours, timezone: s.timezone });
 
 @Injectable()
@@ -42,7 +43,7 @@ export class Installs implements OnModuleInit {
   }
   view(i: any) {
     const free = i.model === 'usage' || i.model === 'per_result'; const left = free ? null : Math.max(0, i.runs_limit + i.extra_runs - i.runs_used);
-    return { id: i.id, agent_id: i.agent_id, name: i.name ?? i.agent_name, agent: i.agent_name, slug: i.slug, icon: i.icon, cover: i.cover, supplier: i.supplier, supplier_id: i.supplier_id, format: i.format, risk: i.risk, status: i.status, status_reason: i.status_reason, agent_status: i.agent_status, version: i.version, pending: i.pending_version_id ? { version: i.pending_version, new_access: (i.pending_access ?? []).map((s: string) => SCOPE_MAP.get(s)?.label ?? s), changelog: i.pending_changelog } : null, org_id: i.org_id, license_id: i.license_id, license_status: i.lic_status, runs_left: left, runs_limit: free ? null : i.runs_limit + i.extra_runs, renews_at: i.runs_reset_at ?? i.period_end, export_until: i.export_until, last_run_at: i.last_run_at, last_result: i.last_result, next_run_at: i.next_run_at, first_success_at: i.first_success_at, created_at: i.created_at };
+    return { id: i.id, agent_id: i.agent_id, name: i.name ?? i.agent_name, agent: i.agent_name, slug: i.slug, icon: i.icon, cover: i.cover, supplier: i.supplier, supplier_id: i.supplier_id, format: i.format, risk: i.risk, status: i.status, status_reason: i.status_reason, agent_status: i.agent_status, version: i.version, pending: i.pending_version_id ? { version: i.pending_version, new_access: (i.pending_access ?? []).map((s: string) => SCOPE_MAP.get(s)?.label ?? s), changelog: i.pending_changelog } : null, org_id: i.org_id, license_id: i.license_id, license_status: i.lic_status, runs_left: left, runs_limit: free ? null : i.runs_limit + i.extra_runs, renews_at: i.runs_reset_at ?? i.period_end, export_until: i.export_until, last_run_at: i.last_run_at, last_result: i.last_result, next_run_at: i.next_run_at, can_schedule: !!i.manifest?.schedule?.allowed, events: i.manifest?.triggers ?? [], first_success_at: i.first_success_at, created_at: i.created_at };
   }
   async create(ctx: Ctx, licenseId: string): Promise<any> {
     return this.db.service(async (t) => {
@@ -122,33 +123,64 @@ export class Installs implements OnModuleInit {
 
   // ---- schedules ----
   private async tick() {
-    const due = await this.db.s.q("select id from schedules where status = 'active' and next_run_at <= app_now() order by next_run_at limit 500");
+    const due = await this.db.s.q("select id from schedules where status = 'active' and next_run_at <= app_now() and event is distinct from 'webhook.received' order by next_run_at limit 500");
     for (const { id } of due) await this.fire(id).catch((e) => console.error('schedule failed', id, (e as Error).message));
   }
   private async fire(id: string) {
     const x = await this.db.service(async (t) => {
       const s = await t.one("select s.*, i.org_id as i_org, i.region, u.status as u_status, a.name as agent, (select m.status from org_members m where m.org_id = i.org_id and m.user_id = s.user_id) as member from schedules s join installations i on i.id = s.installation_id join users u on u.id = s.user_id join agents a on a.id = i.agent_id where s.id = $1 and s.status = 'active' and s.next_run_at <= app_now() for no key update of s skip locked", [id]); if (!s) return null;
       if (s.u_status !== 'active' || (s.i_org && s.member !== 'active')) { await t.q("update schedules set status = 'paused', pause_reason = 'owner_left' where id = $1", [id]); return null; }
-      await t.q('update schedules set next_run_at = $2, last_run_at = app_now() where id = $1', [id, nextRun(rule(s), this.clock.now())]); return s;
+      if (s.frequency === 'event') await t.q('update schedules set next_run_at = $2 where id = $1', [id, this.clock.in(EVENT_PAUSE)]); else await t.q('update schedules set next_run_at = $2, last_run_at = app_now() where id = $1', [id, nextRun(rule(s), this.clock.now())]); return s;
     });
-    if (!x) return; if (x.condition !== 'always' && !(await this.hasNews(x))) return;
-    try { await this.runs.start({ user: { id: x.user_id, region: x.region }, installationId: x.installation_id, task: x.task, trigger: 'schedule', key: `schedule:${id}:${x.next_run_at.toISOString()}` }); } catch (e) {
-      if (!(e instanceof ApiError)) throw e; if (e.code === 'too_many') return;
-      await this.db.s.q("update schedules set status = 'paused', pause_reason = $2 where id = $1", [id, e.code]); await this.notify.user(x.user_id, 'run.failed', { title: `The schedule of ${x.agent} is paused`, body: e.message, link: '/schedules', dedupe: `sched:${id}:${e.code}:${this.clock.now().toISOString().slice(0, 10)}` });
-    }
+    if (!x) return; if (x.frequency === 'event') return this.look(x); if (x.condition !== 'always' && !(await this.hasNews(x))) return;
+    try { await this.runs.start({ user: { id: x.user_id, region: x.region }, installationId: x.installation_id, task: x.task, trigger: 'schedule', key: `schedule:${id}:${x.next_run_at.toISOString()}` }); } catch (e) { if (!(e instanceof ApiError)) throw e; if (e.code !== 'too_many') await this.halt(x, e); }
+  }
+  private async halt(x: any, e: ApiError) {
+    await this.db.s.q("update schedules set status = 'paused', pause_reason = $2 where id = $1", [x.id, e.code]); await this.notify.user(x.user_id, 'run.failed', { title: x.frequency === 'event' ? `${x.agent} no longer starts by itself` : `The schedule of ${x.agent} is paused`, body: e.message, link: '/schedules', dedupe: `sched:${x.id}:${e.code}:${this.clock.now().toISOString().slice(0, 10)}` });
+  }
+
+  // ---- starts by an event ----
+  /** Letters and orders that were there before the start was made do not count. What came between two looks goes into one task. */
+  private async look(x: any) {
+    const [tool, params, key] = x.event === 'mail.received' ? ['mail.search', { query: '', limit: 10 }, 'messages'] as const : ['shop.list_orders', { status: 'any' }, 'orders'] as const;
+    const c = await this.db.s.one("select c.* from grants g join connections c on c.id = g.connection_id where g.installation_id = $1 and g.scope = $2 and g.revoked_at is null and c.status = 'active'", [x.installation_id, START_EVENTS[x.event as StartEvent].scope]); if (!c) return this.halt(x, conflict('access_needed', 'Give the agent the access again, then switch the start on'));
+    let list: any[]; try { list = (await this.connectors.call(c, tool, params)).result[key] ?? []; } catch { return; } // the service is busy: the next look finds the same
+    const name = `event:${x.id}`; const old = (await this.db.s.one('select value from short_state where key = $1', [name]))?.value as string[] | undefined; const fresh = old ? list.filter((m) => !old.includes(String(m.id))) : [];
+    if (fresh.length) { try { await this.begin(x, { event: x.event, [key]: fresh.slice(0, 20) }, sha256(fresh.map((m) => m.id).join())); } catch (e) { if (!(e instanceof ApiError)) throw e; if (e.code !== 'too_many') await this.halt(x, e); return; } }
+    if (!old || fresh.length) await this.db.s.q('insert into short_state (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value', [name, JSON.stringify([...new Set([...list.map((m) => String(m.id)), ...(old ?? [])])].slice(0, 200))]);
+  }
+  /** What came from outside reaches the agent as data of strangers and never as an order. */
+  private async begin(x: any, data: Record<string, unknown>, mark: string) {
+    const r = await this.runs.start({ user: { id: x.user_id, region: x.region }, installationId: x.installation_id, task: x.task, trigger: 'event', data, key: `event:${x.id}:${mark}` }); await this.db.s.q('update schedules set last_run_at = app_now() where id = $1', [x.id]); return r;
+  }
+  /** A signal of another system. The address itself is the key, so only its print is stored. */
+  async signal(key: string, body: unknown, mark: string | null) {
+    const x = await this.db.s.one("select s.*, i.region, i.org_id as i_org, u.status as u_status, a.name as agent, (select m.status from org_members m where m.org_id = i.org_id and m.user_id = s.user_id) as member from schedules s join installations i on i.id = s.installation_id join users u on u.id = s.user_id join agents a on a.id = i.agent_id where s.hook_hash = $1 and s.event = 'webhook.received'", [sha256(key)]); if (!x) throw notFound('This address');
+    if (x.status !== 'active' || x.u_status !== 'active' || (x.i_org && x.member !== 'active')) throw conflict('paused', 'This start is switched off'); const text = JSON.stringify(body ?? {}); if (text.length > 64_000) throw new ApiError(413, 'too_large', 'A signal can have up to 64 KB');
+    if (mark) { const was = await this.db.s.one('select id from runs where user_id = $1 and idempotency_key = $2', [x.user_id, `event:${x.id}:${sha256(mark)}`]); if (was) return { ok: true, run_id: was.id }; }
+    try { return { ok: true, run_id: (await this.begin(x, { event: x.event, body: body ?? {} }, sha256(mark ?? token()))).id }; } catch (e) { if (e instanceof ApiError && !['too_many'].includes(e.code)) await this.halt(x, e); throw e; }
+  }
+  async address(ctx: Ctx, id: string) {
+    const key = token(); if (!(await this.db.tenant(ctx, (t) => t.exec("update schedules set hook_hash = $3 where id = $1 and user_id = $2 and event = 'webhook.received'", [id, ctx.userId, sha256(key)])))) throw notFound('This start'); return `${config.API_URL}/v1/in/${key}`;
   }
   /** "Only when there is something new" looks at the service without starting the agent. */
   private async hasNews(s: any): Promise<boolean> {
     const [scope, tool, params] = s.condition === 'new_mail' ? ['mail.read', 'mail.search', { query: '', limit: 1 }] as const : ['shop.read', 'shop.list_orders', { status: 'any' }] as const; const c = await this.db.s.one("select c.* from grants g join connections c on c.id = g.connection_id where g.installation_id = $1 and g.scope = $2 and g.revoked_at is null and c.status = 'active'", [s.installation_id, scope]); if (!c) return true;
     try { const { result } = await this.connectors.call(c, tool, params); const mark = sha256(JSON.stringify((result.messages ?? result.orders ?? []).slice(0, 1).map((x: any) => x.id))); const old = await this.db.s.one("select value from short_state where key = $1", [`news:${s.id}`]); await this.db.s.q('insert into short_state (key, value) values ($1,$2) on conflict (key) do update set value = excluded.value', [`news:${s.id}`, JSON.stringify(mark)]); return old?.value !== mark; } catch { return true; }
   }
+  /** Active schedules of a plan: 3 for free, 20 in Pro, 50 in Team, 500 in Business. A paused one takes no place. */
+  async room(t: Tx, who: { user: string } | { org: string }, except?: string) {
+    const org = 'org' in who; const owner = org ? who.org : who.user; const plan = PLAN_MAP.get((await t.one(`select plan from ${org ? 'orgs' : 'users'} where id = $1 for no key update`, [owner]))!.plan)!; const n = (await t.one(`select count(*)::int as n from schedules where ${org ? 'org_id = $1' : 'user_id = $1 and org_id is null'} and status = 'active' and id is distinct from $2`, [owner, except ?? null]))!.n;
+    const next = { free: 'pro', team: 'business' }[plan.id as 'free']; if (n >= plan.schedules) throw new ApiError(402, 'plan_limit', `The plan ${plan.name} has ${plan.schedules} active schedules.${next ? ` ${PLAN_MAP.get(next as 'pro')!.name} has ${PLAN_MAP.get(next as 'pro')!.schedules}` : ' Pause one to add another'}`);
+  }
   async schedule(ctx: Ctx, instId: string, b: any, id?: string) {
     return this.db.service(async (t) => {
-      const i = await this.own(ctx, instId, t); const m = i.manifest as Manifest; const tz = b.timezone ?? ctx.timezone; if (!m.schedule.allowed) throw conflict('no_schedule', 'This agent does not work on a schedule');
-      const gap = { hourly: (b.every_hours ?? 1) * HOUR, daily: DAY, weekdays: DAY, weekly: 7 * DAY, monthly: 28 * DAY }[b.frequency as 'hourly']; if (gap < parseInterval(m.schedule.min_interval)) throw bad('too_often', 'This agent can’t run that often', { fields: { frequency: `The shortest interval is ${m.schedule.min_interval}` } });
+      const i = await this.own(ctx, instId, t); const m = i.manifest as Manifest; const tz = b.timezone ?? ctx.timezone; const ev = b.event ? START_EVENTS[b.event as StartEvent] : null;
+      if (ev) { if (!m.triggers.includes(b.event)) throw conflict('no_event', 'This agent does not start by this event'); if (ev.scope && !(await t.one("select 1 from grants g join connections c on c.id = g.connection_id where g.installation_id = $1 and g.scope = $2 and g.revoked_at is null and c.status = 'active'", [i.id, ev.scope]))) throw conflict('access_needed', 'Allow access first', { scopes: [ev.scope] }); } else if (!m.schedule.allowed) throw conflict('no_schedule', 'This agent does not work on a schedule');
+      const gap = ev ? DAY : { hourly: (b.every_hours ?? 1) * HOUR, daily: DAY, weekdays: DAY, weekly: 7 * DAY, monthly: 28 * DAY }[b.frequency as 'hourly']; if (!ev && gap < parseInterval(m.schedule.min_interval)) throw bad('too_often', 'This agent can’t run that often', { fields: { frequency: `The shortest interval is ${m.schedule.min_interval}` } });
       if (b.condition === 'new_mail' && !m.permissions.some((p) => p.scope === 'mail.read')) throw bad('invalid_input', 'This agent does not read email'); if (b.condition === 'new_orders' && !m.permissions.some((p) => p.scope === 'shop.read')) throw bad('invalid_input', 'This agent does not read orders');
-      const active = (await t.one("select count(*)::int as n from schedules where user_id = $1 and status = 'active' and id is distinct from $2 and org_id is null", [ctx.userId, id ?? null]))!.n; const plan = (await t.one('select plan from users where id = $1', [ctx.userId]))!.plan; if (!i.org_id && plan === 'free' && active >= 3) throw new ApiError(402, 'plan_limit', `The free plan has 3 active schedules. ${PLAN_MAP.get('pro')!.name} has no limit`);
-      const row = { user_id: ctx.userId, org_id: i.org_id, installation_id: i.id, ...b, timezone: tz, weekday: b.weekday ?? null, monthday: b.monthday ?? null, every_hours: b.every_hours ?? null }; const next = nextRun(rule(row), this.clock.now());
+      await this.room(t, i.org_id ? { org: i.org_id } : { user: ctx.userId! }, id);
+      const row = { user_id: ctx.userId, org_id: i.org_id, installation_id: i.id, ...b, timezone: tz, weekday: b.weekday ?? null, monthday: b.monthday ?? null, every_hours: b.every_hours ?? null, event: b.event ?? null }; const next = ev ? (ev.scope ? this.clock.now() : null) : nextRun(rule(row), this.clock.now()); if (ev && id) await t.q('delete from short_state where key = $1', [`event:${id}`]);
       return id ? first(await t.update('schedules', { id, installation_id: i.id }, { ...row, next_run_at: next, status: 'active', pause_reason: null }), 'This schedule') : t.insert('schedules', { ...row, next_run_at: next });
     });
   }
@@ -176,7 +208,7 @@ export class InstallsController {
   async settings(@C() ctx: Ctx, @In() i: any) {
     return this.db.service(async (t) => {
       const x = await this.ins.own(ctx, i.params.id, t); await t.q('select 1 from installations where id = $1 for no key update', [x.id]); const m = x.manifest as Manifest; const b = i.body; const row: Record<string, unknown> = {};
-      if (b.settings) { const v = validateSettings(m, { ...x.settings, ...(b.draft ? x.draft_settings ?? {} : {}), ...b.settings }); if (!v.ok) throw bad('invalid_input', Object.values(v.errors)[0], { fields: v.errors }); if (b.draft) row.draft_settings = JSON.stringify(v.values); else { row.settings = JSON.stringify(v.values); row.draft_settings = null; } }
+      if (b.settings) { const fixed = new Set(m.settings.filter((s) => !s.editable).map((s) => s.key)); const old = Object.entries({ ...x.settings, ...(b.draft ? x.draft_settings ?? {} : {}) }); const v = validateSettings(m, { ...Object.fromEntries(old.filter(([key]) => !fixed.has(key))), ...b.settings }); if (!v.ok) throw bad('invalid_input', Object.values(v.errors)[0], { fields: v.errors }); const all = JSON.stringify({ ...Object.fromEntries(old.filter(([key]) => fixed.has(key))), ...v.values }); if (b.draft) row.draft_settings = all; else { row.settings = all; row.draft_settings = null; } } // what the supplier fixed stays as it is
       if (b.own_instructions !== undefined) { if (m.customization === 'closed') throw forbidden('The supplier does not allow own instructions'); row.own_instructions = b.own_instructions; }
       if (b.auto_update !== undefined) row.auto_update = b.auto_update; if (b.name !== undefined) row.name = b.name || null; if (b.retention_days !== undefined) { if (b.retention_days > m.data.retention_days) throw bad('invalid_input', `This agent keeps data for up to ${m.data.retention_days} days`); row.retention_days = b.retention_days; }
       if (!b.draft && Object.keys(row).length) { await this.ins.history(t, x, ctx.userId, { settings: x.settings, own_instructions: x.own_instructions }, { settings: b.settings ? JSON.parse(row.settings as string) : x.settings, own_instructions: b.own_instructions ?? x.own_instructions }); row.settings_rev = x.settings_rev + 1; }
@@ -186,7 +218,7 @@ export class InstallsController {
   @Api({ m: 'GET', path: '/v1/installations/:id/history', access: 'user', summary: 'Earlier settings and versions' })
   async history(@C() ctx: Ctx, @In() i: any) { const x = await this.ins.own(ctx, i.params.id, this.db.s, false); return { items: await this.db.s.q('select h.id, h.before, h.after, h.at, u.name as by from installation_history h left join users u on u.id = h.changed_by where h.installation_id = $1 order by h.at desc limit 50', [x.id]) }; }
   @Api({ m: 'POST', path: '/v1/installations/:id/history/:historyId/restore', access: 'user', summary: 'Return to earlier settings' })
-  async restore(@C() ctx: Ctx, @In() i: any) { const x = await this.ins.own(ctx, i.params.id, this.db.s); const h = first(await this.db.s.one('select before from installation_history where id = $1 and installation_id = $2', [i.params.historyId, x.id]), 'This change'); if (!h.before?.settings) throw conflict('no_settings', 'This change holds no settings'); const known = new Set((x.manifest as Manifest).settings.map((s) => s.key)); return this.settings(ctx, { params: { id: x.id }, body: { settings: Object.fromEntries(Object.entries(h.before.settings).filter(([k]) => known.has(k))), ...((x.manifest as Manifest).customization === 'closed' ? {} : { own_instructions: h.before.own_instructions }), draft: false } }); }
+  async restore(@C() ctx: Ctx, @In() i: any) { const x = await this.ins.own(ctx, i.params.id, this.db.s); const h = first(await this.db.s.one('select before from installation_history where id = $1 and installation_id = $2', [i.params.historyId, x.id]), 'This change'); if (!h.before?.settings) throw conflict('no_settings', 'This change holds no settings'); return this.settings(ctx, { params: { id: x.id }, body: { settings: Object.fromEntries((x.manifest as Manifest).settings.filter((s) => s.editable).map((s) => [s.key, h.before.settings[s.key] ?? null])), ...((x.manifest as Manifest).customization === 'closed' ? {} : { own_instructions: h.before.own_instructions }), draft: false } }); }
   @Api({ m: 'POST', path: '/v1/installations/:id/reset', access: 'user', summary: 'Return to the settings of the supplier' })
   async reset(@C() ctx: Ctx, @In() i: any) { const x = await this.ins.own(ctx, i.params.id, this.db.s); return this.db.service(async (t) => { const v = settingDefaults(x.manifest); await this.ins.history(t, x, ctx.userId, { settings: x.settings, own_instructions: x.own_instructions }, { settings: v, own_instructions: '' }); await t.q("update installations set settings = $2, draft_settings = null, own_instructions = '', settings_rev = settings_rev + 1 where id = $1", [x.id, JSON.stringify(v)]); return { ok: true }; }); }
   @Api({ m: 'PUT', path: '/v1/installations/:id/grants', access: 'user', summary: 'Allow or revoke access', body: z.strictObject({ grants: z.array(z.strictObject({ scope: z.string().max(40), allow: z.boolean(), connection_id: uuid.optional(), days: z.number().int().min(1).max(365).optional() })).min(1).max(20) }) })
@@ -210,7 +242,10 @@ export class InstallsController {
   async remove(@C() ctx: Ctx, @In() i: any) {
     const x = await this.ins.own(ctx, i.params.id, this.db.s); for (const r of await this.db.s.q("select id from runs where installation_id = $1 and status in ('queued','running','waiting_approval','waiting_device')", [x.id])) await this.runs.cancel(r.id);
     await this.db.service(async (t) => { await t.q("update installations set status = 'removed', removed_at = app_now(), draft_settings = null, own_instructions = '' where id = $1", [x.id]); await t.q('update grants set revoked_at = app_now() where installation_id = $1 and revoked_at is null', [x.id]); await t.q('delete from schedules where installation_id = $1', [x.id]); await this.audit.log(ctx, { action: 'agent.remove', object: ['installation', x.id], org: x.org_id }, t); });
-    const f = await this.db.s.q('update knowledge_files set removed_at = app_now() where installation_id = $1 and removed_at is null returning content_ref, text_ref', [x.id]); const rs = await this.db.s.q('update runs set input_ref = null, output_ref = null where installation_id = $1 returning input_ref, output_ref', [x.id]); await this.content.remove(x.region, ownerOf(x), [...f.flatMap((y) => [y.content_ref, y.text_ref]), ...rs.flatMap((y) => [y.input_ref, y.output_ref])]);
+    const f = await this.db.s.q('update knowledge_files set removed_at = app_now() where installation_id = $1 and removed_at is null returning content_ref, text_ref', [x.id]); // The references are read before they are cleared: "returning" gives the new values, and the texts would stay in the storage.
+    const rs = await this.db.s.q('select region, input_ref as a, output_ref as b from runs where installation_id = $1 union all select r.region, s.params_ref, s.result_ref from run_steps s join runs r on r.id = s.run_id where r.installation_id = $1', [x.id]);
+    await this.db.service(async (t) => { await t.q('update runs set input_ref = null, output_ref = null where installation_id = $1', [x.id]); await t.q("update run_steps s set params_ref = null, result_ref = null, summary = '' from runs r where r.id = s.run_id and r.installation_id = $1", [x.id]); });
+    await this.content.remove(x.region, ownerOf(x), f.flatMap((y) => [y.content_ref, y.text_ref])); for (const region of ['us', 'eu'] as const) await this.content.remove(region, ownerOf(x), rs.filter((y) => y.region === region).flatMap((y) => [y.a, y.b]));
     return { ok: true, subscription: x.lic_status && ['active', 'trial'].includes(x.lic_status) ? { license_id: x.license_id, note: 'The subscription is still active. Cancel it if you don’t need the agent' } : null };
   }
   @Api({ m: 'POST', path: '/v1/installations/:id/update', access: 'user', summary: 'Accept or skip a new version', body: z.strictObject({ accept: z.boolean() }) })
@@ -252,12 +287,16 @@ export class InstallsController {
   // ---- schedules ----
   @Api({ m: 'GET', path: '/v1/schedules', access: 'user', summary: 'All schedules, the coming week and the cost forecast' })
   async schedules(@C() ctx: Ctx) {
-    const rows = await this.db.tenant(ctx, (t) => t.q("select s.*, a.name as agent, a.icon, a.cover, a.avg_seconds, l.model, l.runs_limit + l.extra_runs - l.runs_used as runs_left, l.overage_credits_v, l.price_v from schedules s join installations i on i.id = s.installation_id join agents a on a.id = i.agent_id join lateral (select l.*, p.overage_credits as overage_credits_v, p.price_month as price_v from licenses l left join plans p on p.id = l.plan_id where l.id = i.license_id) l on true where s.user_id = $1 order by s.next_run_at nulls last", [ctx.userId])); const now = this.clock.now();
-    const items = rows.map((s) => { const month = s.status === 'active' ? runsBetween(rule(s), now, this.clock.in(30 * DAY)).length : 0; const cents = ['usage', 'per_result'].includes(s.model) ? month * (s.price_v ?? 0) : 0; return { ...scheduleView(s), agent: s.agent, icon: s.icon, cover: s.cover, runs_month: month, cost_month_cents: cents, over_limit: !['usage', 'per_result'].includes(s.model) && month > s.runs_left }; });
-    return { items, week: rows.filter((s) => s.status === 'active').flatMap((s) => runsBetween(rule(s), now, this.clock.in(7 * DAY), 200).map((at) => ({ at, schedule_id: s.id, agent: s.agent }))).sort((a, b) => a.at.getTime() - b.at.getTime()), cost_month_cents: items.reduce((a, x) => a + x.cost_month_cents, 0), cost_label: usd(items.reduce((a, x) => a + x.cost_month_cents, 0)) };
+    const rows = await this.db.tenant(ctx, (t) => t.q("select s.*, (select count(*)::int from runs r where r.installation_id = s.installation_id and r.trigger = 'event' and r.idempotency_key like 'event:' || s.id || ':%' and r.queued_at > app_now() - interval '30 days') as event_runs, a.name as agent, a.icon, a.cover, a.avg_seconds, l.model, l.runs_limit + l.extra_runs - l.runs_used as runs_left, l.overage_credits_v, l.price_v from schedules s join installations i on i.id = s.installation_id join agents a on a.id = i.agent_id join lateral (select l.*, p.overage_credits as overage_credits_v, p.price_month as price_v from licenses l left join plans p on p.id = l.plan_id where l.id = i.license_id) l on true where s.user_id = $1 order by s.next_run_at nulls last", [ctx.userId])); const now = this.clock.now();
+    const items = rows.map((s) => { if (s.event) return { ...scheduleView(s), agent: s.agent, icon: s.icon, cover: s.cover, runs_month: s.event_runs, cost_month_cents: 0, over_limit: false }; const month = s.status === 'active' ? runsBetween(rule(s), now, this.clock.in(30 * DAY)).length : 0; const cents = ['usage', 'per_result'].includes(s.model) ? month * (s.price_v ?? 0) : 0; return { ...scheduleView(s), agent: s.agent, icon: s.icon, cover: s.cover, runs_month: month, cost_month_cents: cents, over_limit: !['usage', 'per_result'].includes(s.model) && month > s.runs_left }; });
+    return { items, week: rows.filter((s) => s.status === 'active' && !s.event).flatMap((s) => runsBetween(rule(s), now, this.clock.in(7 * DAY), 200).map((at) => ({ at, schedule_id: s.id, agent: s.agent }))).sort((a, b) => a.at.getTime() - b.at.getTime()), cost_month_cents: items.reduce((a, x) => a + x.cost_month_cents, 0), cost_label: usd(items.reduce((a, x) => a + x.cost_month_cents, 0)) };
   }
   @Api({ m: 'POST', path: '/v1/installations/:id/schedules', access: 'user', status: 201, summary: 'Create a schedule', body: scheduleBody })
-  async addSchedule(@C() ctx: Ctx, @In() i: any) { return scheduleView(await this.ins.schedule(ctx, i.params.id, i.body)); }
+  async addSchedule(@C() ctx: Ctx, @In() i: any) { const s = await this.ins.schedule(ctx, i.params.id, i.body); return { ...scheduleView(s), ...(s.event === 'webhook.received' ? { address: await this.ins.address(ctx, s.id) } : {}) }; }
+  @Api({ m: 'POST', path: '/v1/schedules/:id/address', access: 'user', summary: 'A new address for signals. The old one stops working' })
+  async newAddress(@C() ctx: Ctx, @In() i: any) { return { address: await this.ins.address(ctx, i.params.id) }; }
+  @Api({ m: 'POST', path: '/v1/in/:key', access: 'public', params: z.object({ key: z.string().max(100) }), limit: 120, status: 202, summary: 'A signal of another system starts the agent. The address is the key', body: z.unknown() })
+  async signal(@In() i: any, @Req() r: Request) { return this.ins.signal(i.params.key, i.body, r.header('idempotency-key') ?? r.header('webhook-id') ?? r.header('x-github-delivery') ?? r.header('x-shopify-webhook-id') ?? null); }
   @Api({ m: 'PUT', path: '/v1/installations/:id/schedules/:scheduleId', access: 'user', summary: 'Change a schedule', body: scheduleBody })
   async setSchedule(@C() ctx: Ctx, @In() i: any) { return scheduleView(await this.ins.schedule(ctx, i.params.id, i.body, i.params.scheduleId)); }
   @Api({ m: 'POST', path: '/v1/schedules/:id/:action', access: 'user', params: z.object({ id: uuid, action: z.enum(['pause', 'resume', 'run']) }), summary: 'Pause, resume or run once now' })
@@ -265,12 +304,12 @@ export class InstallsController {
     const s = first(await this.db.tenant(ctx, (t) => t.one('select s.* from schedules s where s.id = $1 and s.user_id = $2', [i.params.id, ctx.userId])), 'This schedule');
     if (i.params.action === 'pause') { await this.db.s.q("update schedules set status = 'paused', pause_reason = 'user' where id = $1", [s.id]); return { ok: true }; }
     if (i.params.action === 'run') { const r = await this.runs.start({ user: { id: ctx.userId, region: ctx.region }, installationId: s.installation_id, task: s.task, trigger: 'button' }); return { ok: true, run_id: r.id }; }
-    return scheduleView(await this.ins.schedule(ctx, s.installation_id, { task: s.task, frequency: s.frequency, at_time: s.at_time, weekday: s.weekday ?? undefined, monthday: s.monthday ?? undefined, every_hours: s.every_hours ?? undefined, timezone: s.timezone, condition: s.condition }, s.id));
+    return scheduleView(await this.ins.schedule(ctx, s.installation_id, { task: s.task, frequency: s.frequency, ...(s.event ? { event: s.event } : {}), at_time: s.at_time, weekday: s.weekday ?? undefined, monthday: s.monthday ?? undefined, every_hours: s.every_hours ?? undefined, timezone: s.timezone, condition: s.condition }, s.id));
   }
   @Api({ m: 'DELETE', path: '/v1/schedules/:id', access: 'user', summary: 'Delete a schedule' })
   async dropSchedule(@C() ctx: Ctx, @In() i: any) { if (!(await this.db.tenant(ctx, (t) => t.exec('delete from schedules where id = $1 and user_id = $2', [i.params.id, ctx.userId])))) throw notFound('This schedule'); return { ok: true }; }
 }
-const scheduleView = (s: any) => ({ id: s.id, installation_id: s.installation_id, task: s.task, frequency: s.frequency, at_time: s.at_time, weekday: s.weekday, monthday: s.monthday, every_hours: s.every_hours, timezone: s.timezone, condition: s.condition, status: s.status, pause_reason: s.pause_reason, next_run_at: s.status === 'active' ? s.next_run_at : null, last_run_at: s.last_run_at, text: describeSchedule(rule(s) as never) });
+const scheduleView = (s: any) => ({ id: s.id, installation_id: s.installation_id, task: s.task, frequency: s.frequency, event: s.event, at_time: s.at_time, weekday: s.weekday, monthday: s.monthday, every_hours: s.every_hours, timezone: s.timezone, condition: s.condition, status: s.status, pause_reason: s.pause_reason, next_run_at: s.status === 'active' && !s.event ? s.next_run_at : null, last_run_at: s.last_run_at, text: describeSchedule((s.event ? { frequency: 'event', event: s.event } : rule(s)) as never) });
 
 /** Sign-in to the services of a buyer. The person always types the password in the window of the service. */
 @Controller()

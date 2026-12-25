@@ -8,7 +8,7 @@ export const PLATFORM_PLANS: PlatformPlan[] = [
   { id: 'business', name: 'Business', audience: 'company', monthly: 19_900, yearly: 199_000, includedSeats: 20, extraSeat: 900, schedules: 500, credits: 0, logDays: 365, features: ['20 people included, then $9 each', 'Everything in Team', 'SSO', 'Data policies', 'Audit log export'] },
   { id: 'enterprise', name: 'Enterprise', audience: 'company', monthly: null, yearly: null, includedSeats: 0, extraSeat: 0, schedules: 10_000, credits: 0, logDays: 1095, features: ['SCIM', 'Dedicated environment', 'Your own encryption keys', 'SLA and a named manager'] },
   { id: 'supplier', name: 'Supplier', audience: 'supplier', monthly: 0, yearly: 0, includedSeats: 3, extraSeat: 0, schedules: 0, credits: 0, logDays: 365, features: ['All publishing and sales tools'] },
-  { id: 'supplier_pro', name: 'Supplier Pro', audience: 'supplier', monthly: 2900, yearly: 29_000, includedSeats: 10, extraSeat: 0, schedules: 0, credits: 0, logDays: 365, features: ['Price tests on two groups', 'Extended analytics', 'Team of up to 10'] },
+  { id: 'supplier_pro', name: 'Supplier Pro', audience: 'supplier', monthly: 2900, yearly: 29_000, includedSeats: 10, extraSeat: 0, schedules: 0, credits: 0, logDays: 365, features: ['Price tests on two groups', 'Analytics for any period, not only 90 days', 'Team of up to 10'] },
 ];
 export const PLAN_MAP = new Map(PLATFORM_PLANS.map((p) => [p.id, p]));
 export function planPrice(id: PlanId, seats: number, period: 'month' | 'year'): number | null {

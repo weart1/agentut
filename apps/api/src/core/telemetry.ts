@@ -42,8 +42,8 @@ export const measure = {
 
 /** The state of the whole platform, read once a minute by the workers. Several workers send the same numbers, so boards take the largest one. */
 export const PULSE = `select
-  (select count(*) from jobs where done_at is null and failed_at is null and locked_at is null and run_at < now() - interval '1 minute')::int as jobs_late,
-  (select coalesce(extract(epoch from now() - min(run_at)), 0) from jobs where done_at is null and failed_at is null and locked_at is null and run_at < now())::int as jobs_oldest_seconds,
+  (select count(*) from jobs where done_at is null and failed_at is null and locked_at is null and greatest(run_at, created_at) < now() - interval '1 minute')::int as jobs_late,
+  (select coalesce(extract(epoch from now() - min(greatest(run_at, created_at))), 0) from jobs where done_at is null and failed_at is null and locked_at is null and run_at < now())::int as jobs_oldest_seconds,
   (select count(*) from jobs where failed_at > now() - interval '1 day')::int as jobs_failed_day,
   (select count(*) from runs where status = 'running')::int as runs_active,
   (select count(*) from runs where status = 'queued')::int as runs_queued,

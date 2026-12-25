@@ -102,7 +102,7 @@ export class Chat implements OnModuleInit {
   }
   private async retention() {
     for (const c of await this.db.s.q("select * from conversations where kind = 'question' and last_message_at < app_now() - interval '12 months' limit 500")) { await this.content.removeOwner(own(c)); await this.db.s.q('delete from conversations where id = $1', [c.id]); }
-    for (const c of await this.db.s.q("select distinct c.id, c.region from conversations c join message_files f on f.conversation_id = c.id and f.content_ref is not null left join cases k on k.id = c.case_id where c.status = 'closed' and c.closed_at < app_now() - interval '12 months' and (k.id is null or k.step = 'resolved') limit 500")) { const f = await this.db.s.q('update message_files set content_ref = null where conversation_id = $1 returning content_ref', [c.id]); void f; await this.content.remove(c.region, own(c), f.map((x) => x.content_ref)); }
+    for (const c of await this.db.s.q("select distinct c.id, c.region from conversations c join message_files f on f.conversation_id = c.id and f.content_ref is not null left join cases k on k.id = c.case_id where c.status = 'closed' and c.closed_at < app_now() - interval '12 months' and (k.id is null or k.step = 'resolved') limit 500")) { const f = await this.db.s.q('select content_ref from message_files where conversation_id = $1 and content_ref is not null', [c.id]); await this.content.remove(c.region, own(c), f.map((x) => x.content_ref)); await this.db.s.q('update message_files set content_ref = null where conversation_id = $1', [c.id]); }
   }
 
   // ---- live connection ----

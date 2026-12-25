@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { call, fresh, open, quiet } from '../lib';
+import { call, fresh, open, quiet, saved } from '../lib';
 
 test('a new person signs up, buys an agent, sets it up and gets the first result', async ({ page, context }) => {
   test.setTimeout(120_000); await quiet(context); const email = fresh();
@@ -22,4 +22,11 @@ test('a new person signs up, buys an agent, sets it up and gets the first result
 test('a purchase made in one place opens on another device within ten seconds (APP-1)', async ({ browser }) => {
   const email = fresh(); const a = await open(browser, email); const b = await open(browser, email); await b.goto('/app/agents'); await expect(b.getByRole('heading', { name: 'My agents' })).toBeVisible(); const { items } = await call(a, 'GET', '/v1/agents?max_price=0&limit=1'); const agent = await call(a, 'GET', `/v1/agents/${items[0].slug}`);
   const at = Date.now(); const o = await call(a, 'POST', '/v1/orders', { kind: 'agent', plan_id: agent.plans[0].id, country: 'US', state: 'NY' }); expect(o.status).toBe('paid'); await expect(b.getByText(items[0].name).first()).toBeVisible({ timeout: 10_000 }); expect(Date.now() - at).toBeLessThan(10_000); await a.context().close(); await b.context().close();
+});
+
+test('an agent starts by a signal of another service, and the address is shown once (RUN-1)', async ({ browser }) => {
+  const p = await (await saved(browser, 'maya')).newPage(); const task = `Read the signal ${Date.now()}`; await p.goto('/schedules'); await p.getByRole('button', { name: 'New schedule' }).click(); const d = p.getByRole('dialog'); await d.getByLabel('Agent').selectOption({ label: 'Table Keeper' }); await d.getByLabel('Task').fill(task); await d.getByLabel('When to start').selectOption({ label: 'When another service sends a signal' }); await expect(d.getByLabel('Time zone')).toHaveCount(0); await d.getByRole('button', { name: 'Save' }).click();
+  const address = (await d.getByText(/\/v1\/in\//).textContent())!; await d.getByRole('button', { name: 'I saved it' }).click(); const card = p.getByRole('listitem').filter({ hasText: task }); await expect(card).toContainText('When another service sends a signal'); await expect(p.getByText('/v1/in/')).toHaveCount(0);
+  const sent = await p.request.post(address, { data: { table: 4 }, headers: { 'idempotency-key': task } }); expect(sent.status()).toBe(202); const { run_id } = await sent.json(); const again = await p.request.post(address, { data: { table: 4 }, headers: { 'idempotency-key': task } }); expect((await again.json()).run_id).toBe(run_id); await p.goto(`/runs/${run_id}`); await expect(p.getByText(task).first()).toBeVisible();
+  await p.goto('/schedules'); await card.getByRole('button', { name: /More for/ }).click(); await p.getByRole('menuitem', { name: 'Delete' }).click(); await p.getByRole('dialog').getByRole('button', { name: 'Delete' }).click(); await expect(card).toHaveCount(0); expect((await p.request.post(address, { data: {} })).status()).toBe(404);
 });

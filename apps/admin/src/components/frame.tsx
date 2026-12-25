@@ -17,7 +17,7 @@ export function Due({ at }: { at?: string | null }) { if (!at) return <span clas
 
 const GROUPS: { title?: string; items: [href: string, icon: string, label: string, right: string][] }[] = [
   { items: [['/', 'chart', 'Overview', 'overview']] },
-  { title: 'Queues', items: [['/reviews', 'shield', 'Agent checks', 'review'], ['/cases', 'chat', 'Requests and disputes', 'disputes'], ['/content', 'flag', 'Content reports', 'content'], ['/messages', 'inbox', 'Flagged messages', 'messages'], ['/fraud', 'warn', 'Fraud', 'fraud']] },
+  { title: 'Queues', items: [['/reviews', 'shield', 'Agent checks', 'review'], ['/cases', 'chat', 'Requests and disputes', 'disputes'], ['/appeals', 'refresh', 'Appeals', 'review|kill|suppliers|content'], ['/content', 'flag', 'Content reports', 'content'], ['/messages', 'inbox', 'Flagged messages', 'messages'], ['/fraud', 'warn', 'Fraud', 'fraud']] },
   { title: 'Market', items: [['/agents', 'spark', 'Agents', 'agents'], ['/suppliers', 'store', 'Suppliers', 'suppliers'], ['/companies', 'building', 'Companies', 'orgs'], ['/users', 'people', 'Users', 'users'], ['/storefront', 'layers', 'Storefront', 'storefront']] },
   { title: 'Money', items: [['/orders', 'receipt', 'Orders and refunds', 'orders'], ['/payouts', 'bank', 'Payouts and checks', 'payouts']] },
   { title: 'Platform', items: [['/security', 'bolt', 'Security center', 'incidents'], ['/models', 'server', 'Models and cost', 'models'], ['/settings', 'settings', 'Settings and documents', 'settings'], ['/audit', 'list', 'Audit and reports', 'audit'], ['/people', 'key', 'Employees', 'staff']] },
@@ -27,7 +27,7 @@ export function Desk({ children }: { children: ReactNode }) {
   useEffect(() => { if (out) router.replace(`/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`); }, [out, router]);
   if (!q.data) return <main id="main" className="mx-auto w-full max-w-xl p-6">{q.error && !out ? <Load q={q}>{() => null}</Load> : <p className="text-sm text-muted">One moment</p>}</main>;
   const me: Staff = { ...q.data, can: (...r) => r.some((x) => q.data.rights.includes(x)), is: (...r) => r.some((x) => q.data.roles.includes(x)) };
-  const own: [string, string, string, string][] = [['/requests', 'people', 'Second person', ''], ['/access', 'eye', 'Access to tasks', '']]; const groups = [...GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => me.can(i[3])) })), { title: 'Mine', items: own }].filter((g) => g.items.length);
+  const own: [string, string, string, string][] = [['/requests', 'people', 'Second person', ''], ['/access', 'eye', 'Access to tasks', '']]; const groups = [...GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => me.can(...i[3].split('|'))) })), { title: 'Mine', items: own }].filter((g) => g.items.length);
   const all = groups.flatMap((g) => g.items); const now = all.filter((i) => path === i[0] || (i[0] !== '/' && path.startsWith(`${i[0]}/`)))[0];
   return (
     <Me.Provider value={me}><div className="flex min-h-dvh flex-col lg:flex-row">
@@ -39,7 +39,7 @@ export function Desk({ children }: { children: ReactNode }) {
   );
 }
 /** A page for people with a right. Others see why it is closed. */
-export function Only({ right, children }: { right: string; children: ReactNode }) { const me = useStaff(); return me.can(right) ? <>{children}</> : <Empty icon="lock" text="Your role doesn’t open this page" about="An administrator changes roles with the agreement of a second person." />; }
+export function Only({ right, children }: { right: string; children: ReactNode }) { const me = useStaff(); return me.can(...right.split('|')) ? <>{children}</> : <Empty icon="lock" text="Your role doesn’t open this page" about="An administrator changes roles with the agreement of a second person." />; }
 
 // ---- one window for every action: what will happen, the reason, the fields ----
 export type FieldSpec = { name: string; label: string; type?: 'text' | 'area' | 'number' | 'money' | 'percent' | 'select' | 'date' | 'datetime' | 'check' | 'lines' | 'email'; options?: Choice[]; value?: any; required?: boolean; help?: string; rows?: number; min?: number; max?: number };

@@ -7,7 +7,7 @@ import { Db, type Tx } from './db.js';
 import { measure, traced } from './telemetry.js';
 
 type Handler = (payload: any, attempt: number) => Promise<void>;
-export interface JobOptions { runAt?: Date; dedupe?: string; max?: number; tx?: Tx; /** The company whose own machines have to do it, if it has any. */ org?: string | null }
+export interface JobOptions { runAt?: Date; /** Goes before the jobs that came up to this many seconds earlier. */ ahead?: number; dedupe?: string; max?: number; tx?: Tx; /** The company whose own machines have to do it, if it has any. */ org?: string | null }
 
 /**
  * Durable work queue in PostgreSQL. A job is committed together with the change that caused it,
@@ -25,7 +25,7 @@ export class Jobs implements OnModuleDestroy {
 
   async add(kind: string, payload: Record<string, unknown> = {}, o: JobOptions = {}) {
     const t = o.tx ?? this.db.s;
-    await t.q('insert into jobs (kind, payload, run_at, dedupe_key, max_attempts, pool) values ($1, $2, coalesce($3, app_now()), $4, $5, (select dedicated_env->>\'pool\' from orgs where id = $6)) on conflict do nothing', [kind, JSON.stringify(payload), o.runAt ?? null, o.dedupe ?? null, o.max ?? 5, o.org ?? null]);
+    await t.q('insert into jobs (kind, payload, run_at, dedupe_key, max_attempts, pool) values ($1, $2, coalesce($3, app_now() - make_interval(secs => $7)), $4, $5, (select dedicated_env->>\'pool\' from orgs where id = $6)) on conflict do nothing', [kind, JSON.stringify(payload), o.runAt ?? null, o.dedupe ?? null, o.max ?? 5, o.org ?? null, o.ahead ?? 0]);
     const wake = () => this.bus.publish('jobs.wake').catch(() => {});
     if (!o.runAt) { if (o.tx) o.tx.onCommit(wake); else void wake(); }
   }

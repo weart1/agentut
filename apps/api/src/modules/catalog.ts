@@ -11,7 +11,7 @@ import { Db, type Tx } from '../core/db.js';
 import { bad, forbidden, notFound } from '../core/errors.js';
 import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
-import { first, killReason } from './common.js';
+import { first, killReason, switchedOn } from './common.js';
 import { Ledger } from './ledger.js';
 
 export const SORTS = ['relevance', 'popular', 'new', 'rating', 'price'] as const;
@@ -97,7 +97,7 @@ export class Catalog implements OnModuleInit {
   }
   /** One marked advertisement per page of at least eight cards, inside a daily budget (CAT-8). */
   private async ad(f: CatalogQuery, shown: string[]) {
-    if (f.limit < 8) return null;
+    if (f.limit < 8 || !(await switchedOn(this.db.s, 'campaigns'))) return null;
     const r = await this.db.s.one(`select ${CARD}, p.any_trial, c.id as campaign ${FROM} join campaigns c on c.agent_id = a.id where a.status = 'selling' and s.status = 'active' and a.private_org_id is null and c.status = 'active' and (c.spent_on is distinct from app_now()::date or c.spent_today_cents + c.click_cents <= c.daily_budget_cents) and ($1::text is null or a.category = $1) and not (a.id = any($2)) order by random() limit 1`, [f.category ?? null, shown]);
     if (!r) return null;
     await this.db.s.q('update campaigns set impressions = impressions + 1 where id = $1', [r.campaign]);

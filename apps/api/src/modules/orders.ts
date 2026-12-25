@@ -7,16 +7,18 @@ import { Audit } from '../core/audit.js';
 import { Bus } from '../core/bus.js';
 import { Clock, DAY, MIN } from '../core/clock.js';
 import { config } from '../core/config.js';
+import { ipCountry } from '../core/country.js';
 import { C, In, Req, type Ctx } from '../core/context.js';
 import { fingerprint, sha256 } from '../core/crypto.js';
 import { Db, type Tx } from '../core/db.js';
 import { ApiError, bad, conflict, forbidden, notFound } from '../core/errors.js';
 import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
-import { addMonths, first, killReason, needOrg, orgOf, orgRight } from './common.js';
+import { addMonths, companyWorks, first, killReason, needOrg, orgOf, orgRight } from './common.js';
 import { Fraud } from './fraud.js';
 import { Hooks } from './hooks.js';
 import { Ledger } from './ledger.js';
+import { Plans } from './plans.js';
 import { Providers, type State } from './providers.js';
 import { Vat } from './tax.js';
 
@@ -24,6 +26,8 @@ export const orderBody = z.strictObject({
   kind: z.enum(['agent', 'bundle', 'credits', 'platform_plan']).default('agent'),
   plan_id: uuid.optional(), bundle: z.string().max(80).optional(), platform_plan: z.enum(['pro', 'team', 'business', 'supplier_pro']).optional(), credits_cents: z.number().int().min(500).max(100_000).optional(),
   license_id: uuid.optional(), runs_pack: z.boolean().default(false),
+  /** The next period of a prepaid subscription, before the present one ends. */
+  extend: z.boolean().default(false),
   period: z.enum(['month', 'year']).default('month'), months: z.union([z.literal(1), z.literal(3), z.literal(12)]).default(1), seats: z.number().int().min(1).max(5000).default(1),
   trial: z.boolean().default(false), promo_code: z.string().trim().toUpperCase().max(40).optional(), org_id: uuid.optional(), supplier_id: uuid.optional(),
   country: z.string().length(2).optional(), state: z.string().max(3).optional(), country_confirmed: z.boolean().default(false), vat_number: z.string().max(20).optional(), purchase_order: z.string().max(60).optional(),
@@ -33,11 +37,11 @@ export const orderBody = z.strictObject({
 });
 export type OrderIn = z.infer<typeof orderBody>;
 interface Item { agent: any; plan: any; list: number; net: number; seats: number }
-export interface Quote { title: string; subtitle: string; model: PriceModel | 'credits' | 'platform_plan'; list_cents: number; discount_cents: number; discount_label: string | null; net_cents: number; tax_cents: number; tax_label: string; total_cents: number; tax_kind: TaxQuote['kind']; tax_rate_bps: number; period: 'month' | 'year' | null; months: number; seats: number; renews_at: string | null; renew_cents: number | null; country: string; state: string | null; region: string; withdrawal_right: boolean; vat: string | null; needs_payment: boolean; requires_run_credits: number | null; methods: { id: string; label: string; available: boolean; reason?: string }[]; usd_notice: string | null; items: { agent_id: string; name: string; net_cents: number; slug: string; icon: string; cover: string; cover_url: string | null; supplier: string; plan_id: string; plan: string; runs: number | null; overage_cents: number | null; trial_days: number }[] }
+export interface Quote { title: string; subtitle: string; model: PriceModel | 'credits' | 'platform_plan'; list_cents: number; discount_cents: number; discount_label: string | null; net_cents: number; tax_cents: number; tax_label: string; total_cents: number; tax_kind: TaxQuote['kind']; tax_rate_bps: number; period: 'month' | 'year' | null; months: number; seats: number; renews_at: string | null; renew_cents: number | null; renew_net_cents: number | null; country: string; state: string | null; region: string; withdrawal_right: boolean; vat: string | null; needs_payment: boolean; requires_run_credits: number | null; methods: { id: string; label: string; available: boolean; reason?: string }[]; usd_notice: string | null; items: { agent_id: string; name: string; net_cents: number; slug: string; icon: string; cover: string; cover_url: string | null; supplier: string; plan_id: string; plan: string; runs: number | null; overage_cents: number | null; trial_days: number }[] }
 
 @Injectable()
 export class Orders implements OnModuleInit {
-  constructor(private readonly db: Db, private readonly ledger: Ledger, private readonly providers: Providers, private readonly clock: Clock, private readonly jobs: Jobs, private readonly notify: Notify, private readonly vat: Vat, private readonly fraud: Fraud, private readonly hooks: Hooks, private readonly bus: Bus, private readonly audit: Audit) {}
+  constructor(private readonly db: Db, private readonly ledger: Ledger, private readonly providers: Providers, private readonly clock: Clock, private readonly jobs: Jobs, private readonly notify: Notify, private readonly vat: Vat, private readonly fraud: Fraud, private readonly hooks: Hooks, private readonly bus: Bus, private readonly audit: Audit, private readonly plans: Plans) {}
   onModuleInit() {
     this.jobs.handle('payment.poll', (p) => this.poll(p.id));
     this.jobs.handle('order.vat', (p) => this.recheckVat(p.id));
@@ -80,7 +84,7 @@ export class Orders implements OnModuleInit {
     const cn = await t.one('select * from countries where code = $1', [country]);
     if (!cn?.open_sales) throw conflict('country_closed', `Agentut is not selling in ${COUNTRY_MAP.get(country)?.name ?? 'this country'} yet`);
     if (ipCountry && COUNTRY_MAP.has(ipCountry) && ipCountry !== country && !i.country_confirmed) throw conflict('confirm_country', 'Your address and your location don’t match. Check the billing country', { country, location: ipCountry });
-    let items: Item[] = []; let title = ''; let subtitle = ''; let model: Quote['model'] = 'subscription'; let label: string | null = null; let list = 0; let upgrade: any = null; let promo: any = null; let renew: number | null = null;
+    let items: Item[] = []; let title = ''; let subtitle = ''; let model: Quote['model'] = 'subscription'; let label: string | null = null; let list = 0; let upgrade: any = null; let promo: any = null; let renew: number | null = null; let pay: number | null = null;
     if (i.kind === 'agent') {
       if (!i.plan_id) throw bad('invalid_input', 'Choose a plan');
       let it: Item;
@@ -89,11 +93,15 @@ export class Orders implements OnModuleInit {
         if (l.org_id ? l.org_id !== i.org_id : l.user_id !== ctx.userId) throw notFound('This subscription');
         it = await this.item(t, i.plan_id, ctx, { ...i, period: (l.period ?? i.period) as 'month' }, country, true);
         if (it.agent.id !== l.agent_id) throw notFound('This plan');
-        if (i.runs_pack) { const c = it.plan.price_month; it = { ...it, list: c, net: c }; upgrade = { license: l.id, type: 'runs', runs: it.plan.runs }; title = `${it.agent.name}: ${it.plan.runs} more runs`; }
+        if (l.status === 'past_due' || l.status === 'paused') throw conflict('past_due', 'Pay for the current period first. Change the card in Subscriptions');
+        if (i.extend) {
+          if (l.status !== 'active' || l.auto_renew || !l.period_end || l.plan_id !== i.plan_id || ['app_store', 'google_play'].includes(l.channel)) throw conflict('renews', 'This subscription renews by itself');
+          upgrade = { license: l.id, type: 'renew', from: l.period_end }; renew = it.list; title = `${it.agent.name}: next period`;
+        } else if (i.runs_pack) { const c = it.plan.price_month; it = { ...it, list: c, net: c }; upgrade = { license: l.id, type: 'runs', runs: it.plan.runs }; title = `${it.agent.name}: ${it.plan.runs} more runs`; }
         else {
           const full = it.list; const old = l.price_cents; if (full <= old) throw conflict('use_downgrade', 'A lower plan starts from the next period. Use Change plan');
-          const due = l.status === 'trial' ? full : Math.max(50, prorate(full - old, l.period_start, l.period_end, this.clock.now()));
-          it = { ...it, list: due, net: due }; upgrade = { license: l.id, type: 'plan', plan: it.plan.id, seats: it.seats, full }; renew = full;
+          const span = l.period === 'year' ? 1 : Math.max(1, Math.round((l.period_end.getTime() - l.period_start.getTime()) / (30.44 * DAY))); const due = l.status === 'trial' ? full : Math.max(50, prorate((full - old) * span, l.period_start, l.period_end, this.clock.now()));
+          it = { ...it, list: due, net: due }; upgrade = { license: l.id, type: 'plan', plan: it.plan.id, seats: it.seats, full, start: l.status === 'trial' || undefined }; renew = full;
         }
       } else { it = await this.item(t, i.plan_id, ctx, i, country); renew = ['subscription', 'per_seat'].includes(it.plan.model) ? it.list : null; }
       items = [it]; model = it.plan.model; title ||= it.agent.name; subtitle = `${it.plan.name}, by ${it.agent.supplier_name}`; list = it.list;
@@ -113,24 +121,33 @@ export class Orders implements OnModuleInit {
       const id = i.platform_plan as PlanId | undefined; const p = id && PLAN_MAP.get(id); if (!p) throw bad('invalid_input', 'Choose a plan');
       if (p.audience === 'company') { if (!org) throw bad('invalid_input', 'Choose a company'); needOrg(ctx, org.id, 'invoices'); }
       if (p.audience === 'supplier' && !ctx.suppliers.some((s) => s.id === i.supplier_id && s.role === 'owner')) throw forbidden();
-      list = planPrice(id, i.seats, i.period)!; if (org?.discount_bps) { label = `Agreed discount ${org.discount_bps / 100}%`; }
-      title = `Agentut ${p.name}`; subtitle = p.audience === 'company' ? `${i.seats} people` : 'Platform plan'; model = 'platform_plan'; renew = list - (org?.discount_bps ? bps(list, org.discount_bps) : 0);
+      const seats = p.audience === 'company' ? i.seats : 1; const full = planPrice(id, seats, i.period)!; const price = full - bps(full, org?.discount_bps ?? 0); const months = i.period === 'year' ? 1 : i.months; if (org?.discount_bps) label = `Agreed discount ${org.discount_bps / 100}%`;
+      title = `Agentut ${p.name}`; subtitle = p.audience === 'company' ? `${i.seats} people` : 'Platform plan'; model = 'platform_plan'; list = full * months; pay = price * months; renew = pay;
+      const live = await this.plans.live(t, { user_id: ctx.userId, org_id: org?.id, supplier_id: p.audience === 'supplier' ? i.supplier_id : null });
+      if (live && live.status !== 'active') throw conflict('past_due', 'Pay for the current plan first. Change the card if it was declined');
+      if (live && i.extend) { if (live.auto_renew || live.plan !== id || live.seats !== seats) throw conflict('renews', 'This plan renews by itself'); upgrade = { type: 'renew', subscription: live.id, from: live.period_end }; }
+      else if (live) {
+        if (live.plan === id && live.seats === seats && live.period === i.period) throw conflict('already_owned', `You already have Agentut ${p.name}`);
+        if (live.period !== i.period || price <= live.price_cents) throw conflict('use_downgrade', 'This change starts from the next period. Use Change plan');
+        list = pay = Math.max(50, prorate(price - live.price_cents, live.period_start, live.period_end, this.clock.now())); label = null; renew = price; upgrade = { type: 'platform', subscription: live.id, full: price, end: live.period_end };
+      }
     }
-    const net = items.length ? items.reduce((a, x) => a + x.net, 0) : renew !== null && i.kind === 'platform_plan' ? renew : list;
+    const net = items.length ? items.reduce((a, x) => a + x.net, 0) : pay ?? list;
     const business = !!org || !!i.vat_number; const number = i.vat_number ?? org?.vat_number ?? null; let vatState: string | null = null;
     if (number && regionOf(country) === 'eu') { const v = await this.vat.check(number, country); vatState = v.state; if (v.state === 'invalid') throw bad('vat_invalid', 'This VAT number is not valid', { fields: { vat_number: 'This VAT number is not in the official register' } }); }
     const tax = quoteTax({ netCents: net, country, state, business, vatValid: vatState === 'valid' });
-    const recurring = model === 'subscription' || model === 'per_seat' || model === 'platform_plan'; const renewsAt = recurring && !(upgrade?.type === 'runs') ? (upgrade ? (await t.one('select period_end from licenses where id = $1', [upgrade.license]))!.period_end : addMonths(this.clock.now(), i.period === 'year' ? 12 : i.months)) : null;
+    const recurring = model === 'subscription' || model === 'per_seat' || model === 'platform_plan'; const renewsAt = recurring && !(upgrade?.type === 'runs') ? (upgrade && !upgrade.start && upgrade.type !== 'renew' ? upgrade.end ?? (await t.one('select period_end from licenses where id = $1', [upgrade.license]))!.period_end : addMonths(upgrade?.from ?? this.clock.now(), i.period === 'year' ? 12 : i.months)) : null;
     const taxed = (c: number) => quoteTax({ netCents: c, country, state, business, vatValid: vatState === 'valid' }).totalCents;
     const q: Quote = {
       title, subtitle, model, list_cents: list, discount_cents: list - net, discount_label: label, net_cents: net, tax_cents: tax.taxCents, tax_label: tax.label, total_cents: tax.totalCents, tax_kind: tax.kind, tax_rate_bps: tax.rateBps,
-      period: recurring ? i.period : null, months: i.months, seats: items[0]?.seats ?? i.seats, renews_at: renewsAt?.toISOString() ?? null, renew_cents: renew === null ? null : taxed(renew), country, state, region: regionOf(country), withdrawal_right: !business && hasWithdrawalRight(country), vat: number, needs_payment: tax.totalCents > 0,
+      period: recurring ? i.period : null, months: i.months, seats: items[0]?.seats ?? i.seats, renews_at: renewsAt?.toISOString() ?? null, renew_cents: renew === null ? null : taxed(renew), renew_net_cents: renew, country, state, region: regionOf(country), withdrawal_right: !business && hasWithdrawalRight(country), vat: number, needs_payment: tax.totalCents > 0,
       requires_run_credits: model === 'usage' || model === 'per_result' ? items[0].plan.price_month : null, methods: await this.methods(t, ctx, tax.totalCents, cn, !!org, items[0]?.agent ?? null, i),
       usd_notice: country === 'US' ? null : 'Charged in USD. Your bank may convert the amount and add a fee', items: items.map((x) => ({ agent_id: x.agent.id, name: x.agent.name, net_cents: x.net, slug: x.agent.slug, icon: x.agent.icon, cover: x.agent.cover, cover_url: x.agent.cover_url, supplier: x.agent.supplier_name, plan_id: x.plan.id, plan: x.plan.name, runs: x.plan.runs, overage_cents: x.plan.overage_credits ?? null, trial_days: x.plan.trial_days ?? 0 })),
     };
     return { q, items, promo: promo?.row ?? null, upgrade, vatState, org };
   }
   private async orgMayBuy(t: Tx, ctx: Ctx, org: any, it: Item) {
+    if (!companyWorks(org, this.clock.now())) throw new ApiError(402, 'company_plan', 'The plan of your company has ended. The owner can choose a plan in Billing');
     const level = orgRight(ctx, org.id, 'buy');
     if (level === 'request' || level === 'none') throw new ApiError(403, 'request_needed', 'Ask your company for this agent. A manager will decide', { agent_id: it.agent.id });
     const p = await t.one('select * from org_agent_policy where org_id = $1 and agent_id = $2', [org.id, it.agent.id]);
@@ -152,7 +169,7 @@ export class Orders implements OnModuleInit {
     const flag = await t.one("select * from feature_flags where key = 'crypto_checkout'");
     const mine = flag?.enabled && (flag.percent >= 100 || parseInt(sha256(ctx.userId).slice(0, 4), 16) % 100 < flag.percent || !!(await t.one('select 1 from staff where user_id = $1 and active', [ctx.userId])));
     // Closed countries never see this way to pay (EU-9).
-    if (config.CRYPTO_ENABLED && mine && cn.open_crypto && ctx.platform !== 'ios' && ctx.platform !== 'android' && !i.license_id) {
+    if (config.CRYPTO_ENABLED && mine && cn.open_crypto && ctx.platform !== 'ios' && ctx.platform !== 'android' && (!i.license_id || i.extend)) {
       const u = (await t.one("select created_at > app_now() - interval '7 days' as fresh, (select coalesce(sum(amount_cents),0)::int from payments where user_id = $1 and method = 'stablecoin' and status = 'succeeded' and created_at > app_now() - interval '30 days') as month from users where id = $1", [ctx.userId]))!;
       const max = org ? Infinity : Math.min(u.fresh ? CRYPTO_LIMITS.newAccount : CRYPTO_LIMITS.perOrder, CRYPTO_LIMITS.perMonth - u.month);
       out.push({ id: 'stablecoin', label: 'Stablecoins (USDC)', available: total <= max, reason: total <= max ? undefined : `Up to ${usd(Math.max(0, max))} right now` });
@@ -181,7 +198,7 @@ export class Orders implements OnModuleInit {
         number: `AG-${(await t.one("select nextval('order_numbers') as n"))!.n}`, user_id: ctx.userId, org_id: i.org_id, supplier_id: it?.agent.supplier_id, agent_id: it?.agent.id, plan_id: it?.plan.id, kind: upgrade?.type === 'runs' ? 'overage' : i.kind, title: v.title, period: v.period, months: v.months, seats: v.seats,
         list_cents: v.list_cents, discount_cents: v.discount_cents, promo_code: promo?.code, net_cents: v.net_cents, tax_cents: v.tax_cents, total_cents: v.total_cents, tax_kind: v.tax_kind, tax_rate_bps: v.tax_rate_bps, country: v.country, state: v.state,
         evidence: { billing_country: v.country, ip_country: req.ipCountry, ip_hash: sha256(req.ip).slice(0, 16), user_agent_platform: ctx.platform, terms_accepted_at: this.clock.now() }, vat_number: q.vat ? this.vat.clean(q.vat) : null, vat_status: vatState, start_now_consent: i.start_now,
-        status: vatState === 'unavailable' ? 'vat_check' : 'awaiting_payment', license_id: upgrade?.license, meta: { upgrade, trial: i.trial || undefined, tax_label: v.tax_label, renew_cents: q.renew_cents, items: i.kind === 'bundle' ? items.map((x) => ({ plan: x.plan.id, agent: x.agent.id, supplier: x.agent.supplier_id, list: x.list, net: x.net })) : undefined, platform_plan: i.platform_plan, supplier_id: i.supplier_id, purchase_order: i.purchase_order },
+        status: vatState === 'unavailable' ? 'vat_check' : 'awaiting_payment', license_id: upgrade?.license, meta: { upgrade, trial: i.trial || undefined, tax_label: v.tax_label, renew_cents: q.renew_cents, renew_net_cents: q.renew_net_cents, subscription: upgrade?.type === 'renew' ? upgrade.subscription : undefined, items: i.kind === 'bundle' ? items.map((x) => ({ plan: x.plan.id, agent: x.agent.id, supplier: x.agent.supplier_id, list: x.list, net: x.net })) : undefined, platform_plan: i.platform_plan, supplier_id: i.supplier_id, purchase_order: i.purchase_order },
       });
       if (promo) await t.q('update promo_codes set used = used + 1 where id = $1', [promo.id]);
       if (!free && await this.fraud.order(t, o, ctx, req.ipCountry)) { await t.q('update orders set manual_check = true where id = $1', [o.id]); o.manual_check = true; }
@@ -214,7 +231,7 @@ export class Orders implements OnModuleInit {
       if (o.status === 'paid') throw conflict('already_paid', 'This order is already paid');
       if (o.status === 'vat_check') throw conflict('vat_check', 'We are still checking the VAT number');
       if (o.status !== 'awaiting_payment' && o.status !== 'failed') throw conflict('order_closed', 'This order is closed. Start again from the agent page');
-      if (method !== 'card') { const cn = await t.one('select * from countries where code = $1', [o.country]); const m = (await this.methods(t, ctx, o.total_cents, cn, !!o.org_id, null, { license_id: o.meta?.upgrade?.license } as OrderIn)).find((x) => x.id === method); if (!m?.available) throw conflict('method_unavailable', m?.reason ?? 'This way to pay is not available. Use a card'); if (method === 'stablecoin' && !this.providers.crypto.enabled && this.providers.main.id === 'sandbox' && process.env.CRYPTO_DOWN) throw conflict('method_unavailable', 'Stablecoins are not available right now. Use a card'); }
+      if (method !== 'card') { const cn = await t.one('select * from countries where code = $1', [o.country]); const m = (await this.methods(t, ctx, o.total_cents, cn, !!o.org_id, null, { license_id: o.meta?.upgrade?.license, extend: o.meta?.upgrade?.type === 'renew' } as OrderIn)).find((x) => x.id === method); if (!m?.available) throw conflict('method_unavailable', m?.reason ?? 'This way to pay is not available. Use a card'); if (method === 'stablecoin' && !this.providers.crypto.enabled && this.providers.main.id === 'sandbox' && process.env.CRYPTO_DOWN) throw conflict('method_unavailable', 'Stablecoins are not available right now. Use a card'); }
       const open = await t.one("select * from payments where order_id = $1 and method = $2 and status in ('pending','checking') and (expires_at is null or expires_at > app_now())", [o.id, method]);
       const provider = method === 'stablecoin' && this.providers.crypto.enabled ? 'crypto' : this.providers.main.id;
       const p = open ?? await t.insert('payments', { order_id: o.id, user_id: o.user_id, org_id: o.org_id, provider, method, amount_cents: o.total_cents, idempotency_key: key });
@@ -228,7 +245,7 @@ export class Orders implements OnModuleInit {
       return this.payView((await this.db.s.one('select * from payments where id = $1', [p.id]))!, o);
     }
     const sup = o.supplier_id ? (await this.db.s.one('select name from suppliers where id = $1', [o.supplier_id]))!.name : null;
-    const c = await this.providers.byId(p.provider).create({ paymentId: p.id, orderNumber: o.number, title: o.title, supplier: sup, totalCents: o.total_cents, taxCents: o.tax_cents, method, recurring: ['agent', 'platform_plan', 'bundle'].includes(o.kind) && o.period && !o.meta?.upgrade ? o.period : null, email: ctx.email, idempotencyKey: `pay:${p.id}`, successUrl: `${config.WEB_URL}/orders/${o.id}?paid=1`, cancelUrl: `${config.WEB_URL}/checkout?order=${o.id}` });
+    const c = await this.providers.byId(p.provider).create({ paymentId: p.id, orderNumber: o.number, title: o.title, supplier: sup, totalCents: o.total_cents, taxCents: o.tax_cents, method, recurring: ['agent', 'platform_plan', 'bundle'].includes(o.kind) && o.period && (o.period === 'year' || o.months === 1) && (!o.meta?.upgrade || o.meta.upgrade.start) ? o.period : null, email: ctx.email, idempotencyKey: `pay:${p.id}`, successUrl: `${config.WEB_URL}/orders/${o.id}?paid=1`, cancelUrl: `${config.WEB_URL}/checkout?order=${o.id}` });
     const saved = await this.db.s.one('update payments set external_id = $2, checkout_url = $3, expires_at = $4 where id = $1 returning *', [p.id, c.externalId, c.url, c.expiresAt]);
     // If the signed event is lost, we ask the provider ourselves.
     await this.jobs.add('payment.poll', { id: p.id }, { runAt: this.clock.in(MIN), dedupe: p.id, max: 12 });
@@ -277,15 +294,18 @@ export class Orders implements OnModuleInit {
       const fees = allocate(p.feeCents, o.meta.items.map((x: any) => Math.max(1, x.net))); const taxes = allocate(o.tax_cents, o.meta.items.map((x: any) => Math.max(1, x.net)));
       for (const [n, x] of o.meta.items.entries()) {
         const a = (await t.one('select name from agents where id = $1', [x.agent]))!;
-        const c = await t.insert('orders', { number: `${o.number}-${n + 1}`, user_id: o.user_id, org_id: o.org_id, supplier_id: x.supplier, agent_id: x.agent, plan_id: x.plan, parent_id: o.id, kind: 'agent', title: a.name, period: o.period, months: o.months, list_cents: x.list, discount_cents: x.list - x.net, net_cents: x.net, tax_cents: taxes[n], total_cents: x.net + taxes[n], tax_kind: o.tax_kind, tax_rate_bps: o.tax_rate_bps, country: o.country, state: o.state, evidence: o.evidence, start_now_consent: o.start_now_consent, status: 'paid', paid_at: this.clock.now(), channel: p.channel, meta: { tax_label: o.meta.tax_label } });
-        await this.applyAgent(t, c, { ...p, feeCents: fees[n] });
+        const c = await t.insert('orders', { number: `${o.number}-${n + 1}`, user_id: o.user_id, org_id: o.org_id, supplier_id: x.supplier, agent_id: x.agent, plan_id: x.plan, parent_id: o.id, kind: 'agent', title: a.name, period: o.period, months: o.months, list_cents: x.list, discount_cents: x.list - x.net, net_cents: x.net, tax_cents: taxes[n], total_cents: x.net + taxes[n], tax_kind: o.tax_kind, tax_rate_bps: o.tax_rate_bps, country: o.country, state: o.state, evidence: o.evidence, start_now_consent: o.start_now_consent, status: 'paid', paid_at: this.clock.now(), channel: p.channel, ...(x.license ? { license_id: x.license, seats: x.seats } : {}), meta: { tax_label: o.meta.tax_label } });
+        const lic = await this.applyAgent(t, c, { ...p, feeCents: fees[n] }); await t.q('update orders set license_id = $2 where id = $1', [c.id, lic]); if (p.payment?.subscription) await t.q('update licenses set external_subscription_id = $2 where id = $1', [lic, p.payment.subscription]);
       }
     } else if (o.kind === 'credits') await this.ledger.post(t, { kind: 'credits_sale', ref: ['order', o.id], order: o.id, dedupe: `sale:${o.id}`, lines: [{ account: 'cash.stripe', debit: o.total_cents - p.feeCents }, { account: 'expense.channel_fee', debit: p.feeCents }, { account: 'credits.bought', owner: o.org_id ?? o.user_id, credit: o.net_cents }, { account: 'tax.payable', credit: o.tax_cents }] });
-    else if (o.kind === 'platform_plan') await this.applyPlatformPlan(t, o, p);
+    else if (o.kind === 'platform_plan') { await this.ledger.post(t, { kind: 'platform_plan', ref: ['order', o.id], order: o.id, dedupe: `sale:${o.id}`, lines: [{ account: 'cash.stripe', debit: o.total_cents - p.feeCents }, { account: 'expense.channel_fee', debit: p.feeCents }, { account: 'income.platform_plans', credit: o.net_cents }, { account: 'tax.payable', credit: o.tax_cents }] }); const s = await this.plans.paid(t, o, { channel: p.channel, subscription: p.payment?.subscription }); if (o.meta.upgrade) await this.plans.follow(t, s); }
     else if (o.kind === 'milestone') await this.milestonePaid(t, o, p);
     if (licenseId) await t.q('update orders set license_id = $2 where id = $1', [o.id, licenseId]);
     if (o.total_cents > 0) await this.receipt(t, o, p.payment);
-    if (p.payment) { const { id } = p.payment; await t.q('update licenses set external_subscription_id = coalesce($2, external_subscription_id) where id = $1', [licenseId, p.payment.subscription ?? null]); if (o.agent_id && p.payment.fingerprint) await t.q('update trials set payment_fingerprint = $3 where agent_id = $1 and user_id = $2 and payment_fingerprint is null and not exists (select 1 from trials x where x.agent_id = $1 and x.payment_fingerprint = $3)', [o.agent_id, o.user_id, p.payment.fingerprint]); void id; }
+    if (licenseId && p.payment?.subscription) await t.q('update licenses set external_subscription_id = $2 where id = $1', [licenseId, p.payment.subscription]);
+    // After a promo code, a change of the plan or a price that is not the first one the bank has to know the next sum.
+    if (licenseId && (o.meta?.upgrade || (o.meta?.renew_cents && o.meta.renew_cents !== o.total_cents))) { const x = (await t.one('select external_subscription_id from licenses where id = $1', [licenseId]))!; await this.plans.follow(t, x); }
+    if (p.payment) { if (o.agent_id && p.payment.fingerprint) await t.q('update trials set payment_fingerprint = $3 where agent_id = $1 and user_id = $2 and payment_fingerprint is null and not exists (select 1 from trials x where x.agent_id = $1 and x.payment_fingerprint = $3)', [o.agent_id, o.user_id, p.payment.fingerprint]); }
     await t.insert('analytics_events', { event: 'purchase', user_id: o.user_id, agent_id: o.agent_id, props: { kind: o.kind } }, '');
     await this.referral(t, o);
     await this.notify.user(o.user_id, 'receipt', { title: o.total_cents ? `Receipt for ${o.title}` : `${o.title} is ready`, body: o.total_cents ? `Paid ${usd(o.total_cents)} to Digital Demons LLC. Order ${o.number}.${o.meta?.renew_cents && o.period ? ` Renews at ${usd(o.meta.renew_cents)} per ${o.period}. Cancel any time in Subscriptions.` : ''}` : `Order ${o.number}`, link: `/orders/${o.id}`, dedupe: `receipt:${o.id}` }, t);
@@ -303,33 +323,27 @@ export class Orders implements OnModuleInit {
   private async applyAgent(t: Tx, o: any, p: { channel: Channel; feeCents: number; payment: any | null; storePaid?: boolean }): Promise<string> {
     const plan = (await t.one('select * from plans where id = $1', [o.plan_id]))!; const now = this.clock.now(); const up = o.meta?.upgrade;
     if (up?.type === 'plan') {
-      const runs = plan.runs * up.seats; const l = (await t.one("update licenses set plan_id = $2, model = $3, seats = $4, price_cents = $5, runs_limit = $6, status = 'active', next_plan_id = null, next_seats = null, cancel_at_period_end = false, period_start = case when status = 'trial' then app_now() else period_start end, period_end = case when status = 'trial' then $7 else period_end end, last_order_id = $8 where id = $1 returning *", [up.license, plan.id, plan.model, up.seats, up.full, runs, addMonths(now, o.period === 'year' ? 12 : 1), o.id]))!;
+      const runs = plan.runs * up.seats; const l = (await t.one("update licenses set plan_id = $2, model = $3, seats = $4, price_cents = $5, runs_limit = $6, status = 'active', next_plan_id = null, next_seats = null, cancel_at_period_end = false, period_start = case when status = 'trial' then app_now() else period_start end, period_end = case when status = 'trial' then $7 else period_end end, period = coalesce(period, $9), auto_renew = case when status = 'trial' then $10 else auto_renew end, channel = case when status = 'trial' then $11 else channel end, last_order_id = $8, tax_cents = $12 where id = $1 returning *", [up.license, plan.id, plan.model, up.seats, up.full, runs, addMonths(now, o.period === 'year' ? 12 : 1), o.id, o.period, p.channel === 'card' && ['subscription', 'per_seat'].includes(plan.model), p.channel, Math.round((up.full * o.tax_rate_bps) / 10_000)]))!;
       await this.sale(t, o, p, Math.max(0, runs - l.runs_used), l.period_end); return l.id;
     }
+    const each = o.meta?.renew_net_cents && !o.license_id ? Math.round(o.meta.renew_net_cents / (o.period === 'year' ? 1 : o.months)) : o.period !== 'year' && o.months > 1 ? Math.round(o.net_cents / o.months) : o.net_cents; // the price of one period, without the promo code of the first one
     const months = plan.model === 'run_pack' ? 12 : o.period === 'year' ? 12 : o.months; const runs = plan.runs * (plan.model === 'per_seat' ? o.seats : 1);
     if (o.license_id) { // renewal
       const l = (await t.one('select * from licenses where id = $1 for no key update', [o.license_id]))!; const from = l.period_end && l.period_end > new Date(now.getTime() - 40 * DAY) ? l.period_end : now; const end = addMonths(from, months);
-      await t.q("update licenses set status = 'active', plan_id = $2, seats = $3, price_cents = $4, runs_limit = $5, runs_used = 0, period_start = $6, period_end = $7, runs_reset_at = $8, next_plan_id = null, next_seats = null, dunning_step = 0, past_due_since = null, last_order_id = $9 where id = $1", [l.id, plan.id, o.seats, o.net_cents, runs, from, end, months > 1 ? addMonths(from, 1) : null, o.id]);
+      await t.q("update licenses set status = 'active', plan_id = $2, seats = $3, price_cents = $4, runs_limit = $5, runs_used = 0, period_start = $6, period_end = $7, runs_reset_at = $8, next_plan_id = null, next_seats = null, dunning_step = 0, past_due_since = null, last_order_id = $9, tax_cents = $10 where id = $1", [l.id, plan.id, o.seats, each, runs, from, end, months > 1 ? addMonths(from, 1) : null, o.id, Math.round((each * o.tax_rate_bps) / 10_000)]);
       await t.q("update schedules set status = 'active', pause_reason = null where installation_id in (select id from installations where license_id = $1) and pause_reason = 'payment'", [l.id]);
       await t.q("update installations set status = 'active', status_reason = null where license_id = $1 and status_reason = 'payment'", [l.id]);
       await this.sale(t, o, p, runs * (plan.model === 'run_pack' ? 1 : months), end);
       await t.insert('analytics_events', { event: 'renewal', user_id: o.user_id, agent_id: o.agent_id }, ''); return l.id;
     }
     const trial = !!o.meta?.trial; const endless = ['usage', 'per_result', 'free'].includes(plan.model); const end = trial ? this.clock.in(plan.trial_days * DAY) : endless ? null : addMonths(now, months);
-    const l = await t.insert('licenses', { user_id: o.user_id, org_id: o.org_id, agent_id: o.agent_id, supplier_id: o.supplier_id, plan_id: plan.id, model: plan.model, channel: o.total_cents ? p.channel : 'free', period: endless || plan.model === 'run_pack' ? null : o.period, price_cents: trial ? 0 : o.net_cents, tax_cents: o.tax_cents, seats: o.seats, status: trial ? 'trial' : 'active', runs_limit: plan.model === 'free' ? plan.free_runs || plan.runs : endless ? 0 : trial ? Math.max(5, Math.ceil((runs * plan.trial_days) / 30)) : runs, period_start: now, period_end: end, runs_reset_at: !endless && plan.model !== 'run_pack' && months > 1 ? addMonths(now, 1) : plan.model === 'free' ? addMonths(now, 1) : null, auto_renew: !trial && plan.model !== 'run_pack' && !endless && p.channel === 'card', trial_used: trial, first_order_id: o.id, last_order_id: o.id });
+    const l = await t.insert('licenses', { user_id: o.user_id, org_id: o.org_id, agent_id: o.agent_id, supplier_id: o.supplier_id, plan_id: plan.id, model: plan.model, channel: o.total_cents ? p.channel : 'free', period: endless || plan.model === 'run_pack' ? null : o.period, price_cents: trial ? 0 : each, tax_cents: Math.round((each * o.tax_rate_bps) / 10_000), seats: o.seats, status: trial ? 'trial' : 'active', runs_limit: plan.model === 'free' ? plan.free_runs || plan.runs : endless ? 0 : trial ? Math.max(5, Math.ceil((runs * plan.trial_days) / 30)) : runs, period_start: now, period_end: end, runs_reset_at: !endless && plan.model !== 'run_pack' && months > 1 ? addMonths(now, 1) : plan.model === 'free' ? addMonths(now, 1) : null, auto_renew: !trial && plan.model !== 'run_pack' && !endless && p.channel === 'card' && (o.period === 'year' || o.months === 1), trial_used: trial, first_order_id: o.id, last_order_id: o.id });
     if (trial) await t.q('insert into trials (agent_id, user_id) values ($1,$2) on conflict do nothing', [o.agent_id, o.user_id]);
     if (o.org_id) await t.q('insert into license_seats (license_id, user_id, assigned_by) values ($1,$2,$2) on conflict do nothing', [l.id, o.user_id]);
     await t.q('update agents set installs = installs + 1 where id = $1', [o.agent_id]);
     await this.sale(t, o, p, runs * (plan.model === 'run_pack' ? 1 : months), end);
     // The bought agent appears in My agents on every device without a visit to the order page.
     await this.jobs.add('installation.first', { license: l.id, user: o.user_id }, { tx: t }); return l.id;
-  }
-  private async applyPlatformPlan(t: Tx, o: any, p: { channel: Channel; feeCents: number }) {
-    const until = addMonths(this.clock.now(), o.period === 'year' ? 12 : 1); const id = o.meta.platform_plan;
-    await this.ledger.post(t, { kind: 'platform_plan', ref: ['order', o.id], order: o.id, dedupe: `sale:${o.id}`, lines: [{ account: 'cash.stripe', debit: o.total_cents - p.feeCents }, { account: 'expense.channel_fee', debit: p.feeCents }, { account: 'income.platform_plans', credit: o.net_cents }, { account: 'tax.payable', credit: o.tax_cents }] });
-    if (o.org_id) await t.q('update orgs set plan = $2, plan_seats = $3, plan_period = $4, plan_renews_at = $5, trial_until = null where id = $1', [o.org_id, id, o.seats, o.period, until]);
-    else if (id === 'supplier_pro') await t.q('update suppliers set plan = $2 where id = $1', [o.meta.supplier_id, id]);
-    else { await t.q('update users set plan = $2, plan_renews_at = $3 where id = $1', [o.user_id, id, until]); const c = PLAN_MAP.get(id)!.credits; if (c) await this.ledger.grantCredits(t, o.user_id, c, 'plan', `plan_credits:${o.id}`, 'Monthly credits of the Pro plan'); }
   }
   /** Custom work: 15% on every accepted step; the money waits until the step is accepted. */
   private async milestonePaid(t: Tx, o: any, p: { channel: Channel; feeCents: number; payment: any | null }) {
@@ -356,7 +370,6 @@ export class Orders implements OnModuleInit {
   }
 }
 
-const ipCountry = (r: Request) => { const v = r.header(config.COUNTRY_HEADER); return v && /^[A-Z]{2}$/.test(v) && v !== 'XX' ? v : null; };
 @Controller()
 export class OrdersController {
   constructor(private readonly orders: Orders, private readonly db: Db) {}

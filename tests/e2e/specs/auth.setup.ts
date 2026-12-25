@@ -13,4 +13,4 @@ async function enter(browser: Browser, who: string, staff: boolean) {
   await c.storageState({ path: file }); await c.close();
 }
 for (const who of ['maya', 'company', 'quiet']) setup(who, ({ browser }) => enter(browser, who, false));
-for (const who of ['admin', 'moderator', 'finance', 'admin2', 'support', 'auditor', 'editor']) setup(`staff ${who}`, ({ browser }) => enter(browser, who, true));
+for (const who of ['admin', 'moderator', 'moderator2', 'finance', 'admin2', 'support', 'auditor', 'editor']) setup(`staff ${who}`, ({ browser }) => enter(browser, who, true));

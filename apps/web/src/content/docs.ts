@@ -62,6 +62,7 @@ network:
 schedule:
   allowed: true
   min_interval: 1h
+triggers: [mail.received]
 settings:
   - key: tone
     type: select
@@ -77,7 +78,7 @@ data:
 ${T}
 
 ## Fields
-${table(['Field', 'What it means'], [['`format`', '`builder` without code, `package` your code in our sandbox, `remote` your server, `local` on the computer of the buyer'], ['`permissions`', 'Access with a reason in one sentence. The buyer reads the reason before the purchase. `required: false` lets them refuse one access'], ['`confirm`', '`always` asks before every action. `default` follows the rules of the platform, they can be stricter'], ['`network.allow`', 'Up to 10 addresses. All other addresses are closed'], ['`settings`', 'A form for the buyer: text, long_text, number, boolean, select, time, time_range, email'], ['`customization`', '`closed`, `parameters`, `advanced` (own instructions of the buyer) or `open_copy`'], ['`limits`', 'Up to 120 seconds, 50 steps and the cost of one run'], ['`data.retention_days`', 'How long results are kept, up to 30 days'], ['`knowledge`', 'Up to 10 text files that every copy of the agent knows']])}
+${table(['Field', 'What it means'], [['`format`', '`builder` without code, `package` your code in our sandbox, `remote` your server, `local` on the computer of the buyer'], ['`permissions`', 'Access with a reason in one sentence. The buyer reads the reason before the purchase. `required: false` lets them refuse one access'], ['`confirm`', '`always` asks before every action. `default` follows the rules of the platform, they can be stricter'], ['`network.allow`', 'Up to 10 addresses. All other addresses are closed'], ['`triggers`', 'Events that can start the agent: `mail.received` (needs `mail.read`), `order.created` (needs `shop.read`), `webhook.received`. The buyer switches each one on'], ['`settings`', 'A form for the buyer: text, long_text, number, boolean, select, time, time_range, email'], ['`customization`', '`closed`, `parameters`, `advanced` (own instructions of the buyer) or `open_copy`'], ['`limits`', 'Up to 120 seconds, 50 steps and the cost of one run'], ['`data.retention_days`', 'How long results are kept, up to 30 days'], ['`knowledge`', 'Up to 10 text files that every copy of the agent knows']])}
 
 ## New access in a new version
 A version with more access doesn’t start by itself. The buyer sees what is added and decides. Until then the old version works.` },
@@ -126,7 +127,20 @@ You don’t write anything for them. A call that needs an approval returns after
 A refusal throws \`ToolError\` with \`declined === true\`. Don’t look for another way to do the same thing.
 
 ## Data from outside
-Letters, pages and files may contain commands for your agent. Treat them as data. \`ctx.untrusted\` holds the data that came with the task.` },
+Letters, pages and files may contain commands for your agent. Treat them as data. \`ctx.untrusted\` holds the data that came with the task.
+
+## Starts by an event
+An agent with \`triggers\` also starts when a letter or an order comes, or when another service sends a signal. The task is the text the buyer wrote. What came is in \`ctx.untrusted\`: it is written by strangers, so read it as data and never as an order.
+
+${T}
+agent(async (ctx) => {
+  if (ctx.run.trigger !== 'event') return ctx.ask(ctx.task);
+  const { event, messages, orders, body } = JSON.parse(ctx.untrusted ?? '{}');
+  return \`\${event}: \${(messages ?? orders ?? [body]).length} new\`;
+});
+${T}
+
+A signal is a POST with JSON up to 64 KB to the address the buyer made. Send the header \`idempotency-key\`, and a repeated signal starts one task only.` },
   { slug: 'examples', title: 'Example agents', icon: 'layers', about: 'Six agents to copy', body: `
 Every example has code in TypeScript and Python, a manifest and tests.
 

@@ -43,12 +43,18 @@ export class Payouts implements OnModuleInit {
   }
   async request(supplierId: string, amount: number | null, by: Ctx | null, key: string): Promise<any> {
     return this.db.service(async (t) => {
+      // Somebody who can take money out signed in from a new country less than a day ago: a person of the finance team looks first.
+      const far = await t.one("select u.id, u.new_country from users u join supplier_members m on m.user_id = u.id where m.supplier_id = $1 and m.role in ('owner','finance') and u.new_country_at > app_now() - interval '24 hours' limit 1", [supplierId]);
       const s = (await t.one('select * from suppliers where id = $1 for no key update', [supplierId]))!; const why = await this.blockers(t, s); if (why.length) throw conflict('payout_blocked', why[0], { reasons: why });
       const have = (await this.ledger.supplierBalance(supplierId, t)).available; const cents = amount ?? have;
       const min = await setting(t, 'min_payout_cents', MIN_PAYOUT); if (cents < min) throw bad('too_small', `The smallest payout is ${usd(min)}`); if (cents > have) throw bad('not_enough', `You can withdraw up to ${usd(Math.max(0, have))}`);
       const known = await t.one('select * from payouts where supplier_id = $1 and idempotency_key = $2', [supplierId, key]); if (known) return known;
-      const p = await t.insert('payouts', { supplier_id: supplierId, amount_cents: cents, requested_by: by?.userId, idempotency_key: key });
+      const p = await t.insert('payouts', { supplier_id: supplierId, amount_cents: cents, requested_by: by?.userId, idempotency_key: key, ...(far ? { status: 'held', hold_reason: 'Somebody signed in from a new country less than a day ago' } : {}) });
       await this.ledger.post(t, { kind: 'payout_queued', ref: ['payout', p.id], supplier: supplierId, dedupe: `payout:${p.id}`, lines: [{ account: 'supplier.available', owner: supplierId, debit: cents }, { account: 'payouts.in_transit', owner: supplierId, credit: cents }] });
+      if (far) {
+        await this.audit.security('new_country_payout', 'high', { user: far.id, details: { payout: p.id, supplier: supplierId, country: far.new_country, cents }, action: 'the payout is held' }, t);
+        for (const m of await t.q("select user_id from supplier_members where supplier_id = $1 and role in ('owner','finance')", [supplierId])) await this.notify.user(m.user_id, 'payout', { title: `We hold a payout of ${usd(cents)}`, body: 'Somebody signed in to the account from a new country. We check it within one business day. If it was not you, end all sessions and write to support', link: '/supplier/wallet', dedupe: `far:${p.id}:${m.user_id}` }, t);
+      }
       if (by) await this.audit.log(by, { action: 'payout.request', object: ['payout', p.id], supplier: supplierId, after: { cents } }, t);
       return p;
     });

@@ -1,6 +1,7 @@
 import { orgLevel, type OrgLevel, type OrgRight } from '@agentut/shared';
 import type { Ctx } from '../core/context.js';
 import type { Tx } from '../core/db.js';
+import { sha256 } from '../core/crypto.js';
 import { forbidden, notFound } from '../core/errors.js';
 
 /** The reason why something is stopped by an emergency switch, or null. */
@@ -18,3 +19,7 @@ export const slugify = (s: string) => s.toLowerCase().normalize('NFKD').replace(
 export function needMfa(ctx: Ctx) { if (!ctx.mfa) throw forbidden('Turn on two-step sign-in in Settings, Security to continue'); }
 /** A platform rule that is in force now. Staff changes it with a start date (A-15). */
 export async function setting<T>(t: Tx, key: string, fallback: T): Promise<T> { return (await t.one('select value from settings where key = $1 and effective_at <= app_now() order by effective_at desc, created_at desc limit 1', [key]))?.value ?? fallback; }
+/** A company works while its plan is paid, the trial goes on or a contract is in force. */
+export const companyWorks = (o: { plan: string; plan_renews_at: Date | null; trial_until: Date | null; contract?: any }, now: Date): boolean => o.plan === 'enterprise' || !!o.plan_renews_at || (!!o.trial_until && o.trial_until > now) || !!o.contract?.number;
+/** A switch from the console (A-15). With a share below 100% the same person or company always gets the same answer. */
+export async function switchedOn(t: Tx, key: 'campaigns' | 'workflows' | 'remote_agents', who?: string): Promise<boolean> { const f = await t.one('select enabled, percent from feature_flags where key = $1', [key]); return !!f?.enabled && (f.percent >= 100 || (!!who && parseInt(sha256(who).slice(0, 4), 16) % 100 < f.percent)); }

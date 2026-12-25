@@ -115,7 +115,7 @@ export class Ledger implements OnModuleInit {
     const tax = part(p.order.tax_cents);
     if (!h) { // credits or a platform plan
       const acc = p.order.kind === 'credits' ? { account: 'credits.bought', owner: p.order.org_id ?? p.order.user_id } : { account: 'income.platform_plans' };
-      return this.post(t, { kind: p.kind ?? 'refund', ref: ['refund', p.refundId], order: p.order.id, dedupe: `refund:${p.refundId}`, lines: [{ ...acc, debit: p.amount - tax }, { account: 'tax.payable', debit: tax }, { account: cash, credit: p.amount }] });
+      return this.post(t, { kind: p.kind ?? 'refund', ref: ['refund', p.refundId], order: p.order.id, dedupe: `refund:${p.refundId}`, lines: [{ ...acc, debit: p.amount - tax }, { account: 'tax.payable', debit: tax }, { account: 'expense.refund_loss', debit: p.extraFee ?? 0 }, { account: cash, credit: p.amount + (p.extraFee ?? 0) }] });
     }
     const reserveLeft = Math.floor(Math.max(0, await this.balance('run.reserve', p.order.id, t)) / MICROS_PER_CENT);
     const reserve = Math.min(reserveLeft, part(h.run_reserve_cents), p.amount - tax); const commission = Math.min(part(h.commission_cents), p.amount - tax - reserve);
@@ -199,6 +199,11 @@ export class Ledger implements OnModuleInit {
   }
   async grantCredits(t: Tx, userId: string, cents: number, bucket: 'free' | 'plan', dedupe: string, memo: string) {
     return this.post(t, { kind: 'credits_granted', ref: ['user', userId], dedupe, memo, lines: [{ account: 'expense.promo_credits', debit: cents }, { account: `credits.${bucket}`, owner: userId, credit: cents }] });
+  }
+  /** Credits that came with a plan leave when the plan is paid back, as far as they are still there. */
+  async takeBackCredits(t: Tx, userId: string, cents: number, dedupe: string) {
+    await t.q("select pg_advisory_xact_lock(hashtext('credits:' || $1))", [userId]); const n = Math.min(cents, (await this.creditBalance(userId, t)).plan); if (n <= 0) return;
+    await this.post(t, { kind: 'credits_taken_back', ref: ['user', userId], dedupe, memo: 'The plan was paid back', lines: [{ account: 'credits.plan', owner: userId, debit: n }, { account: 'expense.promo_credits', credit: n }] });
   }
   /** The whole ledger must sum to zero, and every hold must match its account. */
   async selfCheck(): Promise<{ balanced: boolean; difference: number; suppliers: { id: string; expected: number; actual: number }[] }> {

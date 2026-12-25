@@ -4,6 +4,7 @@ import { Avatar, Empty, Icon, Load, Menu, Note, setSupplier, statusName, useApi 
 import { usePathname, useSearchParams } from 'next/navigation';
 import { createContext, Suspense, useContext, useEffect, useState, type ReactNode } from 'react';
 import { NeedMe, type Me } from '@/lib/me';
+import { appealHref } from './appeal';
 import { Cabinet } from './shell';
 
 const KEY = 'agt_supplier'; const Ctx = createContext<any>(null);
@@ -25,7 +26,7 @@ function Frame({ me, id, children }: { me: Me; id: string; children: ReactNode }
     { title: 'Growth', items: [{ href: '/supplier/demand', icon: 'target', label: 'Demand' }, { href: '/supplier/awards', icon: 'award', label: 'Awards and level' }, { href: '/supplier/promotion', icon: 'megaphone', label: 'Promotion' }] },
     { title: 'Account', items: [{ href: '/supplier/team', icon: 'people', label: 'Team and keys' }, { href: '/supplier/settings', icon: 'settings', label: 'Settings' }, { href: '/docs', icon: 'book', label: 'Developer docs' }] },
   ]}>
-    {s && s.status === 'suspended' && <Note tone="danger" className="mb-6" title="This account is paused by Agentut">{s.status_reason}. Your buyers keep what they paid for. Answer in Requests.</Note>}
+    {s && s.status === 'suspended' && <Note tone="danger" className="mb-6" title="This account is paused by Agentut">{s.status_reason}. Your buyers keep what they paid for. <a className="font-medium underline" href={appealHref('supplier', s.id)}>Appeal the decision</a></Note>}
     {s && !path.startsWith('/supplier/settings') && s.verification === 'action_needed' && <Note tone="warning" className="mb-6" title="The identity check needs something from you">{s.verification_note ?? 'Open Settings to see what is missing'}. <a className="font-medium underline" href="/supplier/settings">Open Settings</a></Note>}
     <Load q={q}>{() => <Ctx.Provider value={{ s, can, reload: q.mutate }}>{children}</Ctx.Provider>}</Load></Cabinet>;
 }

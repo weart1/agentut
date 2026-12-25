@@ -41,9 +41,15 @@ export class StripeProvider implements PaymentProvider {
     return { externalId: session.id, url: session.url!, expiresAt: new Date(session.expires_at * 1000) };
   }
   async status(id: string): Promise<State> {
-    const x: any = await this.s.checkout.sessions.retrieve(id, { expand: ['payment_intent.latest_charge.balance_transaction', 'subscription.latest_invoice.payments'] });
-    const charge = x.payment_intent?.latest_charge; const state = x.payment_status === 'paid' ? 'paid' : x.status === 'expired' ? 'expired' : x.status === 'complete' ? 'processing' : 'open';
+    const x: any = await this.s.checkout.sessions.retrieve(id, { expand: ['payment_intent.latest_charge.balance_transaction'] });
+    const invoice = typeof x.invoice === 'string' ? x.invoice : x.invoice?.id; const charge: any = x.payment_intent?.latest_charge ?? (invoice && x.payment_status === 'paid' ? await this.invoiceCharge(invoice) : null);
+    const state = x.payment_status === 'paid' ? 'paid' : x.status === 'expired' ? 'expired' : x.status === 'complete' ? 'processing' : 'open';
     return { state, amountCents: x.amount_total ?? 0, currency: x.currency ?? 'usd', feeCents: charge?.balance_transaction?.fee ?? channelFee('card', x.amount_total ?? 0), chargeId: charge?.id ?? null, subscriptionId: typeof x.subscription === 'string' ? x.subscription : x.subscription?.id ?? null, payer: { country: charge?.payment_method_details?.card?.country, fingerprint: charge?.payment_method_details?.card?.fingerprint, email: x.customer_details?.email } };
+  }
+  /** Which charge paid an invoice, with the fee of the payment system. */
+  async invoiceCharge(id: string): Promise<Stripe.Charge | null> {
+    const pay = (await this.s.invoicePayments.list({ invoice: id, status: 'paid', limit: 1, expand: ['data.payment.payment_intent'] })).data[0]?.payment; const pi = pay?.payment_intent; const charge = pay?.charge ?? (typeof pi === 'object' ? pi.latest_charge : null); const cid = typeof charge === 'string' ? charge : charge?.id;
+    return cid ? this.s.charges.retrieve(cid, { expand: ['balance_transaction'] }) : null;
   }
   async refund(p: { chargeId: string; externalId: string; amountCents: number; key: string }) { const r = await this.s.refunds.create({ charge: p.chargeId, amount: p.amountCents }, { idempotencyKey: p.key }); return { externalId: r.id }; }
   /** The signature is checked on the raw text, before anything reads it. */
@@ -59,7 +65,21 @@ export class StripeProvider implements PaymentProvider {
   async createAccount(p: { country: string; kind: string; email: string }) { const a = await this.s.accounts.create({ type: 'express', country: p.country, email: p.email, business_type: p.kind === 'company' ? 'company' : 'individual', capabilities: { transfers: { requested: true } } } as Stripe.AccountCreateParams); return a.id; }
   async onboardingLink(account: string, back: string) { return (await this.s.accountLinks.create({ account, type: 'account_onboarding', return_url: back, refresh_url: back })).url; }
   async transfer(p: { account: string; amountCents: number; payoutId: string }) { const t = await this.s.transfers.create({ destination: p.account, amount: p.amountCents, currency: 'usd', metadata: { payout_id: p.payoutId } }, { idempotencyKey: `payout:${p.payoutId}` }); return t.id; }
-  async subscriptionCancel(id: string, atEnd: boolean) { if (atEnd) await this.s.subscriptions.update(id, { cancel_at_period_end: true }); else await this.s.subscriptions.cancel(id); }
+  /** Makes the subscription what our record says: the next sum, how often, and whether it goes on. No charge happens now. */
+  async subscriptionSet(id: string, p: { cents: number | null; period: 'month' | 'year'; end: Date | null; cancel: boolean }) {
+    const s = await this.s.subscriptions.retrieve(id); if (['canceled', 'incomplete_expired'].includes(s.status)) return; const item = s.items.data[0]; const every = item.price.recurring?.interval; const same = p.cents === null || (item.price.unit_amount === p.cents && every === p.period);
+    if (same && s.cancel_at_period_end === p.cancel) return;
+    await this.s.subscriptions.update(id, { cancel_at_period_end: p.cancel, proration_behavior: 'none', ...(same ? {} : { items: [{ id: item.id, price_data: { currency: 'usd', product: typeof item.price.product === 'string' ? item.price.product : item.price.product.id, unit_amount: p.cents!, recurring: { interval: p.period } } }] }), ...(!same && every !== p.period && p.end ? { trial_end: Math.floor(p.end.getTime() / 1000) } : {}) });
+  }
+  async subscriptionEnd(id: string) { const s = await this.s.subscriptions.retrieve(id); if (s.status !== 'canceled') await this.s.subscriptions.cancel(id); }
+  /** A page of Stripe where the person puts another card. The number never reaches us. */
+  async cardPage(id: string, back: string) { const s = await this.s.subscriptions.retrieve(id); return (await this.s.billingPortal.sessions.create({ customer: typeof s.customer === 'string' ? s.customer : s.customer.id, return_url: back, flow_data: { type: 'payment_method_update', after_completion: { type: 'redirect', redirect: { return_url: back } } } })).url; }
+  /** The new card of the person pays for this subscription too, and for what is still open. */
+  async payOpen(id: string) {
+    const s = await this.s.subscriptions.retrieve(id, { expand: ['customer'] }); const pm = (s.customer as Stripe.Customer).invoice_settings?.default_payment_method; const card = typeof pm === 'string' ? pm : pm?.id;
+    if (card && card !== (typeof s.default_payment_method === 'string' ? s.default_payment_method : s.default_payment_method?.id)) await this.s.subscriptions.update(id, { default_payment_method: card });
+    for (const v of (await this.s.invoices.list({ subscription: id, status: 'open', limit: 3 })).data) await this.s.invoices.pay(v.id!, card ? { payment_method: card } : {});
+  }
 }
 
 /**
@@ -72,13 +92,13 @@ export class SandboxProvider implements PaymentProvider {
   async create(p: CreateInput): Promise<Created> {
     const existing = await this.db.s.one('select session_id from sandbox_charges where payment_id = $1', [p.paymentId]);
     const id = existing?.session_id ?? `cs_test_${randomBytes(16).toString('hex')}`;
-    if (!existing) await this.db.s.insert('sandbox_charges', { session_id: id, payment_id: p.paymentId, method: p.method, amount_cents: p.totalCents }, '');
+    if (!existing) await this.db.s.insert('sandbox_charges', { session_id: id, payment_id: p.paymentId, method: p.method, amount_cents: p.totalCents, recurring: !!p.recurring && p.method === 'card' }, '');
     return { externalId: id, url: `${config.WEB_URL}/pay/${id}`, expiresAt: null };
   }
   async status(id: string): Promise<State> {
     const c = await this.db.s.one('select * from sandbox_charges where session_id = $1', [id]);
     if (!c) throw new Error('Unknown test payment');
-    return { state: c.state, amountCents: c.amount_cents, currency: 'usd', feeCents: channelFee(c.method === 'stablecoin' ? 'stablecoin' : c.method === 'invoice' ? 'invoice' : 'card', c.amount_cents), chargeId: c.charge_id, subscriptionId: `sub_test_${id.slice(8, 24)}`, payer: { fingerprint: c.card ? sha256(c.card).slice(0, 16) : undefined } };
+    return { state: c.state, amountCents: c.amount_cents, currency: 'usd', feeCents: channelFee(c.method === 'stablecoin' ? 'stablecoin' : c.method === 'invoice' ? 'invoice' : 'card', c.amount_cents), chargeId: c.charge_id, subscriptionId: c.recurring ? `sub_test_${id.slice(8, 24)}` : null, payer: { fingerprint: c.card ? sha256(c.card).slice(0, 16) : undefined } };
   }
   async refund(p: { chargeId: string; externalId: string; amountCents: number; key: string }) {
     const c = await this.db.s.one('update sandbox_charges set refunded_cents = refunded_cents + $2 where session_id = $1 and refunded_cents + $2 <= amount_cents returning *', [p.externalId, p.amountCents]);
@@ -94,7 +114,7 @@ export class SandboxProvider implements PaymentProvider {
     return { raw: Buffer.from(payload), signature: this.s.webhooks.generateTestHeaderString({ payload, secret: config.STRIPE_WEBHOOK_SECRET }), id };
   }
   async report(day: string): Promise<ReportLine[]> {
-    const rows = await this.db.s.q("select * from sandbox_charges where state = 'paid' and paid_at >= $1::date and paid_at < $1::date + 1", [day]);
+    const rows = await this.db.s.q("select * from sandbox_charges where state = 'paid' and method <> 'setup' and paid_at >= $1::date and paid_at < $1::date + 1", [day]);
     return rows.map((c) => ({ externalId: c.charge_id, kind: 'charge' as const, amountCents: c.amount_cents, feeCents: channelFee(c.method === 'stablecoin' ? 'stablecoin' : c.method === 'invoice' ? 'invoice' : 'card', c.amount_cents) }));
   }
 }
