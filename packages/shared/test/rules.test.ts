@@ -89,6 +89,7 @@ describe('chat safety', () => {
     expect(s.looksEnglish('Отвечает на письма')).toBe(false); expect(s.looksEnglish('Replies to customer emails and opens tickets')).toBe(true);
     expect(s.looksEnglish('Dieser Agent beantwortet Ihre E-Mails und erstellt Tickets, aber er sendet nicht ohne Ihre Zustimmung ab.')).toBe(false);
   });
+  it('hides secrets from an agent, but leaves the address it has to answer', () => { expect(s.hideSecrets('From anna@example.com, +1 312 555 0143, card 4242 4242 4242 4242, order 1234567890123, key sk-ant-' + 'x'.repeat(30))).toBe('From anna@example.com, +1 312 555 0143, card [card number], order 1234567890123, key [secret]'); });
   it('redacts logs', () => { expect(s.redact('mail anna@example.com key sk-ant-' + 'x'.repeat(30))).toBe('mail [email] key [secret]'); });
 });
 describe('tax', () => {

@@ -1,5 +1,5 @@
 'use client';
-import { fmtDate, fmtDuration, priceLabel, buyLabel, usd } from '@agentut/shared';
+import { ASKS, buyLabel, fmtDate, fmtDuration, priceLabel, usd } from '@agentut/shared';
 import { A, Access, AgentCard, api, Avatar, Button, ButtonLink, Chip, cn, Cover, Facts, Icon, Markdown, More, Note, Price, Rating, Risk, Stars, TabPanel, Tabs, Tag, TextArea, useAct, useList, useToast } from '@agentut/ui';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -67,7 +67,7 @@ function Details({ a, tab, go, plan }: { a: any; tab: string; go: (t: string) =>
         {a.ai && <p className="text-sm text-muted">This is an AI agent. It can make mistakes, so check important results.</p>}
       </div></TabPanel>}
       {tab === 'access' && <TabPanel id="access"><div className="flex flex-col gap-8">
-        <section><h2 className="mb-3 text-block font-bold">Permissions</h2>{a.permissions.length ? <ul className="divide-y rounded-card border">{a.permissions.map((p: any) => <li key={p.scope} className="p-4 text-sm"><span className="flex flex-wrap items-center gap-2"><b>{p.label}</b><Tag>{p.required ? 'Required' : 'Optional'}</Tag>{p.asks && <Tag tone="warning" icon="hand">Asks every time</Tag>}</span><span className="mt-1 block text-muted">Why: {p.reason}</span></li>)}</ul> : <p className="text-sm">This agent doesn’t need access to your services.</p>}</section>
+        <section><h2 className="mb-3 text-block font-bold">Permissions</h2>{a.permissions.length ? <ul className="divide-y rounded-card border">{a.permissions.map((p: any) => <li key={p.scope} className="p-4 text-sm"><span className="flex flex-wrap items-center gap-2"><b>{p.label}</b><Tag>{p.required ? 'Required' : 'Optional'}</Tag>{p.asks && <Tag tone="warning" icon="hand">{ASKS[p.asks as keyof typeof ASKS]}</Tag>}</span><span className="mt-1 block text-muted">Why: {p.reason}</span></li>)}</ul> : <p className="text-sm">This agent doesn’t need access to your services.</p>}</section>
         {a.category_rule && <Note>{a.category_rule}</Note>}
         <section><h2 className="mb-3 text-block font-bold">Safety</h2><Facts items={[['Risk', <Risk key="r" level={a.security.risk} />], ['Works', a.security.place], ['Models', a.security.models.join(', ') || 'No AI model'], ['Keeps results', `${a.security.retention_days} days, you can choose less`], ['Checked', a.security.checked_at && fmtDate(a.security.checked_at, 'UTC')], ['Can go to', a.network.length ? a.network.map((n: any) => n.host ?? n).join(', ') : 'No other sites'], ['Shares data with', a.security.shared_with.length ? a.security.shared_with.join(', ') : 'Nobody'], ['Longest run', fmtDuration(a.security.max_run_seconds)]]} />{a.security.remote_note && <Note tone="warning" className="mt-4">{a.security.remote_note}</Note>}<div className="mt-4 flex flex-wrap gap-4"><A href="/security">How we check agents</A><ReportButton type="agent" id={a.id} name="this agent" /></div></section>
       </div></TabPanel>}

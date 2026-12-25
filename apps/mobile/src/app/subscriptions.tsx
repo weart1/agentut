@@ -1,0 +1,19 @@
+import { fmtDate, usd } from '@agentut/shared';
+import { useRouter } from 'expo-router';
+import { useState } from 'react';
+import { Linking } from 'react-native';
+import { again, useMine } from '../lib/app';
+import { client } from '../lib/core';
+import { manageUrl } from '../lib/purchase';
+import { AgentLine, NetNote } from '../ui/agent';
+import { Bar, Button, Card, Chip, Empty, Line, Lines, Load, Note, Row, Screen, Sheet, Stack, Status, T, useAct } from '../ui';
+
+const WHY = ['It didn’t do what I need', 'Too expensive', 'I use it rarely', 'I found another one', 'Something else'];
+/** Cancelling takes as many taps as buying. Where the store sells the subscription, only the store can cancel it. */
+export default function Subscriptions() {
+  const q = useMine('/v1/subscriptions'); const [stop, setStop] = useState<any>(null); const [why, setWhy] = useState(''); const { act, busy, error } = useAct(); const router = useRouter(); const both = () => Promise.all([q.mutate(), again('/v1/installations')]);
+  return <Screen back title="Subscriptions" refresh={() => q.mutate()}><NetNote /><Load q={q} empty={(d: any) => !d.items.length && <Empty icon="refresh" title="No subscriptions" action={<Button title="Browse agents" onPress={() => router.push('/explore' as any)} />} />}>{(d: any) => <><Lines><Line title="Spent this month" right={<T v="strong">{usd(d.month_spent_cents ?? 0)}</T>} last={!d.next_charge} />{d.next_charge && <Line title="Next charge" about={fmtDate(d.next_charge.at ?? d.next_charge.date ?? d.next_charge)} right={<T v="strong">{d.next_charge.cents !== undefined ? usd(d.next_charge.cents) : ''}</T>} last />}</Lines>
+    <Stack>{d.items.map((s: any) => { const store = ['app_store', 'google_play'].includes(s.channel); const ends = s.cancel_at_period_end || !s.auto_renew; return <Card key={s.id}><AgentLine x={{ ...s, name: s.agent }} right={<Status of={s.status} />} /><Row style={{ justifyContent: 'space-between' }}><T>{s.plan}</T><T v="strong">{s.price_cents ? `${usd(s.price_cents)} ${s.period === 'year' ? 'a year' : 'a month'}` : 'Free'}</T></Row>{s.runs_limit > 0 && <><Bar part={s.runs_used / s.runs_limit} label={`${s.runs_used} of ${s.runs_limit} runs used`} /><T v="small" c="muted">{s.runs_used} of {s.runs_limit} runs used</T></>}{s.period_end && <T v="small" c={ends ? 'warning' : 'muted'}>{ends ? `Works until ${fmtDate(s.period_end)}` : `Renews ${fmtDate(s.period_end)}`}</T>}
+      {store ? <Button small look="quiet" title="Manage in the store" onPress={() => Linking.openURL(manageUrl())} /> : ends ? (s.cancel_at_period_end && <Button small look="quiet" title="Keep the subscription" busy={busy === s.id} onPress={() => act(s.id, async () => { await client.post(`/v1/subscriptions/${s.id}/resume`); await both(); }, { done: 'It continues' })} />) : ['active', 'trial', 'past_due'].includes(s.status) && <Button small look="quiet" title="Cancel subscription" onPress={() => { setWhy(''); setStop(s); }} />}</Card>; })}</Stack></>}</Load>
+    <Sheet open={!!stop} title={`Cancel ${stop?.agent ?? ''}?`} close={() => setStop(null)}><T>{stop?.period_end ? `It works until ${fmtDate(stop.period_end)}. After that the agent stops and nothing more is charged.` : 'The agent stops and nothing more is charged.'}</T><T v="smallStrong">Why? It is not required</T><Row gap={8} wrap>{WHY.map((x) => <Chip key={x} title={x} on={why === x} onPress={() => setWhy(why === x ? '' : x)} />)}</Row>{error && <Note tone="danger" title={error.message} />}<Button wide look="danger" title="Cancel subscription" busy={busy === 'cancel'} onPress={async () => { if (await act('cancel', async () => { await client.post(`/v1/subscriptions/${stop.id}/cancel`, why ? { reason: why } : {}); await both(); }, { done: 'Cancelled' })) setStop(null); }} /><Button wide look="quiet" title="Keep it" onPress={() => setStop(null)} /></Sheet></Screen>;
+}

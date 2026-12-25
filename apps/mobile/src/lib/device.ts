@@ -15,7 +15,7 @@ import { Asset, AssetField, getPermissionsAsync as photosNow, MediaType, Query, 
 import * as Notifications from 'expo-notifications';
 import * as Secure from 'expo-secure-store';
 import { ExpoSpeechRecognitionModule as Speech } from 'expo-speech-recognition';
-import { Platform } from 'react-native';
+import { Platform, PermissionsAndroid } from 'react-native';
 import { PhoneCare } from '../../modules/phone-care';
 import type { App, Person, Photo, Video } from './care';
 import type { DeviceInfo } from './client';
@@ -72,8 +72,10 @@ export const lookAtMe = async (why: string) => !(await deviceKey.possible()) || 
 const NO: SystemAnswer = { granted: false, canAskAgain: false, status: 'denied' };
 const plain = (r: any): SystemAnswer => ({ granted: !!r.granted, canAskAgain: r.canAskAgain, status: r.status, accessPrivileges: r.accessPrivileges });
 const usage = async (): Promise<SystemAnswer> => ({ granted: !!(await PhoneCare?.hasUsage()), canAskAgain: false, status: 'denied' });
-const NOW: Record<AccessId, () => Promise<SystemAnswer>> = { notifications: async () => plain(await Notifications.getPermissionsAsync()), calendar: async () => plain(await Calendar.getCalendarPermissions()), photos: async () => plain(await photosNow(false, ['photo', 'video'])), contacts: async () => plain(await contactsNow()), microphone: async () => plain(await Speech.getPermissionsAsync()), camera: async () => plain(await ImagePicker.getCameraPermissionsAsync()), usage };
-const ASK: Record<AccessId, () => Promise<SystemAnswer>> = { notifications: async () => plain(await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } })), calendar: async () => plain(await Calendar.requestCalendarPermissions()), photos: async () => plain(await photosAsk(false, ['photo', 'video'])), contacts: async () => plain(await contactsAsk()), microphone: async () => plain(await Speech.requestPermissionsAsync()), camera: async () => plain(await ImagePicker.requestCameraPermissionsAsync()), usage: async () => { await PhoneCare?.openUsageSettings(); return usage(); } };
+/** The library asks Android for reading and writing together. Agentut only reads, so writing is not in the manifest and reading is asked for directly. */
+const READ_CALENDAR = 'android.permission.READ_CALENDAR' as const; const droid = (granted: boolean, canAskAgain = true): SystemAnswer => ({ granted, canAskAgain, status: granted ? 'granted' : 'undetermined' });
+const NOW: Record<AccessId, () => Promise<SystemAnswer>> = { notifications: async () => plain(await Notifications.getPermissionsAsync()), calendar: async () => (system === 'android' ? droid(await PermissionsAndroid.check(READ_CALENDAR)) : plain(await Calendar.getCalendarPermissions())), photos: async () => plain(await photosNow(false, ['photo', 'video'])), contacts: async () => plain(await contactsNow()), microphone: async () => plain(await Speech.getPermissionsAsync()), camera: async () => plain(await ImagePicker.getCameraPermissionsAsync()), usage };
+const ASK: Record<AccessId, () => Promise<SystemAnswer>> = { notifications: async () => plain(await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } })), calendar: async () => { if (system !== 'android') return plain(await Calendar.requestCalendarPermissions()); const r = await PermissionsAndroid.request(READ_CALENDAR); return droid(r === 'granted', r !== 'never_ask_again'); }, photos: async () => plain(await photosAsk(false, ['photo', 'video'])), contacts: async () => plain(await contactsAsk()), microphone: async () => plain(await Speech.requestPermissionsAsync()), camera: async () => plain(await ImagePicker.requestCameraPermissionsAsync()), usage: async () => { await PhoneCare?.openUsageSettings(); return usage(); } };
 export const accessNow = (id: AccessId) => NOW[id]().catch(() => NO); export const accessAsk = (id: AccessId) => ASK[id]().catch(() => NO);
 export const openSettings = (id?: AccessId) => (id === 'usage' ? PhoneCare?.openUsageSettings() ?? Linking.openSettings() : Linking.openSettings());
 

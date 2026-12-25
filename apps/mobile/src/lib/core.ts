@@ -22,6 +22,7 @@ function setNet(online: boolean, at: number | null = null) { const next = online
 
 /** Results that stay on the phone for a trip without a connection. Money, security and catalog pages are not kept. */
 const KEEP = [/^\/v1\/me$/, /^\/v1\/installations(\/[\w-]+)?$/, /^\/v1\/runs(\?.*|\/[\w-]+)?$/, /^\/v1\/approvals/, /^\/v1\/conversations/, /^\/v1\/access$/];
+export const savedCopy = <T = any>(path: string) => store.get<T>(nameOf(path));
 const nameOf = (p: string) => p.replace(/^\/v1\//, '').replace(/[^\w-]/g, '_').slice(0, 120);
 export async function load<T = any>(path: string): Promise<T> {
   const keep = KEEP.some((r) => r.test(path));

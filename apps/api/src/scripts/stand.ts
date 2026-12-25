@@ -1,3 +1,4 @@
+import { withoutAccount } from '@agentut/shared';
 import type { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
@@ -49,8 +50,8 @@ export class Stand {
   async buy(p: Person, planId: string, o: Record<string, unknown> = {}) { const { card, ...rest } = o as any; const order = await p.post('/v1/orders', { plan_id: planId, start_now: true, ...rest }); const done = async (session: string | null) => { let o = await p.get(`/v1/orders/${order.id}`); if (o.license_id && o.status === 'paid') { await p.post('/v1/installations', { license_id: o.license_id }); o = await p.get(`/v1/orders/${order.id}`); } return { order: o, session }; }; if (order.status === 'paid') return done(null); const c = await p.post('/v1/checkout/card', { order_id: order.id }); const session = String(c.checkout_url).split('/').at(-1)!; await p.post(`/v1/sandbox-pay/${session}`, { action: 'pay', ...(card ? { card } : {}) }); await this.work(); return done(session); }
   /** Connects made-up services, allows everything the agent asks for and finishes the setup. */
   async ready(p: Person, installationId: string) {
-    const i = await p.get(`/v1/installations/${installationId}`); const scopes = i.grants.filter((g: any) => g.scope !== 'knowledge.read').map((g: any) => g.scope); let connection_id: string | undefined; if (scopes.length) connection_id = (await this.db.s.insert('connections', { user_id: p.id, provider: 'practice', account: 'Practice data', scopes, status: 'active' })).id;
-    if (i.grants.length) await p.put(`/v1/installations/${installationId}/grants`, { grants: i.grants.map((g: any) => ({ scope: g.scope, allow: true, ...(g.scope === 'knowledge.read' ? {} : { connection_id }) })) }); await p.post(`/v1/installations/${installationId}/ready`); return i;
+    const i = await p.get(`/v1/installations/${installationId}`); const scopes = i.grants.filter((g: any) => !withoutAccount(g.service)).map((g: any) => g.scope); let connection_id: string | undefined; if (scopes.length) connection_id = (await this.db.s.insert('connections', { user_id: p.id, provider: 'practice', account: 'Practice data', scopes, status: 'active' })).id;
+    if (i.grants.length) await p.put(`/v1/installations/${installationId}/grants`, { grants: i.grants.map((g: any) => ({ scope: g.scope, allow: true, ...(withoutAccount(g.service) ? {} : { connection_id }) })) }); await p.post(`/v1/installations/${installationId}/ready`); return i;
   }
   async run(p: Person, installationId: string, task: string, more: Record<string, unknown> = {}) { const r = await p.post('/v1/runs', { installation_id: installationId, task, ...more }); await this.work(['run.execute']); return p.get(`/v1/runs/${r.id}`); }
 }

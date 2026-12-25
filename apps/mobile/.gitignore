@@ -1,0 +1,12 @@
+dist/
+dist-native/
+.expo/
+# made by "expo prebuild" from app.config.ts
+/ios/
+/android/
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+google-services.json
+GoogleService-Info.plist

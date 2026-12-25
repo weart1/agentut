@@ -1,14 +1,13 @@
-import { fmtDate, usd, withoutAccount } from '@agentut/shared';
+import { ASKS, fmtDate, usd, withoutAccount } from '@agentut/shared';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Linking, ScrollView } from 'react-native';
 import { again, useApi, useNet, useSession } from '../../lib/app';
 import { client } from '../../lib/core';
-import { calendarText, accessNow } from '../../lib/device';
+import { accessNow } from '../../lib/device';
 import { manageUrl } from '../../lib/purchase';
-import { b64 } from '../../lib/store';
-import { AgentLine, NetNote, RunCard, startTask } from '../../ui/agent';
-import { usedNow, useAccess } from '../../ui/access';
+import { AgentLine, NetNote, phoneFiles, RunCard, startTask } from '../../ui/agent';
+import { useAccess } from '../../ui/access';
 import { Compose, Problem } from '../../ui/compose';
 import { Block, Button, Chip, Empty, Field, IconButton, Line, Lines, Load, Note, Row, S, Screen, Sheet, Stack, Status, Switch, T, useAct, useOver } from '../../ui';
 
@@ -17,7 +16,7 @@ export default function My() {
   const { id } = useLocalSearchParams<{ id: string }>(); const q = useApi(`/v1/installations/${id}`); const runs = useApi(`/v1/runs?installation_id=${id}&text=1&limit=15`); const [tab, setTab] = useState<'chat' | 'access' | 'more'>('chat'); const [pay, setPay] = useState<{ text: string; files: any[] } | null>(null); const { act, busy, error } = useAct(); const router = useRouter(); const need = useAccess(); const { toast } = useOver(); const x = q.data;
   /** The first useful result is the moment to ask about notifications, not the start of the app. */
   const send = (text: string, files: any[], credits = false) => act('send', async () => {
-    const more = [...files]; if (x.grants.some((g: any) => g.scope === 'device.calendar' && g.allowed) && (await accessNow('calendar')).granted) { const t = await calendarText().catch(() => null); if (t) { more.push({ name: 'Calendar of this phone.txt', content_base64: b64(new TextEncoder().encode(t)) }); void usedNow('calendar'); } }
+    const more = [...files, ...(await phoneFiles(x).catch(() => []))];
     setPay({ text, files }); const r = await startTask(x, text || 'Look at what I sent and tell me what matters', more, credits); setPay(null); await runs.mutate(); if (!r.sent) toast('No connection. The task waits and goes by itself'); else if (runs.data?.items.some((y: any) => y.status === 'succeeded') && (await accessNow('notifications')).status === 'undetermined') need('notifications', () => void import('../../lib/push').then((p) => p.registerPush()));
   }, { quiet: true });
   if (!x) return <Screen back title=" "><Load q={q}>{() => null}</Load></Screen>;
@@ -32,7 +31,7 @@ export default function My() {
 function Access({ x, reload }: { x: any; reload: () => Promise<any> }) {
   const { act, busy } = useAct(); const net = useNet(); const router = useRouter(); const set = (g: any, allow: boolean) => act(g.scope, async () => { if (allow && !g.connection && !withoutAccount(g.service)) { router.push(`/setup/${x.id}` as any); return; } await client.put(`/v1/installations/${x.id}/grants`, { grants: [{ scope: g.scope, allow, ...(allow && g.connection ? { connection_id: g.connection.id } : {}) }] }); await reload(); await again('/v1/access'); }, { done: allow ? 'Allowed' : 'Switched off. It stops within a minute' });
   if (!x.grants.length) return <Empty icon="lock" title="This agent has no access" about="It works only with what you write to it." />;
-  return <><Lines>{x.grants.map((g: any) => <Switch key={g.scope} label={g.label} about={[g.reason, g.connection ? `${g.connection.name}, ${g.connection.account}` : null, g.asks ? 'Asks you every time' : null].filter(Boolean).join('. ')} value={g.allowed} disabled={busy === g.scope || !net.online} onChange={(v) => set(g, v)} />)}</Lines>{!net.online && <T v="small" c="muted">Access can’t be changed without a connection.</T>}<Note tone="warningBg" title="Asks you first">{x.access.asksFirst}</Note><T v="small" c="muted">Never: {x.access.never}</T></>;
+  return <><Lines>{x.grants.map((g: any) => <Switch key={g.scope} label={g.label} about={[g.reason, g.connection ? `${g.connection.name}, ${g.connection.account}` : null, g.asks ? ASKS[g.asks as keyof typeof ASKS] : null].filter(Boolean).join('. ')} value={g.allowed} disabled={busy === g.scope || !net.online} onChange={(v) => set(g, v)} />)}</Lines>{!net.online && <T v="small" c="muted">Access can’t be changed without a connection.</T>}<Note tone="warningBg" title="Asks you first">{x.access.asksFirst}</Note><T v="small" c="muted">Never: {x.access.never}</T></>;
 }
 function More({ x, reload }: { x: any; reload: () => Promise<any> }) {
   const [own, setOwn] = useState(x.own_instructions ?? ''); const [gone, setGone] = useState(false); const { act, busy, error } = useAct(); const { ask } = useOver(); const router = useRouter(); const { site } = useSession(); const sub = useApi('/v1/subscriptions').data?.items.find((s: any) => s.id === x.license_id); const store = sub && ['app_store', 'google_play'].includes(sub.channel);

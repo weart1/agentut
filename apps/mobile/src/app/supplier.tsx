@@ -1,0 +1,40 @@
+import { fmtDate, usd } from '@agentut/shared';
+import { useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { View } from 'react-native';
+import { useMe, useMine, useSession } from '../lib/app';
+import { client } from '../lib/core';
+import { lookAtMe } from '../lib/device';
+import { NetNote, Rating } from '../ui/agent';
+import { AgentLine } from '../ui/agent';
+import { Block, Button, C, Card, Chip, Empty, Field, Icon, Line, Lines, Load, Note, Row, Screen, Sheet, Stack, Status, statusName, T, useAct } from '../ui';
+import { TalkList } from './(tabs)/messages';
+
+/** The phone part of a supplier: what needs attention, answers to buyers, the wallet. The wallet opens only after a look at the face. */
+export default function Supplier() {
+  const p = useLocalSearchParams<{ id: string }>(); const me = useMe(); const s = me?.suppliers.find((x) => x.id === p.id) ?? me?.suppliers[0]; const [tab, setTab] = useState('home'); const { site } = useSession(); const { act } = useAct(); const [ready, setReady] = useState(false);
+  useEffect(() => { if (s) { client.supplier = s.id; setReady(true); } return () => { client.supplier = null; }; }, [s?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!s || !ready) return <Screen back title="Supplier">{me && !s ? <Empty icon="store" title="You have no supplier profile" action={<Button title="Become a supplier" onPress={() => act('site', () => site('/supplier/new'))} />} /> : null}</Screen>;
+  return <Screen back title={s.name} top={<Row gap={8} style={{ paddingHorizontal: 16 }}>{[['home', 'Overview'], ['talk', 'Replies'], ['money', 'Wallet']].filter(([v]) => v !== 'money' || ['owner', 'admin', 'finance'].includes(s.role)).map(([v, t]) => <Chip key={v} title={t!} on={tab === v} onPress={() => setTab(v!)} />)}</Row>}><NetNote />{tab === 'home' && <Home go={setTab} />}{tab === 'talk' && <Replies />}{tab === 'money' && <Wallet />}<Lines><Line icon="external" title="Open the supplier cabinet" about="Agents, versions, prices and analytics" onPress={() => act('site', () => site('/supplier'))} last /></Lines></Screen>;
+}
+const Num = ({ title, value, about }: { title: string; value: string; about?: string }) => <View style={{ flexBasis: '46%', flexGrow: 1, backgroundColor: C.panel, borderRadius: 16, padding: 16, gap: 4 }}><T v="small" c="muted">{title}</T><T v="price">{value}</T>{about && <T v="caption" c="muted">{about}</T>}</View>;
+function Home({ go }: { go: (t: string) => void }) {
+  const q = useMine('/v1/supplier/overview'); const { site } = useSession(); const { act } = useAct(); const open = (to: string) => () => act('site', () => site(to));
+  return <Load q={q}>{(d: any) => { const wait: [number, string, string, string, () => unknown][] = [[d.waiting_chats, 'chat', 'Conversations wait for you', d.chat_due_at ? `Answer before ${fmtDate(d.chat_due_at)}` : '', () => go('talk')], [d.cases, 'scale', 'Open disputes', d.case_due_at ? `Answer before ${fmtDate(d.case_due_at)}` : '', open('/supplier/cases')], [d.fixes, 'edit', 'Versions to fix after the review', '', open('/supplier/agents')], [d.errors, 'warn', 'Tasks ended with an error', 'In the last days', open('/supplier/agents')]]; const now = wait.filter((x) => x[0] > 0); return <>
+    <Block title="Needs attention">{now.length ? <Lines>{now.map(([n, icon, t, about, f], i) => <Line key={t} icon={icon} title={`${t}: ${n}`} about={about || null} onPress={f} last={i === now.length - 1} />)}</Lines> : <Row><Icon name="ok" color={C.success} /><T>Everything is answered</T></Row>}</Block>
+    <Block title="Last 30 days"><Row gap={12} wrap><Num title="Sales" value={String(d.now.sales)} about={`${d.before.sales} before`} /><Num title="Your income" value={usd(d.now.income_cents)} about={`${usd(d.before.income_cents)} before`} /><Num title="Subscriptions" value={String(d.now.subscriptions)} /><Num title="Tasks done" value={d.now.ok_rate === null ? 'No data' : `${Math.round(d.now.ok_rate * 100)}%`} /></Row></Block>
+    <Block title="Agents"><Stack>{d.agents.map((a: any) => <Card key={a.id}><AgentLine x={a} right={<Status of={a.status} />} /><Row style={{ justifyContent: 'space-between' }}><Rating value={a.rating} count={a.reviews_count} /><T v="small">{usd(a.income)} in 30 days</T></Row></Card>)}</Stack></Block></>; }}</Load>;
+}
+function Replies() {
+  const q = useMine('/v1/supplier/reviews?limit=30'); const [on, setOn] = useState<any>(null); const [text, setText] = useState(''); const { act, busy, error } = useAct();
+  return <><Block title="Conversations"><TalkList side="supplier" /></Block><Block title="Reviews without an answer"><Load q={q} empty={(d: any) => !d.items.some((r: any) => !r.reply) && <T c="muted">All reviews are answered.</T>}>{(d: any) => <Stack>{d.items.filter((r: any) => !r.reply).slice(0, 10).map((r: any) => <Card key={r.id}><Row style={{ justifyContent: 'space-between' }}><T v="strong">{r.author}</T><Rating value={r.rating} count={0} /></Row><T v="small" c="muted">{r.agent}, {fmtDate(r.created_at)}</T>{r.body && <T>{r.body}</T>}<Button small look="soft" title="Answer" onPress={() => { setText(''); setOn(r); }} /></Card>)}</Stack>}</Load></Block>
+    <Sheet open={!!on} title="Answer in public" close={() => setOn(null)}><T c="muted">{on?.body}</T><Field label="Your answer" multiline value={text} onChangeText={setText} maxLength={2000} help="Everyone sees it under the review" />{error && <Note tone="danger" title={error.message} />}<Button wide title="Publish" busy={busy === 'go'} disabled={text.trim().length < 2} onPress={async () => { if (await act('go', async () => { await client.post(`/v1/supplier/reviews/${on.id}/reply`, { reply: text.trim() }); await q.mutate(); }, { done: 'Published', quiet: true })) setOn(null); }} /></Sheet></>;
+}
+function Wallet() {
+  const [seen, setSeen] = useState(false); const q = useMine(seen ? '/v1/supplier/balance' : null); const { act, busy, error } = useAct(); const { site } = useSession();
+  if (!seen) return <Empty icon="lock" title="The wallet is closed" about="We check that the phone is in your hands." action={<Button title="Open" busy={busy === 'look'} onPress={() => act('look', async () => { if (await lookAtMe('Open the wallet')) setSeen(true); })} />} />;
+  return <Load q={q}>{(d: any) => { const can = d.available >= d.minimum_cents && !d.blockers.length && !d.paused_until; return <><Card tone="accent"><T v="small">Ready to withdraw</T><T v="promo">{usd(d.available)}</T><T v="small">Waiting {usd(d.pending)}{d.next_release_at ? `, next part ${fmtDate(d.next_release_at)}` : ''}</T>{d.frozen > 0 && <T v="small" c="warning">Held because of disputes {usd(d.frozen)}</T>}{d.debt > 0 && <T v="small" c="danger">Debt after returns {usd(d.debt)}</T>}</Card>
+    {d.paused_until && <Note tone="warningBg" title={`Payouts are paused until ${fmtDate(d.paused_until)}`}>The bank details changed less than 72 hours ago. It wasn’t you? Write to support now.</Note>}{d.blockers.map((b: any) => <Note key={b.id ?? b} tone="warningBg" title={b.title ?? b.text ?? String(b)} action={<Button small look="quiet" title="Open on the site" onPress={() => act('site', () => site('/supplier/wallet'))} />} />)}{error && <Note tone="danger" title={error.message} />}
+    <Button wide title={`Withdraw ${usd(d.available)}`} busy={busy === 'out'} disabled={!can} onPress={() => act('out', async () => { await client.post('/v1/supplier/payouts', { amount_cents: d.available }); await q.mutate(); }, { done: 'The payout is on its way' })} /><T v="small" c="muted">{d.bank_last4 ? `To the bank account that ends in ${d.bank_last4}. ` : ''}The smallest payout is {usd(d.minimum_cents)}. Agentut keeps {d.commission.bps / 100}% of a sale.</T>
+    <Block title="Payouts">{d.payouts.length ? <Lines>{d.payouts.map((x: any, i: number) => <Line key={x.id} title={usd(x.amount_cents)} about={`${fmtDate(x.created_at)}, ${statusName(x.status).toLowerCase()}${x.error ?? x.hold_reason ? `. ${x.error ?? x.hold_reason}` : ''}`} last={i === d.payouts.length - 1} />)}</Lines> : <T c="muted">No payouts yet.</T>}</Block></>; }}</Load>;
+}

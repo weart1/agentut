@@ -1,12 +1,12 @@
 'use client';
-import { SCOPE_MAP } from '@agentut/shared';
+import { ASKS, SCOPE_MAP } from '@agentut/shared';
 import { cn, Icon, Input, Select, Switch, Tag, TextArea } from '@agentut/ui';
 
 const SERVICE: Record<string, string> = { mail: 'mail', calendar: 'calendar', files: 'folder', chat: 'chat', crm: 'people', shop: 'store', code: 'code', social: 'megaphone', webhook: 'plug', knowledge: 'book', web: 'globe', accounting: 'receipt', local: 'laptop' };
 export const scopeIcon = (service: string) => SERVICE[service] ?? 'key';
 /** The list of rights: what, why, needed or not, and a switch. */
 export function Rights({ grants, value, onChange, disabled }: { grants: any[]; value: Record<string, boolean>; onChange: (scope: string, on: boolean) => void; disabled?: boolean }) {
-  return <ul className="divide-y rounded-card border">{grants.map((g) => <li key={g.scope} className="flex items-start gap-3 p-4"><Icon name={scopeIcon(g.service)} size={20} className="mt-3 text-brand max-sm:hidden" /><div className="min-w-0 flex-1 py-2"><p className="flex flex-wrap items-center gap-2 font-medium">{g.label}{g.required ? <Tag>Required</Tag> : <Tag tone="white" className="border">Optional</Tag>}{g.asks && <Tag tone="warning" icon="hand">Asks first</Tag>}</p><p className="mt-0.5 text-sm text-muted">{g.reason}</p>{g.required && !value[g.scope] && <p className="mt-1 text-sm text-warning">Without this the agent can’t do its work.</p>}</div><Switch hidden label={g.label} on={!!value[g.scope]} disabled={disabled} onChange={(v) => onChange(g.scope, v)} /></li>)}</ul>;
+  return <ul className="divide-y rounded-card border">{grants.map((g) => <li key={g.scope} className="flex items-start gap-3 p-4"><Icon name={scopeIcon(g.service)} size={20} className="mt-3 text-brand max-sm:hidden" /><div className="min-w-0 flex-1 py-2"><p className="flex flex-wrap items-center gap-2 font-medium">{g.label}{g.required ? <Tag>Required</Tag> : <Tag tone="white" className="border">Optional</Tag>}{g.asks && <Tag tone="warning" icon="hand">{ASKS[g.asks as keyof typeof ASKS]}</Tag>}</p><p className="mt-0.5 text-sm text-muted">{g.reason}</p>{g.required && !value[g.scope] && <p className="mt-1 text-sm text-warning">Without this the agent can’t do its work.</p>}</div><Switch hidden label={g.label} on={!!value[g.scope]} disabled={disabled} onChange={(v) => onChange(g.scope, v)} /></li>)}</ul>;
 }
 /** Fields of the agent. The supplier may lock some of them. */
 export function SettingsFields({ defs, value, onChange, errors = {} }: { defs: any[]; value: Record<string, any>; onChange: (k: string, v: any) => void; errors?: Record<string, string> }) {

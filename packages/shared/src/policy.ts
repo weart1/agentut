@@ -45,3 +45,6 @@ export const mayRemember = (kind: ActionKind): 'recipient' | 'tool' | null => {
   const p = CONFIRMATION[kind].preapprove;
   return p === 'known_recipient' ? 'recipient' : p === 'yes' ? 'tool' : null;
 };
+/** What a person is told before giving a right: every time, or only the first one (changing a record). */
+export const asksHow = (kind: ActionKind, always = false): 'every_time' | 'first_time' | null => { const r = CONFIRMATION[kind].b2c; return always || r === 'always' ? 'every_time' : r === 'first_time' ? 'first_time' : r === 'never' ? null : 'every_time'; };
+export const ASKS = { every_time: 'Asks every time', first_time: 'Asks the first time' } as const;

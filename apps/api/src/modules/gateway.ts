@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { decideAction, practiceTool, redact, RUN_CAPS, SCOPE_MAP, TOOL_MAP, type Manifest, type ModelRequest, type Region } from '@agentut/shared';
+import { decideAction, hideSecrets, practiceTool, RUN_CAPS, SCOPE_MAP, TOOL_MAP, type Manifest, type ModelRequest, type Region } from '@agentut/shared';
 import { Audit } from '../core/audit.js';
 import { Clock, DAY } from '../core/clock.js';
 import { ContentStore } from '../core/content.js';
@@ -26,7 +26,7 @@ export interface Rc {
 }
 const MAX_RESULT = 60_000;
 /** Instructions hidden from people have no reason to reach the model. */
-export const cleanText = (v: any): any => (typeof v === 'string' ? redact(v.replace(/<!--[\s\S]*?-->/g, ' ').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')) : Array.isArray(v) ? v.map(cleanText) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cleanText(x)])) : v);
+export const cleanText = (v: any): any => (typeof v === 'string' ? hideSecrets(v.replace(/<!--[\s\S]*?-->/g, ' ').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')) : Array.isArray(v) ? v.map(cleanText) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cleanText(x)])) : v);
 const trim = (v: any): any => { const s = JSON.stringify(v ?? null); return s.length <= MAX_RESULT ? v : { truncated: true, text: s.slice(0, MAX_RESULT) }; };
 
 /**

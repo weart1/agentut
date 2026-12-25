@@ -1,6 +1,6 @@
 import { Controller, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { Request } from 'express';
-import { accessSummary, AWARDS, CATEGORIES, CATEGORY_MAP, CONNECTOR_MAP, CONNECTORS, CONFIRMATION, COUNTRY_MAP, regionOf, SCOPE_MAP, type Manifest } from '@agentut/shared';
+import { accessSummary, asksHow, AWARDS, CATEGORIES, CATEGORY_MAP, CONNECTOR_MAP, CONNECTORS, COUNTRY_MAP, regionOf, SCOPE_MAP, type Manifest } from '@agentut/shared';
 import { z } from 'zod';
 import { Api, page, uuid } from '../core/api.js';
 import { Audit } from '../core/audit.js';
@@ -146,7 +146,7 @@ export class Catalog implements OnModuleInit {
   /** Seller details a European buyer must see before paying (EU-3). */
   trader(s: any) { return { name: s.legal_name ?? s.supplier_name ?? s.name, kind: s.supplier_kind ?? s.kind, trader: s.trader, country: COUNTRY_MAP.get(s.supplier_country ?? s.country)?.name ?? s.supplier_country ?? s.country, ...(s.trader ? { address: s.address, phone: s.phone, email: s.contact_email, registration_no: s.registration_no } : {}) }; }
   permissions(m: Manifest) {
-    return m.permissions.map((p) => { const s = SCOPE_MAP.get(p.scope)!; const r = CONFIRMATION[s.kind]; return { scope: s.scope, service: s.service, kind: s.kind, label: s.label, reason: p.reason, required: p.required, asks_every_time: p.confirm === 'always' || r.b2c === 'always', asks: r.b2c !== 'never' }; });
+    return m.permissions.map((p) => { const s = SCOPE_MAP.get(p.scope)!; return { scope: s.scope, service: s.service, kind: s.kind, label: s.label, reason: p.reason, required: p.required, asks: asksHow(s.kind, p.confirm === 'always') }; });
   }
 
   async categories() {

@@ -217,7 +217,7 @@ export class AuthController {
   }
 
   @Api({ m: 'POST', path: '/v1/auth/device-key', access: 'user', summary: 'Keep the public key of this device. The private key stays behind Face ID, a fingerprint or a code', body: z.strictObject({ public_key: z.string().regex(/^[A-Za-z0-9+/_-]{43}=?$/, 'An Ed25519 key in base64') }) })
-  async deviceKey(@C() ctx: Ctx, @In() i: any) { this.fresh(ctx); if (ctx.platform === 'web') throw bad('not_available', 'Only the apps keep a key of the device'); const key = Buffer.from(i.body.public_key, 'base64url'); await this.db.s.q('update sessions set device_key = $2 where id = $1', [ctx.sessionId, key]); await this.audit.log(ctx, { action: 'account.device_key', object: ['session', ctx.sessionId!] }); return { ok: true }; }
+  async deviceKey(@C() ctx: Ctx, @In() i: any) { this.fresh(ctx); if (ctx.platform === 'web') throw bad('not_available', 'Only the apps keep a key of the device'); const key = Buffer.from(i.body.public_key, 'base64url'); await this.db.s.q('update sessions set device_key = $2, reauth_at = null where id = $1', [ctx.sessionId, key]); await this.audit.log(ctx, { action: 'account.device_key', object: ['session', ctx.sessionId!] }); return { ok: true }; }
 
   // ---- an app opens a page of the site for the same person: a service to connect, a payment, the full cabinet ----
   @Api({ m: 'POST', path: '/v1/auth/browser/start', access: 'user', limit: 30, summary: 'Open a page of the site from the app without signing in again', body: z.strictObject({ next: z.string().max(300) }) })

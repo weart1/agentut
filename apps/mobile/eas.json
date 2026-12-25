@@ -1,0 +1,10 @@
+{
+  "cli": { "version": ">=16.0.0", "appVersionSource": "remote" },
+  "build": {
+    "base": { "node": "22.12.0", "autoIncrement": true, "env": { "AGENTUT_WEB": "https://agentut.com", "AGENTUT_API": "https://api.agentut.com" } },
+    "development": { "extends": "base", "developmentClient": true, "distribution": "internal", "autoIncrement": false, "env": { "AGENTUT_WEB": "http://localhost:3000", "AGENTUT_API": "http://localhost:4000", "AGENTUT_BUILD": "development" } },
+    "preview": { "extends": "base", "distribution": "internal", "android": { "buildType": "apk" }, "env": { "AGENTUT_BUILD": "preview" } },
+    "production": { "extends": "base", "android": { "buildType": "app-bundle" } }
+  },
+  "submit": { "production": { "android": { "track": "internal", "releaseStatus": "draft" }, "ios": {} } }
+}

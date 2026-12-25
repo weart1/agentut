@@ -3,13 +3,13 @@ import { COUNTRIES } from '@agentut/shared';
 import { A, api, Button, Check, deviceId, deviceInfo, Icon, Input, Note, Select, useAct, useApi } from '@agentut/ui';
 import { startAuthentication } from '@simplewebauthn/browser';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { safeNext } from '@/lib/me';
 
 const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return 'America/New_York'; } };
 /** B-14. The page says the same for a known and an unknown address. */
-export function SignIn({ next, ticket: given, error: from, fresh, referrer, email: known }: { next?: string; ticket?: string; error?: string; fresh?: boolean; referrer?: string; email?: string }) {
-  const [step, setStep] = useState<'email' | 'code' | 'mfa' | 'sso'>(given ? 'mfa' : 'email'); const [email, setEmail] = useState(known ?? ''); const [code, setCode] = useState(''); const [ticket, setTicket] = useState(given ?? ''); const [dev, setDev] = useState<string | null>(null); const [country, setCountry] = useState('US'); const [adult, setAdult] = useState(false); const [wait, setWait] = useState(0);
+export function SignIn({ next, ticket: given, error: from, fresh, referrer, email: known, by }: { next?: string; ticket?: string; error?: string; fresh?: boolean; referrer?: string; email?: string; /** The way chosen in an app: the page does not ask again. */ by?: string }) {
+  const [step, setStep] = useState<'email' | 'code' | 'mfa' | 'sso'>(given ? 'mfa' : by === 'sso' ? 'sso' : 'email'); const [email, setEmail] = useState(known ?? ''); const [code, setCode] = useState(''); const [ticket, setTicket] = useState(given ?? ''); const [dev, setDev] = useState<string | null>(null); const [country, setCountry] = useState('US'); const [adult, setAdult] = useState(false); const [wait, setWait] = useState(0);
   const methods = useApi('/v1/auth/methods'); const { act, busy, error, setError } = useAct(); const router = useRouter(); const to = safeNext(next);
   useEffect(() => { if (!wait) return; const t = setTimeout(() => setWait(wait - 1), 1000); return () => clearTimeout(t); }, [wait]);
   // A full load is needed: the server then knows who is signed in.
@@ -19,6 +19,7 @@ export function SignIn({ next, ticket: given, error: from, fresh, referrer, emai
   const mfa = () => act('mfa', async () => enter(await api.post('/v1/auth/mfa', { ticket, code: code.trim() })), { quiet: true });
   const key = () => act('key', async () => { const o = await api.post('/v1/auth/passkey/options'); let response; try { response = await startAuthentication({ optionsJSON: o.options }); } catch { throw new Error('The passkey was not used. Try again or sign in with email'); } enter(await api.post('/v1/auth/passkey/verify', { id: o.id, response, device: deviceInfo() })); }, { quiet: true });
   const go = (p: string) => location.assign(`/api/v1/auth/oauth/${p}/start?device_id=${deviceId()}&next=${encodeURIComponent(to)}`); const back = () => { setStep('email'); setError(null); setCode(''); }; const m = methods.data;
+  const started = useRef(false); useEffect(() => { if (started.current || from || !m || (by !== 'apple' && by !== 'google') || !m[by]) return; started.current = true; go(by); }, [m, by, from]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-5">
       <h1 className="text-title font-bold">{step === 'code' ? 'Check your email' : step === 'mfa' ? 'Second step' : step === 'sso' ? 'Sign in with your company' : fresh ? 'Create an account' : 'Sign in'}</h1>

@@ -27,6 +27,9 @@ const own = (c: any) => `chat:${c.id}`;
 /** 24 working hours: Saturday and Sunday do not count. */
 export function replyDue(from: Date): Date { let left = CHAT_LIMITS.replyHours * HOUR; let at = from.getTime(); while (left > 0) { const d = new Date(at); const end = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1); if (d.getUTCDay() === 0 || d.getUTCDay() === 6) { at = end; continue; } const step = Math.min(left, end - at); at += step; left -= step; } return new Date(at); }
 
+/** Apps send the address of the API itself as the origin. A page of another site can't do that, so its connection is refused. */
+const fromHere = (o?: string) => !o || allowedOrigins().has(o) || o === new URL(config.API_URL).origin || (config.NODE_ENV !== 'production' && /^http:\/\/localhost:\d+$/.test(o));
+
 @Injectable()
 export class Chat implements OnModuleInit {
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: 16_384 });
@@ -108,7 +111,7 @@ export class Chat implements OnModuleInit {
   async upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     const no = (code: number) => { socket.end(`HTTP/1.1 ${code} ${code === 401 ? 'Unauthorized' : 'Forbidden'}\r\nconnection: close\r\n\r\n`); };
     try {
-      const u = new URL(req.url ?? '/', 'http://x'); if (u.pathname !== '/v1/ws') return no(403); if (req.headers.origin && !allowedOrigins().has(req.headers.origin)) return no(403); const raw = u.searchParams.get('ticket') ?? ''; const row = raw ? await this.db.s.one('delete from short_state where key = $1 returning value', [`ws:${sha256(raw)}`]) : null; if (!row || row.value.until < this.clock.ms()) return no(401);
+      const u = new URL(req.url ?? '/', 'http://x'); if (u.pathname !== '/v1/ws') return no(403); if (!fromHere(req.headers.origin)) return no(403); const raw = u.searchParams.get('ticket') ?? ''; const row = raw ? await this.db.s.one('delete from short_state where key = $1 returning value', [`ws:${sha256(raw)}`]) : null; if (!row || row.value.until < this.clock.ms()) return no(401);
       const ctx = await this.sessions.bySession(row.value.user, row.value.sid); if (!ctx) return no(401); this.wss.handleUpgrade(req, socket, head, (ws) => this.connected(ws, ctx));
     } catch { no(403); }
   }

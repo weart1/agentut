@@ -3,7 +3,9 @@ import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { client, sendOrWait } from '../lib/core';
+import { client, sendOrWait, store } from '../lib/core';
+import { accessNow, calendarText } from '../lib/device';
+import { b64 } from '../lib/store';
 import { again, useEvents, useNet, useApi } from '../lib/app';
 import { Button, C, Card, Cover, Icon, Note, R, Row, Stack, Status, T, Tag, useAct } from './index';
 import { Markdown } from './markdown';
@@ -37,3 +39,5 @@ export function RunCard({ id, given, full }: { id: string; given?: any; full?: b
 export async function startTask(x: { id: string; name: string }, task: string, files: { name: string; content_base64: string }[] = [], credits = false) { const r = await sendOrWait('task', '/v1/runs', { installation_id: x.id, task, ...(files.length ? { files } : {}), ...(credits ? { use_credits: true } : {}) }, task.slice(0, 120), x.name); await again('/v1/runs', '/v1/installations'); return r; }
 export const ApprovalLine = ({ a }: { a: any }) => { const router = useRouter(); const min = Math.round((new Date(a.expires_at).getTime() - Date.now()) / 60_000); return <Card tone={a.status === 'pending' ? 'warningBg' : 'page'} label={`${a.agent}. ${a.summary}`} onPress={() => router.push(`/approval/${a.id}` as any)}><Row><Cover icon={a.icon} tone={a.cover} /><View style={{ flex: 1 }}><T v="smallStrong">{a.agent}</T><T>{a.summary}</T><T v="caption" c="muted">{a.status === 'pending' ? (min <= 0 ? 'Time is over' : min < 60 ? `${min} min left` : `${Math.floor(min / 60)} h left`) : fmtDateTime(a.decided_at ?? a.created_at)}</T></View>{a.status !== 'pending' && <Status of={a.status} />}</Row></Card>; };
 export const NetNote = () => { const net = useNet(); const router = useRouter(); return net.online ? null : <Note tone="warningBg" title="You’re offline" action={<Button small look="quiet" title="See what is saved" onPress={() => router.push('/offline' as any)} />}>{net.at ? `You see what was saved ${fmtAgo(new Date(net.at))}.` : 'Nothing new can be loaded now.'}</Note>; };
+/** The events of the phone go with a task only when both locks are open: the system gave the calendar to the app and the person gave it to this agent. */
+export async function phoneFiles(x: { grants: { scope: string; allowed: boolean }[] }): Promise<{ name: string; content_base64: string }[]> { if (!x.grants.some((g) => g.scope === 'device.calendar' && g.allowed) || !(await accessNow('calendar')).granted) return []; const t = await calendarText(); if (!t) return []; const v = await store.get<Record<string, number>>('access_used'); await store.set('access_used', { ...(v?.value ?? {}), calendar: Date.now() }); return [{ name: 'Calendar of this phone.txt', content_base64: b64(new TextEncoder().encode(t)) }]; }

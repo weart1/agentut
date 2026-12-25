@@ -48,6 +48,11 @@ export function suspiciousLink(url: string): boolean {
     return u.protocol !== 'https:' || /^\d+\.\d+\.\d+\.\d+$/.test(u.hostname) || u.hostname.startsWith('xn--') || u.hostname.includes('.xn--') || u.username !== '' || /\.(zip|mov|top|xyz|click|country|gq|tk)$/i.test(u.hostname) || /(agentut|stripe|paypal)[^.]*\.(?!com$)/i.test(u.hostname);
   } catch { return true; }
 }
+/** For the text that an agent reads: keys, passwords and card numbers are of no use to it. Addresses and phones stay, otherwise it could not answer a letter. */
+export function hideSecrets(text: string): string {
+  let out = text; for (const p of SECRET_PATTERNS) out = out.replace(new RegExp(p.re.source, `${p.re.flags.replace('g', '')}g`), '[secret]');
+  return out.replace(/\b(?:\d[ -]?){12,18}\d\b/g, (m) => (luhn(m.replace(/\D/g, '')) ? '[card number]' : m));
+}
 /** Hides personal data before it reaches logs. */
 export function redact(text: string): string {
   let out = text;

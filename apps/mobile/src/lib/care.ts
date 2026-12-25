@@ -46,6 +46,6 @@ export function rareApps(all: App[], now: number, hasUsage: boolean): (App & { r
   return all.filter((a) => !a.system || a.lastUsed !== null).filter((a) => !hasUsage || a.lastUsed === null || now - a.lastUsed > 60 * DAY).map((a) => ({ ...a, reason: keepReason(a), days: hasUsage && a.lastUsed !== null ? Math.floor((now - a.lastUsed) / DAY) : null }))
     .sort((a, b) => Number(!!a.reason) - Number(!!b.reason) || (b.size ?? 0) - (a.size ?? 0));
 }
-export const bytes = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : n >= 1e3 ? `${Math.round(n / 1e3)} KB` : `${n} bytes`);
+export const bytes = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1).replace(/\.0$/, '')} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : n >= 1e3 ? `${Math.round(n / 1e3)} KB` : `${n} bytes`);
 /** What was asked to be deleted and what is still there. */
 export const leftovers = <T extends { id: string }>(asked: T[], after: Set<string>) => asked.filter((x) => after.has(x.id));
