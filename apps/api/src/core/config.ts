@@ -22,6 +22,8 @@ const schema = z.object({
   /** 32 bytes, base64. In production the wrapping key stays in KMS and this value is not set. */
   KMS_LOCAL_KEY: z.string().default('ZGV2LW9ubHkta2V5LWRldi1vbmx5LWtleS0zMmJ5dGU='),
   KMS_KEY_ARN: z.string().optional(),
+  /** Another address of the key service. Only tests use it. */
+  KMS_ENDPOINT: z.url().optional(),
   /** A bucket with object lock in the security account. The journal is copied there every minute. */
   AUDIT_BUCKET: z.string().optional(), AUDIT_REGION: z.string().default('us-east-1'),
   JWT_SECRET: z.string().min(32).default('dev-only-jwt-secret-dev-only-jwt-secret'),
@@ -56,6 +58,8 @@ const schema = z.object({
   PUSH_RELAY_URL: z.string().optional(),
   CLAMAV_HOST: z.string().optional(),
   RUN_WORKERS: z.coerce.number().default(4),
+  /** Whose tasks this worker takes: everybody's (*), of companies without own machines (common) or of one company (org:<id>). */
+  WORKER_POOL: z.string().regex(/^(\*|common|org:[0-9a-f-]{36})$/).default('*'),
   /** How long a stopping process waits for the work it has already taken. What is not finished goes to another worker. */
   DRAIN_SECONDS: z.coerce.number().default(5),
   /**

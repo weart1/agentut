@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { TestSet, TryIt } from './lab';
 import { FORMATS } from './supplier-home';
-import { cleanPlan, Countries, Lines, ListingFields, Missing, planLine, PlansEditor, Setting, Upload } from './wizard-parts';
+import { Audience, cleanPlan, Countries, Lines, ListingFields, Missing, planLine, PlansEditor, Setting, Upload } from './wizard-parts';
 
 export const STEPS = ['Basics', 'Logic', 'Tools', 'Settings', 'Limits', 'Data', 'Test', 'Listing', 'Price', 'Submit'];
 const LISTING = ['name', 'tagline', 'category', 'segment', 'icon', 'cover', 'cover_url', 'video_url', 'screenshots', 'description', 'examples', 'limitations', 'support_terms', 'age_min', 'sale_countries'];
@@ -66,7 +66,7 @@ const Test = ({ a, d }: P) => <><TryIt a={a} before={d.flush} compact /><TestSet
 const Listing = ({ a, d }: P) => <ListingFields a={a} set={d.set} errors={d.state !== 'saved' && d.state !== 'saving' ? d.state.fields : {}} />;
 function Price({ a, d }: P) {
   const [plans, setPlans] = useState<any[]>(a.plans.length ? a.plans : [{ name: 'Basic', model: 'subscription', price_month: 1900, price_year: null, runs: 100, trial_days: 7, free_runs: 3 }]); const { act, busy, error } = useAct(); const [dirty, setDirty] = useState(!a.plans.length);
-  return <><PlansEditor id={a.id} plans={plans} onChange={(p) => { setPlans(p); setDirty(true); }} errors={error?.fields ?? {}} />{error && !Object.keys(error.fields).length && <Note tone="danger">{error.message}</Note>}<div className="flex items-center gap-3"><Button look={dirty ? 'main' : 'quiet'} size="md" busy={busy === 'p'} disabled={!dirty} onClick={() => act('p', async () => { await api.put(`/v1/supplier/agents/${a.id}/plans`, { plans: plans.map(cleanPlan) }); const x = await d.q.mutate(); if (x) { setPlans(x.plans); d.setA((y: any) => ({ ...y, plans: x.plans })); } setDirty(false); }, { done: 'Prices are saved', quiet: true })}>Save prices</Button>{!dirty && <span className="text-sm text-muted">Saved</span>}</div><Countries value={a.sale_countries ?? []} onChange={(v) => d.set({ sale_countries: v })} /></>;
+  return <><PlansEditor id={a.id} plans={plans} onChange={(p) => { setPlans(p); setDirty(true); }} errors={error?.fields ?? {}} />{error && !Object.keys(error.fields).length && <Note tone="danger">{error.message}</Note>}<div className="flex items-center gap-3"><Button look={dirty ? 'main' : 'quiet'} size="md" busy={busy === 'p'} disabled={!dirty} onClick={() => act('p', async () => { await api.put(`/v1/supplier/agents/${a.id}/plans`, { plans: plans.map(cleanPlan) }); const x = await d.q.mutate(); if (x) { setPlans(x.plans); d.setA((y: any) => ({ ...y, plans: x.plans })); } setDirty(false); }, { done: 'Prices are saved', quiet: true })}>Save prices</Button>{!dirty && <span className="text-sm text-muted">Saved</span>}</div><Countries value={a.sale_countries ?? []} onChange={(v) => d.set({ sale_countries: v })} /><Audience a={{ ...a, private_org_id: d.q.data?.private_org_id ?? null }} reload={() => d.q.mutate()} /></>;
 }
 function Submit({ a, m, d }: P) {
   const [ok, setOk] = useState([false, false]); const [log, setLog] = useState(''); const { act, busy, error } = useAct(); const router = useRouter(); const confirm = useConfirm(); const plans = d.q.data?.plans ?? a.plans; const wait = ['auto_check', 'manual_review'].includes(a.status) || a.versions.some((v: any) => ['auto_check', 'manual_review'].includes(v.status));

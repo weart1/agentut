@@ -7,6 +7,7 @@ import { Clock, DAY } from '../core/clock.js';
 import { C, In, type Ctx } from '../core/context.js';
 import { Db } from '../core/db.js';
 import { bad, conflict, forbidden } from '../core/errors.js';
+import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
 import { SessionReader } from '../core/session.js';
 import { caseNo, FourEyes, why } from './admin-core.js';
@@ -21,7 +22,7 @@ const DISCOUNT_ALONE = 1000; // 10%: a larger discount needs a second employee
 /** A-04 users, A-05 companies, A-06 suppliers and A-10 fraud. */
 @Controller()
 export class StaffPeopleController implements OnModuleInit {
-  constructor(private readonly db: Db, private readonly four: FourEyes, private readonly audit: Audit, private readonly notify: Notify, private readonly clock: Clock, private readonly sessions: SessionReader, private readonly safety: Safety, private readonly ledger: Ledger, private readonly billing: Billing) {}
+  constructor(private readonly db: Db, private readonly four: FourEyes, private readonly audit: Audit, private readonly notify: Notify, private readonly clock: Clock, private readonly sessions: SessionReader, private readonly safety: Safety, private readonly ledger: Ledger, private readonly billing: Billing, private readonly jobs: Jobs) {}
   onModuleInit() { this.four.on('org_discount', async (t, r) => { await t.q('update orgs set discount_bps = $2 where id = $1', [r.target_id, r.payload.discount_bps]); return { discount_bps: r.payload.discount_bps }; }); }
 
   // ---- A-04: a card opens only with the number of a request ----
@@ -54,7 +55,8 @@ export class StaffPeopleController implements OnModuleInit {
   @Api({ m: 'POST', path: '/v1/staff/orgs/:id/terms', access: 'staff:orgs', reauth: true, summary: 'Change terms, extend the trial, suspend or restore', body: z.strictObject({ reason: why, plan: z.enum(['team', 'business', 'enterprise']).optional(), seats: z.number().int().min(1).max(100_000).optional(), discount_bps: z.number().int().min(0).max(5000).optional(), trial_until: z.string().date().optional(), contract: z.strictObject({ number: z.string().max(60), manager: z.string().max(120), renews_at: z.string().date().optional(), sla: z.string().max(200).optional(), invoice_days: z.number().int().min(0).max(90).optional(), dedicated: z.boolean().optional() }).optional(), status: z.enum(['active', 'suspended']).optional() }) })
   async terms(@C() ctx: Ctx, @In() i: any) {
     return this.db.service(async (t) => { const o = first(await t.one('select * from orgs where id = $1 for no key update', [i.params.id]), 'This company'); const { reason, seats, ...b } = i.body; let second: any = null; if (b.plan && !PLAN_MAP.has(b.plan as PlanId)) throw bad('invalid_input', 'Unknown plan'); if (b.trial_until) { const at = new Date(b.trial_until); if (at.getTime() < this.clock.ms() || at.getTime() > this.clock.ms() + 90 * DAY) throw bad('invalid_input', 'A trial lasts up to 90 days from today'); }
-      const patch: any = { ...b, ...(seats ? { plan_seats: seats } : {}), ...(b.contract ? { contract: JSON.stringify(b.contract) } : {}) }; if (b.discount_bps !== undefined && b.discount_bps > DISCOUNT_ALONE && b.discount_bps > o.discount_bps) { second = await this.four.ask(t, ctx, 'org_discount', ['org', o.id], { discount_bps: b.discount_bps, was: o.discount_bps }, reason); delete patch.discount_bps; }
+      const patch: any = { ...b, ...(seats ? { plan_seats: seats } : {}), ...(b.contract ? { contract: JSON.stringify(b.contract) } : {}) };
+      if (b.contract && !!b.contract.dedicated !== !!o.dedicated_env) { const pool = `org:${o.id}`; if (b.contract.dedicated && !await this.jobs.alive(pool)) throw conflict('no_machines', 'No machine of this company has reported in the last 2 minutes. Add its machines first, then switch them on here'); patch.dedicated_env = b.contract.dedicated ? JSON.stringify({ pool, since: this.clock.now() }) : null; if (!b.contract.dedicated) await t.q('update jobs set pool = null where pool = $1 and done_at is null and failed_at is null', [pool]); } if (b.discount_bps !== undefined && b.discount_bps > DISCOUNT_ALONE && b.discount_bps > o.discount_bps) { second = await this.four.ask(t, ctx, 'org_discount', ['org', o.id], { discount_bps: b.discount_bps, was: o.discount_bps }, reason); delete patch.discount_bps; }
       if (Object.keys(patch).length) await t.update('orgs', o.id, patch); if (b.status && b.status !== o.status) for (const m of await t.q("select user_id from org_members where org_id = $1 and role in ('owner','admin') and status = 'active'", [o.id])) await this.notify.user(m.user_id, 'org.request', { title: b.status === 'suspended' ? `${o.name} is suspended` : `${o.name} works again`, body: reason, link: '/company' }, t);
       await this.audit.log(ctx, { action: 'org.terms', object: ['org', o.id], org: o.id, reason, before: Object.fromEntries(Object.keys(patch).map((k) => [k, o[k]])), after: patch }, t); return second ?? { status: 'done' }; });
   }

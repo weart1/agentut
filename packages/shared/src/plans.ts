@@ -17,9 +17,9 @@ export function planPrice(id: PlanId, seats: number, period: 'month' | 'year'): 
   if (base === null) return null;
   return base + Math.max(0, seats - p.includedSeats) * p.extraSeat * (period === 'year' ? 10 : 1);
 }
-export const planHas = (id: PlanId, f: 'org' | 'sso' | 'scim' | 'data_policy' | 'audit_export'): boolean => {
+export const planHas = (id: PlanId, f: 'org' | 'sso' | 'scim' | 'own_key' | 'data_policy' | 'audit_export'): boolean => {
   if (f === 'org') return ['team', 'business', 'enterprise'].includes(id);
-  if (f === 'scim') return id === 'enterprise';
+  if (f === 'scim' || f === 'own_key') return id === 'enterprise';
   return ['business', 'enterprise'].includes(id);
 };
 /** Months of prepaid access for stablecoin purchases: there is no automatic charge from a crypto wallet. */

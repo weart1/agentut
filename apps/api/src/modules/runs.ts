@@ -16,6 +16,7 @@ import { ApiError, bad, conflict, forbidden, notFound, reauth, tooMany } from '.
 import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
 import { measure } from '../core/telemetry.js';
+import { OwnerKeyClosed } from '../core/vault.js';
 import { first, killReason } from './common.js';
 import { Connectors } from './connectors.js';
 import { Gateway, RunStop, Suspend, type Answer, type Fault, type Rc } from './gateway.js';
@@ -75,15 +76,15 @@ export class Runs implements OnModuleInit {
       const ref = await this.content.put(i.region, ownerOf(i), 'run', { task: o.task, data: o.data ?? null, ...(o.images?.length ? { images: o.images } : {}) }, { days: Math.max(1, this.days(m, i.retention_days)) });
       const r = (await t.one('update runs set input_ref = $2, input_hash = $3 where id = $1 returning *', [run.id, ref, sha256(o.task)]))!;
       await t.insert('run_events', { run_id: r.id, user_id: r.user_id, org_id: r.org_id, type: 'queued' }, '');
-      if (m.format === 'local') t.onCommit(() => this.bus.publish(`user:${r.user_id}`, { kind: 'device_run', id: r.id })); else await this.jobs.add('run.execute', { id: r.id }, { tx: t, max: 4 });
+      if (m.format === 'local') t.onCommit(() => this.bus.publish(`user:${r.user_id}`, { kind: 'device_run', id: r.id })); else await this.jobs.add('run.execute', { id: r.id }, { tx: t, max: 4, org: i.org_id });
       return r;
     };
     return t ? go(t) : this.db.service(go);
   }
   private days(m: Manifest, own?: number | null, org?: number | null) { return Math.min(m.data.retention_days, own ?? 30, org ?? 30); }
   private async orgMayRun(t: Tx, i: any, o: StartOptions) {
-    const x = await t.one("select o.stopped_all, o.status, m.status as member, m.month_limit_cents, m.department_id, d.month_limit_cents as dep_limit, p.state, p.month_limit_cents as agent_limit, dp.local_agents from orgs o join org_members m on m.org_id = o.id and m.user_id = $2 left join departments d on d.id = m.department_id left join org_agent_policy p on p.org_id = o.id and p.agent_id = $3 left join org_policies dp on dp.org_id = o.id where o.id = $1", [i.org_id, o.user.id, i.agent_id]);
-    if (!x || x.member !== 'active' || x.status !== 'active') throw forbidden('You no longer have access to this company'); if (x.stopped_all) throw conflict('org_stopped', 'Your company stopped all agents'); if (x.state === 'blocked') throw conflict('org_blocked', 'Your company does not allow this agent'); if (i.format === 'local' && x.local_agents === false) throw conflict('org_blocked', 'Your company doesn’t allow agents on computers');
+    const x = await t.one("select o.stopped_all, o.status, sec.own_key_state, m.status as member, m.month_limit_cents, m.department_id, d.month_limit_cents as dep_limit, p.state, p.month_limit_cents as agent_limit, dp.local_agents from orgs o join org_members m on m.org_id = o.id and m.user_id = $2 left join departments d on d.id = m.department_id left join org_agent_policy p on p.org_id = o.id and p.agent_id = $3 left join org_policies dp on dp.org_id = o.id left join org_security sec on sec.org_id = o.id where o.id = $1", [i.org_id, o.user.id, i.agent_id]);
+    if (!x || x.member !== 'active' || x.status !== 'active') throw forbidden('You no longer have access to this company'); if (x.own_key_state === 'closed') throw new OwnerKeyClosed(); if (x.stopped_all) throw conflict('org_stopped', 'Your company stopped all agents'); if (x.state === 'blocked') throw conflict('org_blocked', 'Your company does not allow this agent'); if (i.format === 'local' && x.local_agents === false) throw conflict('org_blocked', 'Your company doesn’t allow agents on computers');
     if (i.user_id !== o.user.id && !(await t.one('select 1 from license_seats where license_id = $1 and user_id = $2', [i.license_id, o.user.id]))) throw forbidden('Ask your company for a seat for this agent');
     const spent = async (w: string, v: unknown) => (await t.one(`select coalesce(sum(r.credits_spent + r.credits_reserved),0)::int as v from runs r left join org_members m on m.org_id = r.org_id and m.user_id = r.user_id where r.org_id = $1 and r.queued_at >= date_trunc('month', app_now()) and ${w} = $2`, [i.org_id, v]))!.v;
     if (x.month_limit_cents !== null && (await spent('r.user_id', o.user.id)) >= x.month_limit_cents && x.month_limit_cents > 0) throw conflict('limit', 'You reached your monthly limit. Ask a manager to change it');
@@ -114,17 +115,17 @@ export class Runs implements OnModuleInit {
     const r = await this.db.s.insert('runs', { user_id: p.userId, agent_id: p.agentId, version_id: p.versionId, trigger: p.mode, test_mode: true, input_ref: ref, max_cost_micros: Math.round(v.manifest.limits.max_cost_per_run_usd * 1e6) });
     await this.jobs.add('run.execute', { id: r.id }, { max: 2 }); return r;
   }
-  async load(id: string): Promise<{ r: Rc; input: any }> {
+  async load(id: string, read = true): Promise<{ r: Rc; input: any }> {
     const t = this.db.s; const run = first(await t.one('select * from runs where id = $1', [id]), 'This task');
     const [inst, ver, agent, lic, org, policy] = await Promise.all([run.installation_id ? t.one('select * from installations where id = $1', [run.installation_id]) : null, t.one('select * from agent_versions where id = $1', [run.version_id]), t.one('select * from agents where id = $1', [run.agent_id]), run.license_id ? t.one('select * from licenses where id = $1', [run.license_id]) : null, run.org_id ? t.one('select * from orgs where id = $1', [run.org_id]) : null, run.org_id ? t.one('select * from org_policies where org_id = $1', [run.org_id]) : null]);
-    const man = ver!.manifest as Manifest; const owner = ownerOf(run); const input = (await this.content.get(run.region, owner, run.input_ref)) ?? { task: '' };
+    const man = ver!.manifest as Manifest; const owner = ownerOf(run); const input = (read ? await this.content.get(run.region, owner, run.input_ref) : null) ?? { task: '' };
     const practice = run.trigger === 'lab' ? 'approve' as const : run.trigger === 'test' ? 'decline' as const : false;
     return { r: { run, inst, ver, man, agent, lic, org, policy, owner, region: run.region, days: this.days(man, inst?.retention_days, policy?.retention_days), settings: { ...settingDefaults(man), ...(inst?.settings ?? {}), ...(run.test_mode ? inst?.draft_settings ?? {} : {}), ...(input.settings ?? {}) }, images: input.images, task: input.task, practice, attack: !!input.attack }, input };
   }
   private async execute(id: string, attempt: number) {
     const got = await this.db.s.one("update runs set status = 'running', started_at = coalesce(started_at, app_now()), worker_beat = app_now(), attempt = attempt + 1 where id = $1 and (status = 'queued' or (status = 'running' and worker_beat < app_now() - interval '60 seconds')) returning started_at, attempt", [id]);
     if (!got) return;
-    const { r, input } = await this.load(id); const from = Date.now();
+    const { r, input } = await this.load(id).catch(async (e) => { if (!(e instanceof OwnerKeyClosed)) throw e; await this.finish(id, { status: 'failed', code: 'own_key_closed', text: e.message, fault: 'buyer' }); return { r: null, input: null }; }); if (!r) return; const from = Date.now();
     if (got.attempt === 1) { measure.runStarted(r.man.format, new Date(got.started_at).getTime() - new Date(r.run.queued_at).getTime()); await this.gateway.event(r, 'started', { version: r.ver.version }); }
     const beat = setInterval(() => void this.db.s.q('update runs set worker_beat = app_now() where id = $1', [id]).catch(() => {}), 15_000);
     try {
@@ -136,7 +137,8 @@ export class Runs implements OnModuleInit {
       if (e instanceof Suspend) { // a decision may have arrived while the process was closing
         await this.db.s.q("update runs set status = 'waiting_approval' where id = $1 and status = 'running'", [id]); this.bus.publish(`run:${id}`, {}); this.bus.publish(`user:${r.run.user_id}`, { kind: 'run', id, run: id, installation: r.run.installation_id, status: 'waiting_approval' });
         if (await this.db.s.one("select 1 from approvals where id = $1 and status <> 'pending'", [e.approvalId])) await this.resume(id);
-      } else if (e instanceof RunStop) await this.finish(id, { status: e.status, code: e.code, text: e.text, fault: e.fault });
+      } else if (e instanceof OwnerKeyClosed) await this.finish(id, { status: 'failed', code: 'own_key_closed', text: e.message, fault: 'buyer' });
+      else if (e instanceof RunStop) await this.finish(id, { status: e.status, code: e.code, text: e.text, fault: e.fault });
       else if (e instanceof ModelUnavailable && !e.retryable) await this.finish(id, { status: 'failed', code: 'model_refused', text: e.message, fault: 'provider' });
       else if (attempt < 4) { await this.db.s.q("update runs set status = 'queued' where id = $1 and status = 'running'", [id]); if (!(e instanceof ModelUnavailable)) console.error('run attempt failed', id, (e as Error).message); throw e; }
       else await this.finish(id, { status: 'failed', code: e instanceof ModelUnavailable ? 'model_unavailable' : 'platform', text: e instanceof ModelUnavailable ? 'The language model is not available right now. Try again later' : 'Something went wrong on our side. You weren’t charged for this run', fault: e instanceof ModelUnavailable ? 'provider' : 'platform' });
@@ -222,7 +224,7 @@ export class Runs implements OnModuleInit {
 
   // ---- finish ----
   async finish(id: string, f: { status: 'succeeded' | 'failed' | 'cancelled' | 'stopped'; output?: string; code?: string; text?: string; fault?: Fault }) {
-    const cur = (await this.db.s.one('select * from runs where id = $1', [id]))!; if (FINAL.includes(cur.status)) return; const { r } = await this.load(id);
+    const cur = (await this.db.s.one('select * from runs where id = $1', [id]))!; if (FINAL.includes(cur.status)) return; const { r } = await this.load(id, false);
     const ref = f.output !== undefined ? await this.content.put(cur.region, r.owner, 'run', { text: f.output }, { days: Math.max(1, r.days) }) : null;
     const ok = f.status === 'succeeded'; const real = !cur.test_mode;
     await this.db.service(async (t) => {
@@ -266,7 +268,7 @@ export class Runs implements OnModuleInit {
   }
 
   // ---- control ----
-  async resume(id: string) { if (await this.db.s.exec("update runs set status = 'queued' where id = $1 and status = 'waiting_approval' and not on_device", [id])) await this.jobs.add('run.execute', { id }, { max: 4 }); }
+  async resume(id: string) { const r = await this.db.s.one("update runs set status = 'queued' where id = $1 and status = 'waiting_approval' and not on_device returning org_id", [id]); if (r) await this.jobs.add('run.execute', { id }, { max: 4, org: r.org_id }); }
   async cancel(id: string) {
     const r = await this.db.s.one("update runs set cancel_requested = true where id = $1 and status not in ('succeeded','failed','cancelled','stopped') returning status, on_device", [id]); if (!r) return;
     this.bus.publish(`run:${id}:stop`, {}); if (r.status !== 'running' || r.on_device) await this.finish(id, { status: 'cancelled', code: 'cancelled', text: 'You stopped this task', fault: 'buyer' });

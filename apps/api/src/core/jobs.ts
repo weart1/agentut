@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { Bus } from './bus.js';
 import { Clock } from './clock.js';
@@ -6,7 +7,7 @@ import { Db, type Tx } from './db.js';
 import { measure, traced } from './telemetry.js';
 
 type Handler = (payload: any, attempt: number) => Promise<void>;
-export interface JobOptions { runAt?: Date; dedupe?: string; max?: number; tx?: Tx }
+export interface JobOptions { runAt?: Date; dedupe?: string; max?: number; tx?: Tx; /** The company whose own machines have to do it, if it has any. */ org?: string | null }
 
 /**
  * Durable work queue in PostgreSQL. A job is committed together with the change that caused it,
@@ -16,7 +17,7 @@ export interface JobOptions { runAt?: Date; dedupe?: string; max?: number; tx?: 
 export class Jobs implements OnModuleDestroy {
   private readonly handlers = new Map<string, Handler>();
   private readonly recurring = new Map<string, number>();
-  private readonly stops: (() => void)[] = []; private stopped = false; private active = 0;
+  private readonly stops: (() => void)[] = []; private readonly ends: (() => void)[] = []; private stopped = false; private active = 0;
   constructor(private readonly db: Db, private readonly bus: Bus, private readonly clock: Clock) {}
 
   handle(kind: string, fn: Handler) { if (this.handlers.has(kind)) throw new Error(`Two handlers for ${kind}`); this.handlers.set(kind, fn); }
@@ -24,19 +25,19 @@ export class Jobs implements OnModuleDestroy {
 
   async add(kind: string, payload: Record<string, unknown> = {}, o: JobOptions = {}) {
     const t = o.tx ?? this.db.s;
-    await t.q('insert into jobs (kind, payload, run_at, dedupe_key, max_attempts) values ($1, $2, coalesce($3, app_now()), $4, $5) on conflict do nothing', [kind, JSON.stringify(payload), o.runAt ?? null, o.dedupe ?? null, o.max ?? 5]);
+    await t.q('insert into jobs (kind, payload, run_at, dedupe_key, max_attempts, pool) values ($1, $2, coalesce($3, app_now()), $4, $5, (select dedicated_env->>\'pool\' from orgs where id = $6)) on conflict do nothing', [kind, JSON.stringify(payload), o.runAt ?? null, o.dedupe ?? null, o.max ?? 5, o.org ?? null]);
     const wake = () => this.bus.publish('jobs.wake').catch(() => {});
     if (!o.runAt) { if (o.tx) o.tx.onCommit(wake); else void wake(); }
   }
-  private async claim(kinds?: string[]) {
+  private async claim(kinds?: string[], pool = config.WORKER_POOL) {
     // A worker that died keeps its lock for five minutes at most.
     return this.db.s.one<{ id: number; kind: string; payload: any; attempts: number; max_attempts: number }>(
       `update jobs set locked_at = app_now(), attempts = attempts + 1 where id = (
-         select id from jobs where done_at is null and failed_at is null and run_at <= app_now() and (locked_at is null or locked_at < app_now() - interval '5 minutes') and ($1::text[] is null or kind = any($1))
-         order by run_at, id limit 1 for no key update skip locked) returning id, kind, payload, attempts, max_attempts`, [kinds ?? null]);
+         select id from jobs where done_at is null and failed_at is null and run_at <= app_now() and (locked_at is null or locked_at < app_now() - interval '5 minutes') and ($1::text[] is null or kind = any($1)) and ($2 = '*' or coalesce(pool, 'common') = $2)
+         order by run_at, id limit 1 for no key update skip locked) returning id, kind, payload, attempts, max_attempts`, [kinds ?? null, pool]);
   }
-  private async runOne(kinds?: string[]): Promise<boolean> {
-    const j = await this.claim(kinds);
+  private async runOne(kinds?: string[], pool?: string): Promise<boolean> {
+    const j = await this.claim(kinds, pool);
     if (!j) return false;
     const h = this.handlers.get(j.kind); const from = Date.now();
     try {
@@ -58,13 +59,17 @@ export class Jobs implements OnModuleDestroy {
     return true;
   }
   /** Runs everything that is due. Tests and scripts use it instead of the loop. */
-  async drain(max = 500, kinds?: string[]): Promise<number> { let n = 0; while (n < max && await this.runOne(kinds)) n++; return n; }
+  async drain(max = 500, kinds?: string[], pool?: string): Promise<number> { let n = 0; while (n < max && await this.runOne(kinds, pool)) n++; return n; }
   async runNow(kind: string, payload: any = {}) { await this.handlers.get(kind)!(payload, 1); }
 
   start(workers: number) {
-    for (const k of this.recurring.keys()) void this.add(k, {}, { dedupe: 'recurring' });
+    if (!config.WORKER_POOL.startsWith('org:')) for (const k of this.recurring.keys()) void this.add(k, {}, { dedupe: 'recurring' });
+    void this.beat(); const t = setInterval(() => void this.beat(), 30_000); this.ends.push(() => clearInterval(t));
     for (let i = 0; i < workers; i++) void this.loop();
   }
+  /** A company gets its tasks to its own machines only after they have shown themselves here. */
+  private beat() { return this.db.s.q('insert into worker_beats (host, pool, at) values ($1, $2, app_now()) on conflict (host) do update set pool = excluded.pool, at = excluded.at', [`${hostname()}:${process.pid}`, config.WORKER_POOL]).catch(() => {}); }
+  async alive(pool: string) { return !!(await this.db.s.one("select 1 from worker_beats where pool in ($1, '*') and at > app_now() - interval '2 minutes'", [pool])); }
   private async loop() {
     while (!this.stopped) {
       let busy = false; this.active++;
@@ -76,5 +81,5 @@ export class Jobs implements OnModuleDestroy {
       });
     }
   }
-  async onModuleDestroy() { this.stopped = true; this.stops.forEach((s) => s()); for (let i = 0; i < config.DRAIN_SECONDS * 10 && this.active; i++) await new Promise((r) => setTimeout(r, 100)); }
+  async onModuleDestroy() { this.stopped = true; this.ends.forEach((s) => s()); this.stops.forEach((s) => s()); for (let i = 0; i < config.DRAIN_SECONDS * 10 && this.active; i++) await new Promise((r) => setTimeout(r, 100)); }
 }

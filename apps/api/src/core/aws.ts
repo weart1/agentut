@@ -4,13 +4,18 @@ import { sha256 } from './crypto.js';
 const h = (k: string | Buffer, v: string) => createHmac('sha256', k).update(v).digest();
 interface Creds { id: string; secret: string; token?: string; until: number }
 let cached: Creds | null = null;
+/** A worker is a whole machine, not a container: its role is told by the service of the machine, second version only. */
+async function machine(at: string): Promise<any> {
+  const ask = async (path: string, init: RequestInit) => { const r = await fetch(`${at}/latest/${path}`, { ...init, signal: AbortSignal.timeout(3000) }).catch(() => null); if (!r?.ok) throw new Error('No AWS credentials for this process'); return r.text(); };
+  const headers = { 'x-aws-ec2-metadata-token': await ask('api/token', { method: 'PUT', headers: { 'x-aws-ec2-metadata-token-ttl-seconds': '300' } }) };
+  const role = (await ask('meta-data/iam/security-credentials/', { headers })).trim(); return JSON.parse(await ask(`meta-data/iam/security-credentials/${role}`, { headers }));
+}
 async function creds(): Promise<Creds> {
   if (cached && cached.until > Date.now() + 60_000) return cached;
   const e = process.env;
   if (e.AWS_ACCESS_KEY_ID && e.AWS_SECRET_ACCESS_KEY) return { id: e.AWS_ACCESS_KEY_ID, secret: e.AWS_SECRET_ACCESS_KEY, token: e.AWS_SESSION_TOKEN, until: Infinity };
   const url = e.AWS_CONTAINER_CREDENTIALS_FULL_URI ?? (e.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI ? `http://169.254.170.2${e.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI}` : null);
-  if (!url) throw new Error('No AWS credentials for this process');
-  const c = await (await fetch(url, { headers: e.AWS_CONTAINER_AUTHORIZATION_TOKEN ? { authorization: e.AWS_CONTAINER_AUTHORIZATION_TOKEN } : {} })).json() as any;
+  const c = url ? await (await fetch(url, { headers: e.AWS_CONTAINER_AUTHORIZATION_TOKEN ? { authorization: e.AWS_CONTAINER_AUTHORIZATION_TOKEN } : {} })).json() as any : await machine(e.AWS_EC2_METADATA_SERVICE_ENDPOINT ?? 'http://169.254.169.254');
   return (cached = { id: c.AccessKeyId, secret: c.SecretAccessKey, token: c.Token, until: Date.parse(c.Expiration) });
 }
 /** Signature Version 4 for the two services we call: KMS and S3. */

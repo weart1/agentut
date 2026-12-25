@@ -2,6 +2,8 @@
 import { COUNTRIES, priceLabel, usd } from '@agentut/shared';
 import { api, Button, Card, Check, Chip, cn, Cover, Icon, IconButton, Input, Money, Note, Select, Switch, TextArea, toBase64, useAct } from '@agentut/ui';
 import { useEffect, useState, type ReactNode } from 'react';
+import { useMe } from '@/lib/me';
+import { useSupplier } from './supplier-shell';
 
 /** A list of short texts, one row for each. */
 export function Lines({ label, help, value, onChange, max = 10, placeholder, error }: { label: string; help?: string; value: string[]; onChange: (v: string[]) => void; max?: number; placeholder?: string; error?: string | null }) {
@@ -46,3 +48,8 @@ export function Countries({ value, onChange, disabled }: { value: string[]; onCh
 export const planLine = (p: any) => (p.model === 'free' ? 'Free' : priceLabel(p.model, p.price_month ?? 0));
 export function Setting({ label, about, on, onChange, disabled }: { label: string; about?: ReactNode; on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) { return <div className="flex items-center justify-between gap-4 rounded-ctl border px-4 py-2"><span className="text-sm"><b className="font-medium">{label}</b>{about && <span className="block text-muted">{about}</span>}</span><Switch hidden label={label} on={on} disabled={disabled} onChange={onChange} /></div>; }
 export const Missing = ({ list }: { list: { message: string }[] }) => (list.length ? <Note tone="warning" title="Left to do on this step"><ul className="list-disc pl-5">{list.map((m) => <li key={m.message}>{m.message}</li>)}</ul></Note> : null);
+/** Everyone, or only a company where this person is an owner or an admin. Nothing is shown to people without such a company. */
+export function Audience({ a, reload }: { a: any; reload: () => Promise<any> }) {
+  const { can } = useSupplier(); const { me } = useMe(); const { act, busy, error } = useAct(); const mine = (me?.companies ?? []).filter((o: any) => ['owner', 'admin'].includes(o.role) || o.id === a.private_org_id); if (!mine.length && !a.private_org_id) return null;
+  return <Card className="flex flex-col gap-3"><Select label="Who can find and get it" value={a.private_org_id ?? ''} disabled={!can('release') || !!a.published_at || busy === 'who'} onChange={(e) => void act('who', async () => { await api.post(`/v1/supplier/agents/${a.id}/audience`, { org_id: e.target.value || null }); await reload(); }, { done: 'Saved' })} options={[{ value: '', label: 'Everyone in the marketplace' }, ...mine.map((o: any) => ({ value: o.id, label: `Only ${o.name}` })), ...(a.private_org_id && !mine.some((o: any) => o.id === a.private_org_id) ? [{ value: a.private_org_id, label: 'Only one company' }] : [])]} help={a.published_at ? 'It was chosen before the first release. Make a copy of the agent to change it.' : 'A closed agent passes the same checks. You can’t change this after the release.'} />{error && <Note tone="danger">{error.message}</Note>}</Card>;
+}
