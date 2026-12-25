@@ -23,7 +23,7 @@ export class Audit {
   async copy(put: (key: string, body: Buffer) => Promise<void>): Promise<number> {
     let n = 0;
     for (const source of ['audit_log', 'security_events'] as const) n += await this.db.service(async (t) => {
-      const { last_id } = (await t.one('select last_id from audit_copies where source = $1 for update', [source]))!;
+      const { last_id } = (await t.one('select last_id from audit_copies where source = $1 for no key update', [source]))!;
       const rows = await t.q(`select * from ${source} where id > $1 and at < app_now() - interval '10 seconds' order by id limit 5000`, [last_id]); if (!rows.length) return 0;
       const last = rows.at(-1)!.id; const day = new Date(rows[0].at).toISOString().slice(0, 10); await put(`${source}/${day}/${String(rows[0].id).padStart(14, '0')}-${String(last).padStart(14, '0')}.ndjson`, Buffer.from(rows.map((r) => `${JSON.stringify(r)}\n`).join('')));
       await t.q('update audit_copies set last_id = $2, copied_at = app_now() where source = $1', [source, last]); return rows.length;

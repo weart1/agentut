@@ -33,7 +33,7 @@ export class Jobs implements OnModuleDestroy {
     return this.db.s.one<{ id: number; kind: string; payload: any; attempts: number; max_attempts: number }>(
       `update jobs set locked_at = app_now(), attempts = attempts + 1 where id = (
          select id from jobs where done_at is null and failed_at is null and run_at <= app_now() and (locked_at is null or locked_at < app_now() - interval '5 minutes') and ($1::text[] is null or kind = any($1))
-         order by run_at, id limit 1 for update skip locked) returning id, kind, payload, attempts, max_attempts`, [kinds ?? null]);
+         order by run_at, id limit 1 for no key update skip locked) returning id, kind, payload, attempts, max_attempts`, [kinds ?? null]);
   }
   private async runOne(kinds?: string[]): Promise<boolean> {
     const j = await this.claim(kinds);

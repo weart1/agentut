@@ -34,7 +34,7 @@ export class FourEyes implements OnModuleInit {
   }
   async decide(ctx: Ctx, id: string, approve: boolean, note: string) {
     return this.db.service(async (t) => {
-      const r = first(await t.one("select * from staff_requests where id = $1 for update", [id]), 'This request'); if (r.status !== 'pending') throw conflict('decided', 'This request is already decided'); if (r.requested_by === ctx.userId) throw forbidden('Another person has to decide'); if (!staffCan(roles(ctx), RIGHT[r.action as FourEyesAction])) throw forbidden('Your role can’t decide this');
+      const r = first(await t.one("select * from staff_requests where id = $1 for no key update", [id]), 'This request'); if (r.status !== 'pending') throw conflict('decided', 'This request is already decided'); if (r.requested_by === ctx.userId) throw forbidden('Another person has to decide'); if (!staffCan(roles(ctx), RIGHT[r.action as FourEyesAction])) throw forbidden('Your role can’t decide this');
       await t.q('update staff_requests set status = $2, decided_by = $3, decided_at = app_now() where id = $1', [id, approve ? 'approved' : 'declined', ctx.userId]); await this.audit.log(ctx, { action: `${r.action}.${approve ? 'agree' : 'refuse'}`, object: [r.target_type, r.target_id], reason: note || r.reason, after: r.payload }, t); if (!approve) return { status: 'declined' };
       const h = this.handlers.get(r.action); if (!h) throw new Error(`No handler for ${r.action}`); return { status: 'approved', result: await h(t, r, ctx) ?? null };
     });

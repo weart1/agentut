@@ -105,7 +105,7 @@ export class Catalog implements OnModuleInit {
   }
   async adClick(id: string, who: string) {
     return this.db.service(async (t) => {
-      const c = await t.one("select * from campaigns where id = $1 and status = 'active' for update", [id]); if (!c) return { ok: true };
+      const c = await t.one("select * from campaigns where id = $1 and status = 'active' for no key update", [id]); if (!c) return { ok: true };
       const day = this.clock.now().toISOString().slice(0, 10); const spent = c.spent_on && new Date(c.spent_on).toISOString().slice(0, 10) === day ? c.spent_today_cents : 0; const b = await this.ledger.supplierBalance(c.supplier_id, t);
       if (spent + c.click_cents > c.daily_budget_cents || b.available < c.click_cents) { if (b.available < c.click_cents) await t.q("update campaigns set status = 'paused' where id = $1", [c.id]); return { ok: true }; }
       const paid = await this.ledger.post(t, { kind: 'ad_click', ref: ['campaign', c.id], supplier: c.supplier_id, dedupe: `ad:${c.id}:${day}:${sha256(who).slice(0, 16)}`, lines: [{ account: 'supplier.available', owner: c.supplier_id, debit: c.click_cents }, { account: 'income.ads', credit: c.click_cents }] });

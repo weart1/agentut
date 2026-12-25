@@ -59,11 +59,11 @@ export class Runs implements OnModuleInit {
   // ---- start ----
   async start(o: StartOptions, t?: Tx): Promise<any> {
     const go = async (t: Tx) => {
-      const i = first(await t.one("select i.*, a.name as agent_name, a.status as agent_status, a.format, a.supplier_id, v.status as ver_status, v.manifest from installations i join agents a on a.id = i.agent_id join agent_versions v on v.id = i.version_id where i.id = $1 and i.removed_at is null for update of i", [o.installationId]), 'This agent');
+      const i = first(await t.one("select i.*, a.name as agent_name, a.status as agent_status, a.format, a.supplier_id, v.status as ver_status, v.manifest from installations i join agents a on a.id = i.agent_id join agent_versions v on v.id = i.version_id where i.id = $1 and i.removed_at is null for no key update of i", [o.installationId]), 'This agent');
       const m = i.manifest as Manifest;
       if (!o.test && i.status !== 'active') throw i.status === 'setup' ? conflict('setup_needed', 'Finish the setup before the first task') : i.status === 'needs_attention' ? conflict('connection', 'This service was disconnected. Sign in again so the agent can continue') : conflict('paused', i.status_reason === 'subscription' ? 'The subscription has ended. You can download your data for 30 days' : 'This agent is paused');
       if (i.agent_status === 'suspended' || i.ver_status === 'blocked' || await killReason(t, { agent: i.agent_id, version: i.version_id, supplier: i.supplier_id })) throw conflict('stopped', 'We paused this agent because of a security issue. It isn’t taking new actions');
-      const l = first(await t.one('select l.*, p.price_month as plan_price, p.overage_credits, p.free_runs, p.runs as plan_runs from licenses l left join plans p on p.id = l.plan_id where l.id = $1 for update of l', [i.license_id]), 'This subscription');
+      const l = first(await t.one('select l.*, p.price_month as plan_price, p.overage_credits, p.free_runs, p.runs as plan_runs from licenses l left join plans p on p.id = l.plan_id where l.id = $1 for no key update of l', [i.license_id]), 'This subscription');
       if (!['active', 'trial', 'past_due'].includes(l.status)) throw conflict('subscription_ended', 'The subscription has ended. You can download your data for 30 days');
       if (i.org_id) await this.orgMayRun(t, i, o);
       const missing = m.permissions.filter((p) => p.required).map((p) => p.scope); const have = (await t.q("select g.scope, c.status from grants g left join connections c on c.id = g.connection_id where g.installation_id = $1 and g.revoked_at is null and (g.expires_at is null or g.expires_at > app_now())", [i.id]));
@@ -362,7 +362,7 @@ export class RunsController {
   @Api({ m: 'POST', path: '/v1/approvals/:id/decision', access: 'user', idempotent: true, summary: 'Approve, edit or decline an action', body: z.strictObject({ decision: z.enum(['approve', 'decline']), payload: z.record(z.string(), z.unknown()).optional(), reason: z.string().max(500).optional(), remember: z.boolean().default(false) }) })
   async decide(@C() ctx: Ctx, @In() i: any) {
     const b = i.body; const res = await this.db.service(async (t) => {
-      const a = await this.approval(ctx, i.params.id, t); await t.q('select 1 from approvals where id = $1 for update', [a.id]); const cur = (await t.one('select status, expires_at, chain_step from approvals where id = $1', [a.id]))!;
+      const a = await this.approval(ctx, i.params.id, t); await t.q('select 1 from approvals where id = $1 for no key update', [a.id]); const cur = (await t.one('select status, expires_at, chain_step from approvals where id = $1', [a.id]))!;
       if (!a.approvers.includes(ctx.userId)) throw forbidden('This decision belongs to another person'); if (cur.status !== 'pending') throw conflict('decided', 'This request is already closed'); if (cur.expires_at <= this.clock.now()) throw conflict('expired', 'This request has expired and counts as declined');
       if (b.decision === 'decline') { await t.q("update approvals set status = 'declined', decided_by = $2, decided_at = app_now(), decided_from = $3, decline_reason = $4 where id = $1", [a.id, ctx.userId, ctx.platform, b.reason ?? null]); await this.audit.log(ctx, { action: 'approval.decline', object: ['approval', a.id], org: a.org_id }, t); return { a, done: true, status: 'declined' }; }
       // In the apps every approval is signed on the device: a phone left on a table must not approve anything. One signature is one approval.

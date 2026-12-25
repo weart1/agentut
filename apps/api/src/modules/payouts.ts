@@ -43,7 +43,7 @@ export class Payouts implements OnModuleInit {
   }
   async request(supplierId: string, amount: number | null, by: Ctx | null, key: string): Promise<any> {
     return this.db.service(async (t) => {
-      const s = (await t.one('select * from suppliers where id = $1 for update', [supplierId]))!; const why = await this.blockers(t, s); if (why.length) throw conflict('payout_blocked', why[0], { reasons: why });
+      const s = (await t.one('select * from suppliers where id = $1 for no key update', [supplierId]))!; const why = await this.blockers(t, s); if (why.length) throw conflict('payout_blocked', why[0], { reasons: why });
       const have = (await this.ledger.supplierBalance(supplierId, t)).available; const cents = amount ?? have;
       const min = await setting(t, 'min_payout_cents', MIN_PAYOUT); if (cents < min) throw bad('too_small', `The smallest payout is ${usd(min)}`); if (cents > have) throw bad('not_enough', `You can withdraw up to ${usd(Math.max(0, have))}`);
       const known = await t.one('select * from payouts where supplier_id = $1 and idempotency_key = $2', [supplierId, key]); if (known) return known;
@@ -68,7 +68,7 @@ export class Payouts implements OnModuleInit {
   }
   private async event(type: string, o: any) {
     await this.db.service(async (t) => {
-      const p = await t.one('select * from payouts where external_id = $1 for update', [o.id ?? o.transfer]); if (!p) return;
+      const p = await t.one('select * from payouts where external_id = $1 for no key update', [o.id ?? o.transfer]); if (!p) return;
       const owner = await t.one("select user_id from supplier_members where supplier_id = $1 and role = 'owner'", [p.supplier_id]);
       if ((type === 'payout.paid' || type === 'transfer.paid') && p.status === 'sent') {
         await t.q("update payouts set status = 'paid', paid_at = app_now() where id = $1", [p.id]);
@@ -122,7 +122,7 @@ export class WalletController {
   @Api({ m: 'POST', path: '/v1/supplier/tax-form', access: 'supplier:withdraw', reauth: true, summary: 'Submit a tax form. The number is kept in the vault and only the last digits are shown', body: z.strictObject({ type: z.enum(['W-9', 'W-8BEN', 'W-8BEN-E']), name: z.string().trim().min(2).max(120), tax_id: z.string().trim().regex(/^[A-Za-z0-9 -]{5,30}$/, 'Check the number'), certify: z.literal(true, { message: 'Confirm that the form is true' }) }) })
   async taxForm(@C() ctx: Ctx, @In() i: any) {
     needMfa(ctx); const b = i.body; return this.db.service(async (t) => {
-      const s = (await t.one('select id, country, tax_form from suppliers where id = $1 for update', [ctx.supplier!.id]))!; const digits = b.tax_id.replace(/[^A-Za-z0-9]/g, '');
+      const s = (await t.one('select id, country, tax_form from suppliers where id = $1 for no key update', [ctx.supplier!.id]))!; const digits = b.tax_id.replace(/[^A-Za-z0-9]/g, '');
       if ((s.country === 'US') !== (b.type === 'W-9')) throw bad('invalid_input', s.country === 'US' ? 'Suppliers in the United States submit W-9' : 'Suppliers outside the United States submit W-8BEN or W-8BEN-E', { fields: { type: 'Choose the other form' } }); if (b.type === 'W-9' && !/^\d{9}$/.test(digits)) throw bad('invalid_input', 'SSN or EIN has 9 digits', { fields: { tax_id: 'SSN or EIN has 9 digits' } });
       const vault_id = await this.vault.put(`supplier:${s.id}`, 'tax_form', JSON.stringify({ ...b, at: this.clock.now() })); const form = { type: b.type, name: b.name, last4: digits.slice(-4), submitted_at: this.clock.now(), vault_id };
       await t.q("update suppliers set tax_form = $2, tax_form_status = 'accepted' where id = $1", [s.id, JSON.stringify(form)]); await this.vault.remove(s.tax_form?.vault_id); await this.audit.log(ctx, { action: 'payout.tax_form', object: ['supplier', s.id], supplier: s.id, after: { type: b.type } }, t); return { status: 'accepted', type: form.type, last4: form.last4 };
@@ -131,7 +131,7 @@ export class WalletController {
   @Api({ m: 'PATCH', path: '/v1/supplier/payout-settings', access: 'supplier:withdraw', reauth: true, summary: 'Payout schedule and bank account', body: z.strictObject({ schedule: z.enum(['weekly', 'biweekly', 'monthly']).optional(), bank_last4: z.string().regex(/^\d{4}$/).optional() }) })
   async settings(@C() ctx: Ctx, @In() i: any) {
     needMfa(ctx); await this.db.service(async (t) => {
-      const s = (await t.one('select * from suppliers where id = $1 for update', [ctx.supplier!.id]))!; if (i.body.schedule) await t.q('update suppliers set payout_schedule = $2 where id = $1', [s.id, i.body.schedule]);
+      const s = (await t.one('select * from suppliers where id = $1 for no key update', [ctx.supplier!.id]))!; if (i.body.schedule) await t.q('update suppliers set payout_schedule = $2 where id = $1', [s.id, i.body.schedule]);
       if (i.body.bank_last4 && i.body.bank_last4 !== s.bank_last4) {
         if (config.PAYMENT_MODE === 'stripe') throw conflict('use_stripe', 'Change bank details on the Stripe page');
         await t.q("update suppliers set bank_last4 = $2, payout_paused_until = case when bank_last4 is null then null else app_now() + interval '72 hours' end where id = $1", [s.id, i.body.bank_last4]);

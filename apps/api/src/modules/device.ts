@@ -31,7 +31,7 @@ export class Devices implements OnModuleInit {
     const p = await t.one('select local_agents, managed_devices_only from org_policies where org_id = $1', [orgId]); if (!p?.managed_devices_only) return true;
     return !!key && (await t.exec('update org_device_keys set last_used_at = app_now() where org_id = $1 and key_hash = $2 and revoked_at is null', [orgId, sha256(key)])) > 0;
   }
-  async run(ctx: Ctx, id: string, t: Tx, lock = false) { return first(await t.one(`select r.* from runs r where r.id = $1 and r.user_id = $2 and r.on_device${lock ? ' for update' : ''}`, [id, ctx.userId]), 'This task'); }
+  async run(ctx: Ctx, id: string, t: Tx, lock = false) { return first(await t.one(`select r.* from runs r where r.id = $1 and r.user_id = $2 and r.on_device${lock ? ' for no key update' : ''}`, [id, ctx.userId]), 'This task'); }
   /** Two computers of one person never do one task twice. */
   async claim(ctx: Ctx, id: string, key: string | null) {
     const mine = await this.db.service(async (t) => {

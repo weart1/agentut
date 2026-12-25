@@ -67,7 +67,7 @@ export class Orders implements OnModuleInit {
     return { agent, plan, list: due, net: due, seats };
   }
   private async promo(t: Tx, code: string, items: Item[]): Promise<{ row: any; cents: number }> {
-    const p = await t.one('select * from promo_codes where code = $1 and active and expires_at > app_now() and used < max_uses for update', [code]);
+    const p = await t.one('select * from promo_codes where code = $1 and active and expires_at > app_now() and used < max_uses for no key update', [code]);
     const it = p && items.find((x) => x.agent.supplier_id === p.supplier_id && (!p.agent_id || p.agent_id === x.agent.id));
     if (!it) throw bad('promo_invalid', 'This promo code doesn’t work for this order', { fields: { promo_code: 'This promo code doesn’t work for this order' } });
     const cents = Math.min(it.net, p.percent ? bps(it.net, p.percent * 100) : p.amount_cents); it.net -= cents;
@@ -210,7 +210,7 @@ export class Orders implements OnModuleInit {
   /** Twice the same button or a lost connection gives the same payment (PAY-1). */
   async checkout(ctx: Ctx, orderId: string, method: 'card' | 'stablecoin' | 'invoice', key: string, network?: string) {
     const { o, p } = await this.db.service(async (t) => {
-      const o = await this.own(ctx, orderId, t); await t.q('select 1 from orders where id = $1 for update', [o.id]);
+      const o = await this.own(ctx, orderId, t); await t.q('select 1 from orders where id = $1 for no key update', [o.id]);
       if (o.status === 'paid') throw conflict('already_paid', 'This order is already paid');
       if (o.status === 'vat_check') throw conflict('vat_check', 'We are still checking the VAT number');
       if (o.status !== 'awaiting_payment' && o.status !== 'failed') throw conflict('order_closed', 'This order is closed. Start again from the agent page');
@@ -245,7 +245,7 @@ export class Orders implements OnModuleInit {
   async settle(provider: string, externalId: string): Promise<State['state']> {
     const s = await this.providers.byId(provider).status(externalId);
     await this.db.service(async (t) => {
-      const p = await t.one('select * from payments where provider = $1 and external_id = $2 for update', [provider, externalId]);
+      const p = await t.one('select * from payments where provider = $1 and external_id = $2 for no key update', [provider, externalId]);
       if (!p) return;
       if (s.state === 'paid') return this.succeed(t, p, s);
       if (['succeeded', 'refunded', 'partially_refunded', 'disputed'].includes(p.status)) return;
@@ -258,7 +258,7 @@ export class Orders implements OnModuleInit {
   }
   async succeed(t: Tx, p: any, s: State) {
     if (['succeeded', 'refunded', 'partially_refunded', 'disputed'].includes(p.status)) return;
-    const o = (await t.one('select * from orders where id = $1 for update', [p.order_id]))!;
+    const o = (await t.one('select * from orders where id = $1 for no key update', [p.order_id]))!;
     if (s.amountCents !== p.amount_cents || s.currency !== 'usd') { await this.audit.security('payment_amount_mismatch', 'high', { user: p.user_id, details: { payment: p.id, expected: p.amount_cents, got: s.amountCents }, action: 'access not opened' }, t); return; }
     await t.q("update payments set status = 'succeeded', fee_cents = $2, charge_id = $3, payer = $4, succeeded_at = app_now() where id = $1", [p.id, s.feeCents, s.chargeId, JSON.stringify(s.payer)]);
     if (o.status === 'paid') { await this.jobs.add('payment.duplicate', { id: p.id }, { tx: t }); return; }
@@ -308,7 +308,7 @@ export class Orders implements OnModuleInit {
     }
     const months = plan.model === 'run_pack' ? 12 : o.period === 'year' ? 12 : o.months; const runs = plan.runs * (plan.model === 'per_seat' ? o.seats : 1);
     if (o.license_id) { // renewal
-      const l = (await t.one('select * from licenses where id = $1 for update', [o.license_id]))!; const from = l.period_end && l.period_end > new Date(now.getTime() - 40 * DAY) ? l.period_end : now; const end = addMonths(from, months);
+      const l = (await t.one('select * from licenses where id = $1 for no key update', [o.license_id]))!; const from = l.period_end && l.period_end > new Date(now.getTime() - 40 * DAY) ? l.period_end : now; const end = addMonths(from, months);
       await t.q("update licenses set status = 'active', plan_id = $2, seats = $3, price_cents = $4, runs_limit = $5, runs_used = 0, period_start = $6, period_end = $7, runs_reset_at = $8, next_plan_id = null, next_seats = null, dunning_step = 0, past_due_since = null, last_order_id = $9 where id = $1", [l.id, plan.id, o.seats, o.net_cents, runs, from, end, months > 1 ? addMonths(from, 1) : null, o.id]);
       await t.q("update schedules set status = 'active', pause_reason = null where installation_id in (select id from installations where license_id = $1) and pause_reason = 'payment'", [l.id]);
       await t.q("update installations set status = 'active', status_reason = null where license_id = $1 and status_reason = 'payment'", [l.id]);

@@ -49,7 +49,7 @@ export class Ledger implements OnModuleInit {
     return { pending: g('pending'), available: g('available'), frozen: g('frozen'), paid_out: paid };
   }
   async rateFor(supplierId: string, t: Tx): Promise<number> {
-    const s = await t.one('select lifetime_sales_cents, rate_override_bps from suppliers where id = $1 for update', [supplierId]);
+    const s = await t.one('select lifetime_sales_cents, rate_override_bps from suppliers where id = $1 for no key update', [supplierId]);
     return s!.rate_override_bps ?? commissionFor(s!.lifetime_sales_cents, await setting(t, 'commission', COMMISSION_LADDER as any)).bps;
   }
   /** Sales are counted for life, net of refunds. The new rate applies from the next sale. */
@@ -109,7 +109,7 @@ export class Ledger implements OnModuleInit {
    * proportion. The part that cannot be recovered (channel fee, runs already used) is paid by the side at fault.
    */
   async postRefund(t: Tx, p: { order: any; refundId: string; amount: number; fault: 'supplier' | 'platform' | 'none'; kind?: string; extraFee?: number; fromFrozen?: boolean }) {
-    const h = await t.one('select * from sale_holds where order_id = $1 for update', [p.order.id]);
+    const h = await t.one('select * from sale_holds where order_id = $1 for no key update', [p.order.id]);
     const cash = h && ['app_store', 'app_store_small', 'google_play'].includes(h.channel) ? 'cash.store' : 'cash.stripe';
     const total = p.order.total_cents; const part = (x: number) => Math.round((x * p.amount) / total);
     const tax = part(p.order.tax_cents);
@@ -138,14 +138,14 @@ export class Ledger implements OnModuleInit {
   }
   /** A bank dispute: the supplier share is out of reach until the bank decides (PAY-6). */
   async freeze(t: Tx, orderId: string, ref: string) {
-    const h = await t.one('select * from sale_holds where order_id = $1 for update', [orderId]);
+    const h = await t.one('select * from sale_holds where order_id = $1 for no key update', [orderId]);
     if (!h || h.status === 'reversed') return;
     const amount = h.supplier_cents - h.reversed_cents; const from = h.status === 'pending' || h.status === 'frozen' ? 'supplier.pending' : 'supplier.available';
     await this.post(t, { kind: 'dispute_hold', ref: ['dispute', ref], supplier: h.supplier_id, order: orderId, dedupe: `freeze:${ref}`, lines: [{ account: from, owner: h.supplier_id, debit: amount }, { account: 'supplier.frozen', owner: h.supplier_id, credit: amount }] });
     await t.q("update sale_holds set status = 'frozen' where id = $1", [h.id]);
   }
   async unfreeze(t: Tx, orderId: string, ref: string) {
-    const h = await t.one("select * from sale_holds where order_id = $1 and status = 'frozen' for update", [orderId]);
+    const h = await t.one("select * from sale_holds where order_id = $1 and status = 'frozen' for no key update", [orderId]);
     if (!h) return;
     const amount = h.supplier_cents - h.reversed_cents; const back = h.available_at > this.clock.now() ? 'pending' : 'available';
     await this.post(t, { kind: 'dispute_release', ref: ['dispute', ref], supplier: h.supplier_id, order: orderId, dedupe: `unfreeze:${ref}`, lines: [{ account: 'supplier.frozen', owner: h.supplier_id, debit: amount }, { account: `supplier.${back}`, owner: h.supplier_id, credit: amount }] });
@@ -156,7 +156,7 @@ export class Ledger implements OnModuleInit {
   async releaseHolds() {
     const due = await this.db.s.q("select id from sale_holds where status = 'pending' and available_at <= app_now() and store_paid order by available_at limit 1000");
     for (const { id } of due) await this.db.service(async (t) => {
-      const h = await t.one("select * from sale_holds where id = $1 and status = 'pending' for update", [id]);
+      const h = await t.one("select * from sale_holds where id = $1 and status = 'pending' for no key update", [id]);
       if (!h) return;
       const amount = h.supplier_cents - h.reversed_cents;
       await this.post(t, { kind: 'hold_released', ref: ['hold', h.id], supplier: h.supplier_id, order: h.order_id, dedupe: `release:${h.id}`, lines: [{ account: 'supplier.pending', owner: h.supplier_id, debit: amount }, { account: 'supplier.available', owner: h.supplier_id, credit: amount }] });
@@ -168,7 +168,7 @@ export class Ledger implements OnModuleInit {
   async trueUpReserves() {
     const due = await this.db.s.q("select id from sale_holds where not reserve_released and order_id is not null and period_end <= app_now() and status <> 'frozen' limit 1000");
     for (const { id } of due) await this.db.service(async (t) => {
-      const h = await t.one('select * from sale_holds where id = $1 and not reserve_released for update', [id]);
+      const h = await t.one('select * from sale_holds where id = $1 and not reserve_released for no key update', [id]);
       if (!h) return;
       const left = await this.balance('run.reserve', h.order_id, t); const cents = Math.floor(left / MICROS_PER_CENT);
       if (left > 0) {

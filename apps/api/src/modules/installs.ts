@@ -46,7 +46,7 @@ export class Installs implements OnModuleInit {
   }
   async create(ctx: Ctx, licenseId: string): Promise<any> {
     return this.db.service(async (t) => {
-      const l = first(await t.one('select l.*, a.live_version_id, a.status as agent_status, a.supplier_id as sup, a.name as agent from licenses l join agents a on a.id = l.agent_id where l.id = $1 for update of l', [licenseId]), 'This subscription');
+      const l = first(await t.one('select l.*, a.live_version_id, a.status as agent_status, a.supplier_id as sup, a.name as agent from licenses l join agents a on a.id = l.agent_id where l.id = $1 for no key update of l', [licenseId]), 'This subscription');
       const seat = l.org_id && await t.one('select 1 from license_seats where license_id = $1 and user_id = $2', [l.id, ctx.userId]); if (l.org_id ? !ctx.orgs.some((o) => o.id === l.org_id) || (l.user_id !== ctx.userId && !seat) : l.user_id !== ctx.userId) throw notFound('This subscription');
       if (!['active', 'trial'].includes(l.status)) throw conflict('subscription_ended', 'This subscription is not active');
       const old = await t.one('select id from installations where license_id = $1 and user_id = $2 and removed_at is null', [l.id, ctx.userId]); if (old) return old;
@@ -109,13 +109,13 @@ export class Installs implements OnModuleInit {
   }
   async offer(i: any) {
     await this.db.service(async (t) => {
-      const cur = await t.one('select version_id, manifest from installations i join agent_versions v on v.id = i.version_id where i.id = $1 for update of i', [i.id]); if (!cur || cur.version_id === i.live_version_id) return; const next = (await t.one('select manifest, version from agent_versions where id = $1', [i.live_version_id]))!; const had = new Set((cur.manifest as Manifest).permissions.map((p) => p.scope)); const more = (next.manifest as Manifest).permissions.filter((p) => !had.has(p.scope)); const net = (next.manifest as Manifest).network.allow.some((h) => !(cur.manifest as Manifest).network.allow.includes(h));
+      const cur = await t.one('select version_id, manifest from installations i join agent_versions v on v.id = i.version_id where i.id = $1 for no key update of i', [i.id]); if (!cur || cur.version_id === i.live_version_id) return; const next = (await t.one('select manifest, version from agent_versions where id = $1', [i.live_version_id]))!; const had = new Set((cur.manifest as Manifest).permissions.map((p) => p.scope)); const more = (next.manifest as Manifest).permissions.filter((p) => !had.has(p.scope)); const net = (next.manifest as Manifest).network.allow.some((h) => !(cur.manifest as Manifest).network.allow.includes(h));
       if (more.length || net || !i.auto_update) { await t.q('update installations set pending_version_id = $2 where id = $1', [i.id, i.live_version_id]); if (more.length || net) await this.notify.user(i.user_id, 'update.new_access', { title: `${i.name} asks for new access`, body: more.length ? more.map((p) => SCOPE_MAP.get(p.scope)!.label).join(', ') : 'It wants to send data to a new address', link: `/agents/my/${i.id}/settings`, agentId: i.agent_id, dedupe: `access:${i.id}:${i.live_version_id}` }, t); return; }
       await this.apply(t, i.id, i.live_version_id, null);
     });
   }
   async apply(t: Tx, id: string, versionId: string, by: string | null) {
-    const i = (await t.one('select * from installations where id = $1 for update', [id]))!; const v = (await t.one('select id, manifest, version from agent_versions where id = $1', [versionId]))!; const m = v.manifest as Manifest; const known = new Set(m.settings.map((s) => s.key)); const settings = { ...settingDefaults(m), ...Object.fromEntries(Object.entries(i.settings).filter(([k]) => known.has(k))) };
+    const i = (await t.one('select * from installations where id = $1 for no key update', [id]))!; const v = (await t.one('select id, manifest, version from agent_versions where id = $1', [versionId]))!; const m = v.manifest as Manifest; const known = new Set(m.settings.map((s) => s.key)); const settings = { ...settingDefaults(m), ...Object.fromEntries(Object.entries(i.settings).filter(([k]) => known.has(k))) };
     await t.q('update installations set version_id = $2, pending_version_id = null, settings = $3 where id = $1', [id, v.id, JSON.stringify(settings)]); await this.history(t, i, by, { version_id: i.version_id }, { version_id: v.id, version: v.version });
     await t.q('update grants set revoked_at = app_now() where installation_id = $1 and revoked_at is null and not (scope = any($2))', [id, m.permissions.map((p) => p.scope)]); await this.refresh(t, id);
   }
@@ -127,7 +127,7 @@ export class Installs implements OnModuleInit {
   }
   private async fire(id: string) {
     const x = await this.db.service(async (t) => {
-      const s = await t.one("select s.*, i.org_id as i_org, i.region, u.status as u_status, a.name as agent, (select m.status from org_members m where m.org_id = i.org_id and m.user_id = s.user_id) as member from schedules s join installations i on i.id = s.installation_id join users u on u.id = s.user_id join agents a on a.id = i.agent_id where s.id = $1 and s.status = 'active' and s.next_run_at <= app_now() for update of s skip locked", [id]); if (!s) return null;
+      const s = await t.one("select s.*, i.org_id as i_org, i.region, u.status as u_status, a.name as agent, (select m.status from org_members m where m.org_id = i.org_id and m.user_id = s.user_id) as member from schedules s join installations i on i.id = s.installation_id join users u on u.id = s.user_id join agents a on a.id = i.agent_id where s.id = $1 and s.status = 'active' and s.next_run_at <= app_now() for no key update of s skip locked", [id]); if (!s) return null;
       if (s.u_status !== 'active' || (s.i_org && s.member !== 'active')) { await t.q("update schedules set status = 'paused', pause_reason = 'owner_left' where id = $1", [id]); return null; }
       await t.q('update schedules set next_run_at = $2, last_run_at = app_now() where id = $1', [id, nextRun(rule(s), this.clock.now())]); return s;
     });
@@ -175,7 +175,7 @@ export class InstallsController {
   @Api({ m: 'PATCH', path: '/v1/installations/:id/settings', access: 'user', summary: 'Change settings. A draft is used only by test runs', body: z.strictObject({ settings: z.record(z.string(), z.unknown()).optional(), own_instructions: z.string().max(4000).optional(), draft: z.boolean().default(false), auto_update: z.boolean().optional(), retention_days: z.number().int().min(0).max(30).optional(), name: z.string().trim().max(80).optional() }) })
   async settings(@C() ctx: Ctx, @In() i: any) {
     return this.db.service(async (t) => {
-      const x = await this.ins.own(ctx, i.params.id, t); await t.q('select 1 from installations where id = $1 for update', [x.id]); const m = x.manifest as Manifest; const b = i.body; const row: Record<string, unknown> = {};
+      const x = await this.ins.own(ctx, i.params.id, t); await t.q('select 1 from installations where id = $1 for no key update', [x.id]); const m = x.manifest as Manifest; const b = i.body; const row: Record<string, unknown> = {};
       if (b.settings) { const v = validateSettings(m, { ...x.settings, ...(b.draft ? x.draft_settings ?? {} : {}), ...b.settings }); if (!v.ok) throw bad('invalid_input', Object.values(v.errors)[0], { fields: v.errors }); if (b.draft) row.draft_settings = JSON.stringify(v.values); else { row.settings = JSON.stringify(v.values); row.draft_settings = null; } }
       if (b.own_instructions !== undefined) { if (m.customization === 'closed') throw forbidden('The supplier does not allow own instructions'); row.own_instructions = b.own_instructions; }
       if (b.auto_update !== undefined) row.auto_update = b.auto_update; if (b.name !== undefined) row.name = b.name || null; if (b.retention_days !== undefined) { if (b.retention_days > m.data.retention_days) throw bad('invalid_input', `This agent keeps data for up to ${m.data.retention_days} days`); row.retention_days = b.retention_days; }

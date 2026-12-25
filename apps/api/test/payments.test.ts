@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { DAY, HOUR } from '../src/core/clock.js';
+import { Jobs } from '../src/core/jobs.js';
 import { Billing } from '../src/modules/billing.js';
 import { Ledger } from '../src/modules/ledger.js';
 import { Payouts } from '../src/modules/payouts.js';
@@ -23,6 +24,12 @@ describe('checkout', () => {
     const { plan } = await shop(); const p = await k.person(); const o = await p.post('/v1/orders', { plan_id: plan, start_now: true }); const c = await p.post('/v1/checkout/card', { order_id: o.id }); const list = async () => (await p.get('/v1/subscriptions')).items.length; expect(await list()).toBe(0); const session = c.checkout_url.split('/').at(-1);
     await p.post(`/v1/sandbox-pay/${session}`, { action: 'delay' }); await k.work(); expect(await list()).toBe(0); expect((await p.get(`/v1/payments/${c.id}`)).status).toBe('checking'); expect((await event('checkout.session.completed', { id: 'cs_test_unknown' })).status).toBeLessThan(300); await k.work(); expect(await list()).toBe(0);
     await p.post(`/v1/sandbox-pay/${session}`, { action: 'confirm' }); await k.work(); expect(await list()).toBe(1); await books();
+  });
+  it('twelve people buy the same agent in the same second, and nobody waits for a second attempt', async () => {
+    const { s, a, plan } = await shop(); const from = (await k.db.s.one('select coalesce(max(id), 0) as id from jobs'))!.id; const people = await Promise.all(Array.from({ length: 12 }, () => k.person()));
+    const sessions = await Promise.all(people.map(async (p) => { const o = await p.post('/v1/orders', { plan_id: plan, start_now: true }); return (await p.post('/v1/checkout/card', { order_id: o.id })).checkout_url.split('/').at(-1); })); await Promise.all(people.map((p, i) => p.post(`/v1/sandbox-pay/${sessions[i]}`, { action: 'pay' })));
+    const jobs = k.get(Jobs); await Promise.all(Array.from({ length: 6 }, () => jobs.drain())); const again = await k.db.s.q("select kind, last_error from jobs where id > $1 and (attempts > 1 or last_error is not null)", [from]); expect(again).toEqual([]);
+    for (const p of people) expect((await p.get('/v1/subscriptions')).items).toHaveLength(1); expect((await k.db.s.one('select installs from agents where id = $1', [a.id]))!.installs).toBe(12); expect((await k.db.s.one('select lifetime_sales_cents::int as c from suppliers where id = $1', [s.supplier.id]))!.c).toBe(12 * 2400); await books();
   });
   it('PAY-2: a refused card opens nothing and can be tried again', async () => { const { plan } = await shop(); const p = await k.person(); const o = await p.post('/v1/orders', { plan_id: plan, start_now: true }); const c = await p.post('/v1/checkout/card', { order_id: o.id }); const s = c.checkout_url.split('/').at(-1); await p.post(`/v1/sandbox-pay/${s}`, { action: 'pay', card: '4000000000000002' }); await k.work(); expect((await p.get('/v1/subscriptions')).items).toHaveLength(0); const c2 = await p.post('/v1/checkout/card', { order_id: o.id }); await p.post(`/v1/sandbox-pay/${c2.checkout_url.split('/').at(-1)}`, { action: 'pay' }); await k.work(); expect((await p.get(`/v1/orders/${o.id}`)).status).toBe('paid'); });
   it('PAY-3: a price changed in the app is not accepted', async () => { const { plan } = await shop(); const p = await k.person(); expect((await p.no('POST', '/v1/orders', { plan_id: plan, start_now: true, expected_total_cents: 100 })).code).toBe('price_changed'); expect((await p.no('POST', '/v1/orders', { plan_id: plan, start_now: true, total_cents: 100 })).code).toBe('invalid_input'); });

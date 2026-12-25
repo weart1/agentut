@@ -63,7 +63,7 @@ export class Billing implements OnModuleInit {
   private async renewalPaid(provider: string, inv: { id: string; subscription: string; amount_paid: number; charge: string; fee?: number; billing_reason?: string }): Promise<string> {
     if (inv.billing_reason === 'subscription_create') return 'first payment is handled by checkout';
     return this.db.service(async (t) => {
-      const l = await t.one('select * from licenses where external_subscription_id = $1 for update', [inv.subscription]);
+      const l = await t.one('select * from licenses where external_subscription_id = $1 for no key update', [inv.subscription]);
       if (!l) throw new Error('Subscription is not known yet');
       if (await t.one('select 1 from payments where provider = $1 and external_id = $2', [provider, inv.id])) return 'repeat';
       const { order, cents } = await this.renewalOrder(t, l);
@@ -86,7 +86,7 @@ export class Billing implements OnModuleInit {
   }
   private async renewalFailed(inv: { subscription: string }): Promise<string> {
     return this.db.service(async (t) => {
-      const l = await t.one("select l.*, a.name from licenses l join agents a on a.id = l.agent_id where l.external_subscription_id = $1 and l.status in ('active','past_due') for update of l", [inv.subscription]); if (!l) return 'no licence';
+      const l = await t.one("select l.*, a.name from licenses l join agents a on a.id = l.agent_id where l.external_subscription_id = $1 and l.status in ('active','past_due') for no key update of l", [inv.subscription]); if (!l) return 'no licence';
       const step = Math.min(4, l.dunning_step + 1);
       await t.q("update licenses set status = 'past_due', past_due_since = coalesce(past_due_since, app_now()), dunning_step = $2 where id = $1", [l.id, step]);
       await this.notify.user(l.user_id, 'payment.failed', { title: `We could not charge your card for ${l.name}`, body: step < 4 ? 'The agent keeps working. We will try again in two days. Change your card in Subscriptions' : 'This was the last try. Change your card to keep the agent working', link: '/subscriptions', dedupe: `dunning:${l.id}:${step}:${l.period_end?.toISOString()}` }, t);
@@ -209,7 +209,7 @@ export class Billing implements OnModuleInit {
     return out;
   }
   async decideRefund(t: Tx, id: string, d: { approve: boolean; by: string; reason?: string; fault: 'supplier' | 'platform' | 'none'; amount?: number }) {
-    const r = await t.one("select * from refunds where id = $1 and status in ('supplier_review','platform_review','second_approval') for update", [id]); if (!r) throw conflict('closed', 'This request is already decided');
+    const r = await t.one("select * from refunds where id = $1 and status in ('supplier_review','platform_review','second_approval') for no key update", [id]); if (!r) throw conflict('closed', 'This request is already decided');
     if (!d.approve) { await t.q("update refunds set status = 'declined', decided_by = $2, decision_reason = $3 where id = $1", [id, d.by, d.reason]); await this.notify.user(r.user_id, 'refund', { title: 'Your refund request was declined', body: d.reason ?? '', link: `/orders/${r.order_id}` }, t); return; }
     await t.q("update refunds set status = 'processing', decided_by = $2, decision_reason = $3, fault = $4, amount_cents = coalesce($5, amount_cents) where id = $1", [id, d.by, d.reason ?? null, d.fault, d.amount ?? null]);
     await this.jobs.add('refund.run', { id }, { tx: t });
@@ -228,8 +228,8 @@ export class Billing implements OnModuleInit {
     await this.db.service((t) => this.finishRefund(t, id));
   }
   private async finishRefund(t: Tx, id: string, opts: { fromFrozen?: boolean } = {}) {
-    const r = await t.one("select * from refunds where id = $1 and status = 'processing' for update", [id]); if (!r) return;
-    const o = (await t.one('select * from orders where id = $1 for update', [r.order_id]))!;
+    const r = await t.one("select * from refunds where id = $1 and status = 'processing' for no key update", [id]); if (!r) return;
+    const o = (await t.one('select * from orders where id = $1 for no key update', [r.order_id]))!;
     await this.ledger.postRefund(t, { order: o, refundId: r.id, amount: r.amount_cents, fault: r.fault ?? 'none', fromFrozen: opts.fromFrozen });
     await t.q("update refunds set status = 'done', done_at = app_now() where id = $1", [id]);
     const done = (await t.one("select coalesce(sum(amount_cents),0)::int as v from refunds where order_id = $1 and status = 'done'", [o.id]))!.v; const full = done >= o.total_cents;
@@ -246,7 +246,7 @@ export class Billing implements OnModuleInit {
   /** Refund made in the Stripe dashboard: we only repeat it in our books. */
   private async refundSeen(provider: string, ch: { id: string; amount_refunded: number }): Promise<string> {
     return this.db.service(async (t) => {
-      const p = await t.one('select * from payments where provider = $1 and charge_id = $2 for update', [provider, ch.id]); if (!p) return 'unknown charge';
+      const p = await t.one('select * from payments where provider = $1 and charge_id = $2 for no key update', [provider, ch.id]); if (!p) return 'unknown charge';
       const known = (await t.one("select coalesce(sum(amount_cents),0)::int as v from refunds where payment_id = $1 and status in ('done','processing')", [p.id]))!.v; const extra = ch.amount_refunded - known; if (extra <= 0) return 'known';
       const o = (await t.one('select * from orders where id = $1', [p.order_id]))!;
       const r = await t.insert('refunds', { payment_id: p.id, order_id: o.id, user_id: o.user_id, org_id: o.org_id, supplier_id: o.supplier_id, reason: 'Refund made at the payment partner', kind: 'platform', amount_cents: extra, status: 'processing', fault: 'platform', external_id: ch.id, decided_by: 'payment partner' });
@@ -257,7 +257,7 @@ export class Billing implements OnModuleInit {
   // ---- bank disputes ----
   private async disputeOpened(d: { id: string; charge: string; amount: number; fee?: number }): Promise<string> {
     return this.db.service(async (t) => {
-      const p = await t.one('select * from payments where charge_id = $1 for update', [d.charge]); if (!p) throw new Error('Charge is not known yet');
+      const p = await t.one('select * from payments where charge_id = $1 for no key update', [d.charge]); if (!p) throw new Error('Charge is not known yet');
       const o = (await t.one('select * from orders where id = $1', [p.order_id]))!; const orders = o.kind === 'bundle' ? await t.q('select * from orders where parent_id = $1', [o.id]) : [o];
       const chat = await t.one('select count(*)::int as n from messages m join conversations c on c.id = m.conversation_id where c.order_id = $1', [o.id]); const runs = await t.q('select queued_at, status from runs where license_id = $1 order by queued_at limit 50', [o.license_id]);
       const row = await t.one('insert into bank_disputes (payment_id, order_id, supplier_id, external_id, amount_cents, fee_cents, evidence) values ($1,$2,$3,$4,$5,$6,$7) on conflict do nothing returning id', [p.id, o.id, o.supplier_id, d.id, d.amount, d.fee ?? 1500, JSON.stringify({ receipt: o.number, terms_accepted_at: o.evidence?.terms_accepted_at, start_now_consent: o.start_now_consent, run_dates: runs.map((r) => r.queued_at), runs_ok: runs.filter((r) => r.status === 'succeeded').length, messages: chat?.n ?? 0 })]);
@@ -270,7 +270,7 @@ export class Billing implements OnModuleInit {
   }
   private async disputeClosed(d: { id: string; status: string }): Promise<string> {
     return this.db.service(async (t) => {
-      const b = await t.one("select * from bank_disputes where external_id = $1 for update", [d.id]); if (!b) throw new Error('Dispute is not known yet'); if (b.status !== 'open') return 'repeat';
+      const b = await t.one("select * from bank_disputes where external_id = $1 for no key update", [d.id]); if (!b) throw new Error('Dispute is not known yet'); if (b.status !== 'open') return 'repeat';
       const won = d.status === 'won'; await t.q('update bank_disputes set status = $2, closed_at = app_now() where id = $1', [b.id, won ? 'won' : 'lost']);
       const o = (await t.one('select * from orders where id = $1', [b.order_id]))!; const orders = o.kind === 'bundle' ? await t.q('select * from orders where parent_id = $1', [o.id]) : [o];
       if (won) { for (const x of orders) { await this.ledger.unfreeze(t, x.id, `${d.id}:${x.id}`); await t.q("update licenses set status = 'active' where id = $1 and status = 'paused' and past_due_since is null", [x.license_id]); } await t.q("update payments set status = 'succeeded' where id = $1", [b.payment_id]); return 'won'; }
@@ -290,7 +290,7 @@ export class Billing implements OnModuleInit {
   }
   private async accountUpdated(a: { id: string; payouts_enabled?: boolean; requirements?: { currently_due?: string[]; past_due?: string[] }; external_accounts?: { data?: { last4?: string }[] } }): Promise<string> {
     return this.db.service(async (t) => {
-      const s = await t.one('select * from suppliers where connect_account_id = $1 for update', [a.id]); if (!s) return 'unknown account';
+      const s = await t.one('select * from suppliers where connect_account_id = $1 for no key update', [a.id]); if (!s) return 'unknown account';
       const due = [...(a.requirements?.past_due ?? []), ...(a.requirements?.currently_due ?? [])]; const state = due.length ? 'action_needed' : a.payouts_enabled ? 'verified' : 'in_review'; const last4 = a.external_accounts?.data?.[0]?.last4 ?? null;
       const changed = last4 && s.bank_last4 && last4 !== s.bank_last4;
       await t.q('update suppliers set verification = $2, verification_due = $3, bank_last4 = coalesce($4, bank_last4), payout_paused_until = case when $5 then app_now() + interval $$72 hours$$ else payout_paused_until end where id = $1', [s.id, state, JSON.stringify(due), last4, !!changed]);
@@ -335,7 +335,7 @@ export class Billing implements OnModuleInit {
   async cryptoEvent(e: { id: string; type: string; invoice_id: string; received?: number; tx?: string; sender?: string; coin?: string; network?: string; rate?: number }) {
     await this.db.service(async (t) => {
       const fresh = await t.one("insert into payment_events (provider, external_id, type, body, fingerprint, processed_at, result) values ('crypto', $1, $2, $3, $4, app_now(), 'ok') on conflict do nothing returning id", [e.id, e.type, JSON.stringify(e), sha256(JSON.stringify(e))]); if (!fresh) return;
-      const p = await t.one("select * from payments where provider = 'crypto' and external_id = $1 for update", [e.invoice_id]); if (!p) throw new Error('Unknown crypto invoice'); const c = (await t.one('select * from crypto_payments where payment_id = $1 for update', [p.id]))!;
+      const p = await t.one("select * from payments where provider = 'crypto' and external_id = $1 for no key update", [e.invoice_id]); if (!p) throw new Error('Unknown crypto invoice'); const c = (await t.one('select * from crypto_payments where payment_id = $1 for no key update', [p.id]))!;
       const set = (state: string, extra: Record<string, unknown> = {}) => t.update('crypto_payments', { payment_id: p.id }, { state, ...extra });
       if (e.type === 'payment.detected') { await set('found', { tx_hash: e.tx }); await t.q("update payments set status = 'checking' where id = $1 and status = 'pending'", [p.id]); return; }
       if (e.type === 'payment.confirming') { await set('confirming'); return; }
