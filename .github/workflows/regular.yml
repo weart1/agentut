@@ -1,0 +1,43 @@
+# What has to be repeated by the clock: known holes every day, recovery every quarter.
+name: Regular
+on:
+  schedule: [{ cron: "23 5 * * *" }, { cron: "41 6 3 1,4,7,10 *" }]
+  workflow_dispatch:
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+jobs:
+  holes:
+    name: Known holes of foreign code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/prepare
+        with: { build: "false" }
+      - run: pnpm audit --audit-level=high
+      - run: |
+          cargo install --locked --version 0.22.0 cargo-audit
+          for lock in apps/desktop/Cargo.lock infra/sandbox/vm/Cargo.lock; do cargo audit --file "$lock"; done
+  recovery:
+    name: Recovery from a copy
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '41 6 3 1,4,7,10 *'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      db:
+        image: postgres:16-alpine
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/prepare
+      - run: pnpm --filter @agentut/api run build && pnpm run db:reset && pnpm run db:seed
+        env: { DEMO_DAYS: "20" }
+      - run: node scripts/restore-drill.mjs
+        env: { DRILL_REPORT: "${{ runner.temp }}/drill.json" }
+      - uses: actions/upload-artifact@v6
+        with: { name: recovery, path: "${{ runner.temp }}/drill.json", retention-days: 400 }
+      - run: echo "Now the copy of the real database, by a person. docs/runbooks/restore.md, part Drill" >> "$GITHUB_STEP_SUMMARY"

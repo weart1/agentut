@@ -45,7 +45,7 @@ locals {
   zones = ["us-east-1a", "us-east-1b", "us-east-1c"]
 
   # What every server part must know. Names are the ones of apps/api/src/core/config.ts.
-  server = {
+  server = merge({
     WEB_URL                     = "https://${local.hosts.site}"
     ADMIN_URL                   = "https://${local.hosts.console}"
     STATUS_URL                  = "https://status.${var.domain}"
@@ -66,7 +66,14 @@ locals {
     ANDROID_PASSKEY_ORIGIN      = var.android_passkey_origin
     CLAMAV_HOST                 = "antivirus.agentut.internal:3310"
     OTEL_EXPORTER_OTLP_ENDPOINT = "http://collector.agentut.internal:4318"
-  }
+    }, var.stage == "test" ? {
+    # The test copy has a practice bank and shows sign-in codes, so checks can walk through it. It never holds real people.
+    NODE_ENV     = "test-copy"
+    DEV_LOGIN    = "true"
+    PAYMENT_MODE = "sandbox"
+    VAT_PROVIDER = "offline"
+    STRIPE_TAX   = "false"
+  } : {})
   # Names of values inside of the secrets. Each part has a secret of its own, so a leak of one is changed alone.
   secret_names = concat([
     "DATABASE_URL", "DATABASE_SERVICE_URL", "DATABASE_VAULT_URL", "CONTENT_DB_US", "CONTENT_DB_EU", "JWT_SECRET",
@@ -695,6 +702,7 @@ module "delivery" {
   source     = "../../modules/delivery"
   name       = "agentut"
   repository = var.repository
+  stage      = var.stage
   images     = ["api", "web", "admin", "status"]
   downloads  = { host = local.hosts.downloads, zone_id = var.zones.site, certificate = aws_acm_certificate_validation.downloads.certificate_arn }
   statements = [

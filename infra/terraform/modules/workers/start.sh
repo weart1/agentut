@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # First start of a worker: takes the build that is written in the parameter, checks its digest and hands over to
 # infra/sandbox/host/install.sh from that build. Values in dollar braces are filled in by Terraform.
+# shellcheck disable=SC2154
 set -euo pipefail
 exec > >(tee /var/log/agentut-start.log) 2>&1
 trap 'echo "The start failed, the group will replace this machine"; shutdown -h +5' ERR

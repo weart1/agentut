@@ -1,0 +1,22 @@
+# Double the expected load on the test copy, before big releases. Two hours by default.
+name: Load
+on:
+  workflow_dispatch:
+    inputs:
+      minutes: { description: Minutes, default: "120" }
+      people: { description: Requests of people a second, default: "50" }
+      tasks: { description: Tasks of agents a second, default: "5" }
+permissions: { contents: read }
+jobs:
+  load:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    environment: test
+    env: { SITE: "${{ fromJSON(vars.ROLLOUT || '{\"site\":\"\"}').site }}", MINUTES: "${{ inputs.minutes }}", PEOPLE: "${{ inputs.people }}", TASKS: "${{ inputs.tasks }}" }
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - run: node tests/load/load.mjs --base "$SITE/api" --minutes "$MINUTES" --people "$PEOPLE" --tasks "$TASKS" --buyers 400 --report "$RUNNER_TEMP/load.json"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with: { name: load, path: "${{ runner.temp }}/load.json", retention-days: 400 }

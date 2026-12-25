@@ -42,6 +42,10 @@ variables {
 run "plan" {
   command = plan
   assert {
+    condition     = output.checks.practice_closed
+    error_message = "Production must not show sign-in codes or take practice money"
+  }
+  assert {
     condition     = output.checks.balancers_inside
     error_message = "A load balancer got a public address"
   }
@@ -64,5 +68,14 @@ run "plan" {
   assert {
     condition     = output.checks.only_these_open_the_vault == toset(["agentut-api", "agentut-console-api", "agentut-worker"])
     error_message = "Another part got the right to open secrets of people"
+  }
+}
+
+run "test_copy" {
+  command = plan
+  variables { stage = "test" }
+  assert {
+    condition     = !output.checks.practice_closed && output.checks.databases_hidden && output.checks.balancers_inside
+    error_message = "The test copy has a practice bank and the same walls"
   }
 }

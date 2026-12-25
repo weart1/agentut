@@ -15,6 +15,15 @@ variable "repository" {
   type        = string
   description = "owner/name on GitHub"
 }
+variable "stage" {
+  type        = string
+  default     = "production"
+  description = "Name of the environment in GitHub: production, or test for the copy that every release goes to first"
+  validation {
+    condition     = contains(["production", "test"], var.stage)
+    error_message = "production or test"
+  }
+}
 variable "journal_bucket" { type = string }
 variable "locked_vaults" {
   type        = object({ us = string, eu = string })

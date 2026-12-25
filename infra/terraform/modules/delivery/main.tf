@@ -10,6 +10,7 @@ terraform {
 
 variable "name" { type = string }
 variable "repository" { type = string }
+variable "stage" { type = string }
 variable "images" { type = set(string) }
 variable "statements" {
   type        = any
@@ -148,14 +149,15 @@ resource "aws_iam_openid_connect_provider" "github" {
 
 locals {
   roles = {
-    # Builds come only from the main branch, a rollout only from the protected environment with a second person's yes.
+    # Builds come only from the main branch, a rollout only from its environment, which takes nothing but that branch.
+    # The second person says yes before that, in the environment "yes" (.github/workflows/release.yml).
     build = { subject = "repo:${var.repository}:ref:refs/heads/main", statements = [
       { Effect = "Allow", Action = "ecr:GetAuthorizationToken", Resource = "*" },
       { Effect = "Allow", Action = ["ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart", "ecr:CompleteLayerUpload", "ecr:PutImage", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"], Resource = [for r in aws_ecr_repository.this : r.arn] },
       { Effect = "Allow", Action = "s3:PutObject", Resource = "${aws_s3_bucket.this["releases"].arn}/*" },
       { Effect = "Allow", Action = "kms:Sign", Resource = aws_kms_key.release.arn },
     ] }
-    rollout = { subject = "repo:${var.repository}:environment:production", statements = concat(var.statements, [
+    rollout = { subject = "repo:${var.repository}:environment:${var.stage}", statements = concat(var.statements, [
       { Effect = "Allow", Action = "s3:GetObject", Resource = "${aws_s3_bucket.this["releases"].arn}/releases/*" },
       { Effect = "Allow", Action = "kms:Verify", Resource = aws_kms_key.release.arn },
     ]) }

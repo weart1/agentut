@@ -1,0 +1,16 @@
+name: Prepare
+description: Node.js, packages of the repository and the shared code
+inputs:
+  build: { description: Build the shared packages, default: "true" }
+runs:
+  using: composite
+  steps:
+    - run: npm install --global --no-fund --no-audit pnpm@10.28.0
+      shell: bash
+    - uses: actions/setup-node@v6
+      with: { node-version: 22, cache: pnpm }
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+    - if: inputs.build == 'true'
+      run: pnpm run build:packages
+      shell: bash

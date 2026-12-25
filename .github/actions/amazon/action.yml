@@ -1,0 +1,15 @@
+name: Amazon
+description: Lets the command line of AWS show the signed name of this run instead of a key. The role comes from AWS_ROLE_ARN
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        umask 077
+        curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -er .value > "$RUNNER_TEMP/token"
+        # The token lives for minutes, a rollout for an hour, so it is changed for a session at once.
+        aws sts assume-role-with-web-identity --role-arn "$AWS_ROLE_ARN" --role-session-name "github-$GITHUB_RUN_ID" --duration-seconds 7200 --web-identity-token "$(cat "$RUNNER_TEMP/token")" --output json > "$RUNNER_TEMP/session"
+        for p in AWS_ACCESS_KEY_ID=AccessKeyId AWS_SECRET_ACCESS_KEY=SecretAccessKey AWS_SESSION_TOKEN=SessionToken; do
+          value=$(jq -er ".Credentials.${p#*=}" "$RUNNER_TEMP/session"); echo "::add-mask::$value"; echo "${p%%=*}=$value" >> "$GITHUB_ENV"
+        done
+        : > "$RUNNER_TEMP/token"; : > "$RUNNER_TEMP/session"

@@ -6,3 +6,6 @@ onlyBuiltDependencies:
   - "@swc/core"
   - esbuild
   - sharp
+# Newer than their owners ask for, because the asked ones have known holes (pnpm audit).
+overrides:
+  "react-native-svg>css-select": "^7.0.0"

@@ -1,0 +1,168 @@
+# Every change goes through all of this before a second person looks at it. The release calls the same file.
+name: Checks
+on:
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "checks-${{ github.ref }}-${{ github.event_name }}", cancel-in-progress: "${{ github.event_name == 'pull_request' }}" }
+defaults: { run: { shell: bash } }
+
+jobs:
+  code:
+    name: Types, design rules, secrets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: ./.github/actions/prepare
+      - run: node scripts/check-design.mjs
+      - run: node scripts/check-secrets.mjs --history && node scripts/check-secrets.mjs
+      - run: docker run --rm --network none -v "$PWD:/r:ro" zricethezav/gitleaks@sha256:0e99e8821643ea5b235718642b93bb32486af9c8162c8b8731f7cbdc951a7f46 git /r --no-banner --redact
+      - run: pnpm run typecheck
+      - run: node --test tests/scripts/*.test.mjs
+      - name: Shell scripts
+        run: git ls-files '*.sh' | xargs shellcheck --severity=warning
+      - name: The description of the API is the one of the code
+        run: |
+          pnpm --filter @agentut/api run build
+          pnpm --filter @agentut/api run openapi
+          git diff --exit-code docs/api
+
+  api:
+    name: API, money and rights
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      db:
+        image: postgres:16-alpine
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+      cloud:
+        image: postgres:16-alpine
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5433:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: ./.github/actions/prepare
+      - name: All tests; money and rights are covered by at least 90%
+        working-directory: apps/api
+        run: npx vitest run --coverage
+      - name: Databases for an administrator without superuser rights, like in the cloud
+        run: infra/docker/managed-check.sh localhost:5433
+
+  packages:
+    name: SDK, CLI, phone, status page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/prepare
+      - run: pnpm --filter './packages/*' --filter @agentut/status run test
+      - run: pnpm --filter @agentut/mobile run test && pnpm --filter @agentut/mobile run check
+      - name: The code of both phone systems
+        run: pnpm --filter @agentut/mobile run bundle
+
+  computer:
+    name: Core of the desktop app
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-24.04, macos-15, windows-2025] }
+    # Machines of Apple and Windows cost more, so a change that does not touch the app leaves them alone.
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with: { fetch-depth: 0, persist-credentials: false }
+      - id: touched
+        env: { BASE: "${{ github.event.pull_request.base.sha }}" }
+        run: |
+          if [ -z "$BASE" ] || [ "$RUNNER_OS" = Linux ] || ! git diff --quiet "$BASE" HEAD -- apps/desktop packages/sdk-rust; then echo "yes=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.touched.outputs.yes == 'true'
+        uses: actions/cache@v5
+        with: { path: "~/.cargo/registry\napps/desktop/target", key: "cargo-${{ matrix.os }}-${{ hashFiles('apps/desktop/Cargo.lock') }}" }
+      - if: steps.touched.outputs.yes == 'true'
+        working-directory: apps/desktop
+        run: cargo test --locked -p agentut-core
+
+  browser:
+    name: Browser, ${{ matrix.part.name }}
+    needs: [code]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: "screens, first half", args: "--project=pages --shard=1/2" }
+          - { name: "screens, second half", args: "--project=pages --shard=2/2" }
+          - { name: "paths of people", args: "--project=paths" }
+          - { name: "phone and computer", args: "--project=app --project=desktop", apps: true }
+    services:
+      db:
+        image: postgres:16-alpine
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: ./.github/actions/prepare
+      - run: pnpm --filter @agentut/api --filter @agentut/web --filter @agentut/admin run build
+        env: { ADMIN_API_URL: "http://localhost:4001" }
+      - run: pnpm run db:reset && pnpm run db:seed
+        env: { DEMO_DAYS: "40" }
+      - if: matrix.part.apps
+        run: |
+          pnpm --filter @agentut/mobile run web
+          pnpm --filter @agentut/desktop run build
+          cd apps/desktop && cargo build --locked -p agentut-preview
+      - run: pnpm --filter @agentut/e2e exec playwright install --with-deps chromium
+      - run: node scripts/stand.mjs ${{ matrix.part.apps && '--phone' || '' }} -- pnpm --filter @agentut/e2e exec playwright test ${{ matrix.part.args }} --trace off
+      - if: failure()
+        uses: actions/upload-artifact@v6
+        with: { name: "browser-${{ strategy.job-index }}", path: "tests/e2e/report\n.data/stand", retention-days: 7, include-hidden-files: true }
+
+  infrastructure:
+    name: Infrastructure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env: { TERRAFORM: 1.14.3, PROMETHEUS: 3.5.0 }
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - name: Tools of known digests
+        run: |
+          mkdir -p "$HOME/bin" && cd "$RUNNER_TEMP"
+          curl -fsSLO "https://releases.hashicorp.com/terraform/$TERRAFORM/terraform_${TERRAFORM}_linux_amd64.zip"
+          curl -fsSLO "https://github.com/prometheus/prometheus/releases/download/v$PROMETHEUS/prometheus-$PROMETHEUS.linux-amd64.tar.gz"
+          sha256sum --check --strict "$GITHUB_WORKSPACE/.github/tools.sha256"
+          unzip -q "terraform_${TERRAFORM}_linux_amd64.zip" terraform -d "$HOME/bin"
+          tar xzf "prometheus-$PROMETHEUS.linux-amd64.tar.gz" --strip-components=1 -C "$HOME/bin" "prometheus-$PROMETHEUS.linux-amd64/promtool"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - run: terraform fmt -check -recursive infra/terraform
+      - name: The walls between the parts
+        run: |
+          for s in security platform status; do (cd "infra/terraform/stacks/$s" && terraform init -backend=false -input=false && terraform validate && terraform test); done
+      - run: infra/observability/check.sh
+
+  parts:
+    name: Holes in foreign code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/prepare
+        with: { build: "false" }
+      - run: pnpm audit --audit-level=high
+      - run: |
+          cargo install --locked --version 0.22.0 cargo-audit
+          for lock in apps/desktop/Cargo.lock infra/sandbox/vm/Cargo.lock; do cargo audit --file "$lock"; done

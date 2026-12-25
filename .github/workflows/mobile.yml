@@ -1,0 +1,23 @@
+# Builds for the shops of Apple and Google on the machines of Expo. Sending to a shop is a separate choice; the last step in
+# the shop (review, staged release of 5%, 25%, 100%) is made by a person there. See docs/runbooks/mobile.md.
+name: Phone app
+on:
+  workflow_dispatch:
+    inputs:
+      platform: { type: choice, options: [all, ios, android], default: all, description: Phones }
+      profile: { type: choice, options: [preview, production], default: preview, description: "preview goes to own phones, production to the shops" }
+      submit: { type: boolean, default: false, description: Send to TestFlight and to the internal track of Google Play }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: phone
+    env: { EXPO_TOKEN: "${{ secrets.EXPO_TOKEN }}", PLATFORM: "${{ inputs.platform }}", PROFILE: "${{ inputs.profile }}", SUBMIT: "${{ inputs.submit && '--auto-submit' || '' }}" }
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/prepare
+      - run: pnpm --filter @agentut/mobile run test && pnpm --filter @agentut/mobile run check
+      - working-directory: apps/mobile
+        run: npx --yes eas-cli@16 build --platform "$PLATFORM" --profile "$PROFILE" --non-interactive --no-wait $SUBMIT

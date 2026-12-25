@@ -920,6 +920,407 @@
     }
    }
   },
+  "/v1/auth/browser/check": {
+   "post": {
+    "operationId": "postAuthBrowserCheck",
+    "tags": [
+     "Sign in"
+    ],
+    "summary": "Whose account the app wants to open",
+    "description": "No sign-in is needed",
+    "security": [
+     {},
+     {
+      "bearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "ticket": {
+          "type": "string",
+          "maxLength": 100
+         }
+        },
+        "required": [
+         "ticket"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/auth/browser/finish": {
+   "post": {
+    "operationId": "postAuthBrowserFinish",
+    "tags": [
+     "Sign in"
+    ],
+    "summary": "Continue in the browser",
+    "description": "No sign-in is needed",
+    "security": [
+     {},
+     {
+      "bearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "ticket": {
+          "type": "string",
+          "maxLength": 100
+         },
+         "device": {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 100
+           },
+           "name": {
+            "default": "Browser",
+            "type": "string",
+            "maxLength": 100
+           },
+           "platform": {
+            "default": "web",
+            "type": "string",
+            "enum": [
+             "web",
+             "ios",
+             "android",
+             "macos",
+             "windows"
+            ]
+           }
+          },
+          "required": [
+           "id"
+          ]
+         }
+        },
+        "required": [
+         "ticket",
+         "device"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/auth/browser/start": {
+   "post": {
+    "operationId": "postAuthBrowserStart",
+    "tags": [
+     "Sign in"
+    ],
+    "summary": "Open a page of the site from the app without signing in again",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "next": {
+          "type": "string",
+          "maxLength": 300
+         }
+        },
+        "required": [
+         "next"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/auth/device-key": {
+   "post": {
+    "operationId": "postAuthDeviceKey",
+    "tags": [
+     "Sign in"
+    ],
+    "summary": "Keep the public key of this device. The private key stays behind Face ID, a fingerprint or a code",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "public_key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/_-]{43}=?$"
+         }
+        },
+        "required": [
+         "public_key"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/auth/device/{code}": {
+   "get": {
+    "operationId": "getAuthDeviceCode",
+    "tags": [
+     "Sign in"
+    ],
+    "summary": "The app that asks to sign in",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "code",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/auth/device/decision": {
+   "post": {
+    "operationId": "postAuthDeviceDecision",
+    "tags": [
+     "Sign in"
+    ],
+    "summary": "Let the app in or refuse",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "code": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 12
+         },
+         "allow": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "code",
+         "allow"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/auth/device/start": {
+   "post": {
+    "operationId": "postAuthDeviceStart",
+    "tags": [
+     "Sign in"
+    ],
+    "summary": "An app asks to sign in through the browser",
+    "description": "No sign-in is needed",
+    "security": [
+     {},
+     {
+      "bearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "device": {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 100
+           },
+           "name": {
+            "default": "Browser",
+            "type": "string",
+            "maxLength": 100
+           },
+           "platform": {
+            "type": "string",
+            "enum": [
+             "ios",
+             "android",
+             "macos",
+             "windows"
+            ]
+           }
+          },
+          "required": [
+           "id",
+           "platform"
+          ]
+         }
+        },
+        "required": [
+         "device"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/auth/device/token": {
+   "post": {
+    "operationId": "postAuthDeviceToken",
+    "tags": [
+     "Sign in"
+    ],
+    "summary": "The app takes its session after the person agreed",
+    "description": "No sign-in is needed",
+    "security": [
+     {},
+     {
+      "bearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+         },
+         "secret": {
+          "type": "string",
+          "maxLength": 200
+         }
+        },
+        "required": [
+         "id",
+         "secret"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/v1/auth/email/start": {
    "post": {
     "operationId": "postAuthEmailStart",
@@ -1332,7 +1733,8 @@
           "enum": [
            "passkey",
            "email",
-           "totp"
+           "totp",
+           "device"
           ]
          },
          "code": {
@@ -1343,6 +1745,10 @@
           "type": "string",
           "format": "uuid",
           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+         },
+         "signature": {
+          "type": "string",
+          "maxLength": 200
          },
          "response": {
           "type": "object",
@@ -1394,7 +1800,8 @@
           "enum": [
            "passkey",
            "email",
-           "totp"
+           "totp",
+           "device"
           ]
          }
         },
@@ -3284,6 +3691,29 @@
     }
    }
   },
+  "/v1/device/agents": {
+   "get": {
+    "operationId": "getDeviceAgents",
+    "tags": [
+     "Tasks and approvals"
+    ],
+    "summary": "My agents that work on a computer, with their signatures",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/v1/device/packages/{id}": {
    "get": {
     "operationId": "getDevicePackagesId",
@@ -3325,6 +3755,29 @@
      "Tasks and approvals"
     ],
     "summary": "Tasks that wait for this computer",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/device/state": {
+   "get": {
+    "operationId": "getDeviceState",
+    "tags": [
+     "Tasks and approvals"
+    ],
+    "summary": "May the desktop app work on this computer, and which version is the oldest one that works",
     "description": "Any signed-in person",
     "security": [
      {
@@ -7881,6 +8334,136 @@
     }
    }
   },
+  "/v1/orgs/{orgId}/device-keys": {
+   "get": {
+    "operationId": "getOrgsOrgIdDeviceKeys",
+    "tags": [
+     "Companies"
+    ],
+    "summary": "Keys that mark computers of the company",
+    "description": "Company role with the right “security”",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "orgId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "post": {
+    "operationId": "postOrgsOrgIdDeviceKeys",
+    "tags": [
+     "Companies"
+    ],
+    "summary": "A new key for the management profile. It is shown once",
+    "description": "Company role with the right “security”. Needs a fresh confirmation of the person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "orgId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+         }
+        },
+        "required": [
+         "name"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/orgs/{orgId}/device-keys/{id}": {
+   "delete": {
+    "operationId": "deleteOrgsOrgIdDeviceKeysId",
+    "tags": [
+     "Companies"
+    ],
+    "summary": "Remove a key. Computers with it stop being computers of the company",
+    "description": "Company role with the right “security”. Needs a fresh confirmation of the person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "orgId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/v1/orgs/{orgId}/domain": {
    "post": {
     "operationId": "postOrgsOrgIdDomain",
@@ -11823,6 +12406,30 @@
            "chat",
            "button"
           ]
+         },
+         "files": {
+          "default": [],
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "name": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 200
+            },
+            "content_base64": {
+             "type": "string",
+             "maxLength": 14000000
+            }
+           },
+           "required": [
+            "name",
+            "content_base64"
+           ],
+           "additionalProperties": false
+          }
          }
         },
         "required": [
@@ -11974,6 +12581,40 @@
     }
    }
   },
+  "/v1/runs/{id}/claim": {
+   "post": {
+    "operationId": "postRunsIdClaim",
+    "tags": [
+     "Tasks and approvals"
+    ],
+    "summary": "This computer takes a task. Others leave it",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/v1/runs/{id}/events": {
    "get": {
     "operationId": "getRunsIdEvents",
@@ -12043,16 +12684,147 @@
           "type": "boolean"
          },
          "output": {
-          "type": "string",
-          "maxLength": 200000
+          "anyOf": [
+           {
+            "type": "string",
+            "maxLength": 200000
+           },
+           {
+            "type": "null"
+           }
+          ]
          },
          "error": {
-          "type": "string",
-          "maxLength": 300
+          "anyOf": [
+           {
+            "type": "string",
+            "maxLength": 300
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "code": {
+          "anyOf": [
+           {
+            "type": "string",
+            "maxLength": 40
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "changes": {
+          "anyOf": [
+           {
+            "type": "object",
+            "properties": {
+             "moved": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+             },
+             "trashed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+             },
+             "written": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+             },
+             "skipped": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+             }
+            },
+            "required": [
+             "moved",
+             "trashed",
+             "written",
+             "skipped"
+            ],
+            "additionalProperties": false
+           },
+           {
+            "type": "null"
+           }
+          ]
          }
         },
         "required": [
          "ok"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/runs/{id}/plan": {
+   "post": {
+    "operationId": "postRunsIdPlan",
+    "tags": [
+     "Tasks and approvals"
+    ],
+    "summary": "A local agent made a plan, and the person looks at it on the computer",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "moved": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+         },
+         "trashed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+         },
+         "written": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+         }
+        },
+        "required": [
+         "moved",
+         "trashed",
+         "written"
         ],
         "additionalProperties": false
        }
@@ -12160,6 +12932,61 @@
     ],
     "responses": {
      "201": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/runs/{id}/undone": {
+   "post": {
+    "operationId": "postRunsIdUndone",
+    "tags": [
+     "Tasks and approvals"
+    ],
+    "summary": "The person took changes of files back on the computer",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "files": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+         }
+        },
+        "required": [
+         "files"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
       "description": "Success"
      },
      "default": {
@@ -12422,8 +13249,7 @@
          }
         },
         "required": [
-         "signed_transaction",
-         "plan_id"
+         "signed_transaction"
         ],
         "additionalProperties": false
        }
@@ -12471,8 +13297,7 @@
          }
         },
         "required": [
-         "purchase_token",
-         "plan_id"
+         "purchase_token"
         ],
         "additionalProperties": false
        }

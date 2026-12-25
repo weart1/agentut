@@ -7,7 +7,8 @@
 import { client, option, pause, say, settings, signed } from './cloud.mjs';
 
 const [what, arg] = process.argv.slice(2); const s = settings(option('settings')); const cloud = client(s.region); const GROUPS = { api: ['agentut-console-api', 'agentut-api'], sites: ['agentut-admin', 'agentut-web'] };
-const STEPS = [[5, 10], [25, 15], [100, 10]]; const other = (c) => (c === 'blue' ? 'green' : 'blue');
+// The test copy looks for a tenth of the time: ROLLOUT_WATCH=0.1.
+const WATCH = Number(process.env.ROLLOUT_WATCH ?? 1); const STEPS = [[5, 10], [25, 15], [100, 10]]; const other = (c) => (c === 'blue' ? 'green' : 'blue');
 /** Waits for all of them also when one fails: nobody may still be working while the way back is walked. */
 const together = async (list) => { const bad = (await Promise.allSettled(list)).find((r) => r.status === 'rejected'); if (bad) throw bad.reason; };
 const until = async (name, minutes, look) => { for (let i = 0; i < minutes * 6; i++) { const r = await look(); if (r) return r; await pause(10); } throw new Error(`${name}: not ready after ${minutes} minutes`); };
@@ -69,14 +70,14 @@ async function turn(group, list) {
     await together(all.map(async (d) => raise(d, await next((await service(d, d.live)).taskDefinition, image(list, s.services[d.name])))));
     for (const [percent, minutes] of STEPS) {
       for (const d of all) await weigh(d, percent); say(`${percent}% of people see ${list.version}`);
-      for (let i = 0; i < minutes * 2; i++) { await pause(30); await visit(); const a = await loud(all.flatMap((d) => [`${d.name}-${d.idle}-errors`, `${d.name}-${d.idle}-slow`])); if (a.length) throw new Error(`Alarm at ${percent}%: ${a.join(', ')}`); }
+      for (let i = 0; i < minutes * 2 * WATCH; i++) { await pause(30); await visit(); const a = await loud(all.flatMap((d) => [`${d.name}-${d.idle}-errors`, `${d.name}-${d.idle}-slow`])); if (a.length) throw new Error(`Alarm at ${percent}%: ${a.join(', ')}`); }
     }
   } catch (e) { say(`${e.message}. Going back`); await back(); say('Everybody sees the previous version again'); throw e; }
   // The old colour keeps its task, so "back" needs two minutes and no build.
   for (const d of all) await lower(d, d.live); say(`${group}: everybody sees ${list.version}`);
 }
 
-const refresh = (steps) => cloud('autoscaling', 'start-instance-refresh', { AutoScalingGroupName: s.workers.group, Strategy: 'Rolling', Preferences: { MinHealthyPercentage: 100, MaxHealthyPercentage: 125, InstanceWarmup: 180, SkipMatching: false, ...(steps ? { CheckpointPercentages: [5, 25, 100], CheckpointDelay: 600 } : {}) } }).then((r) => r.InstanceRefreshId);
+const refresh = (steps) => cloud('autoscaling', 'start-instance-refresh', { AutoScalingGroupName: s.workers.group, Strategy: 'Rolling', Preferences: { MinHealthyPercentage: 100, MaxHealthyPercentage: 125, InstanceWarmup: 180, SkipMatching: false, ...(steps ? { CheckpointPercentages: [5, 25, 100], CheckpointDelay: Math.round(600 * WATCH) } : {}) } }).then((r) => r.InstanceRefreshId);
 const state = async (id) => (await cloud('autoscaling', 'describe-instance-refreshes', { AutoScalingGroupName: s.workers.group, InstanceRefreshIds: [id] })).InstanceRefreshes[0];
 const write = (value) => cloud('ssm', 'put-parameter', { Name: s.workers.parameter, Value: JSON.stringify(value), Type: 'String', Overwrite: true });
 const written = async () => JSON.parse((await cloud('ssm', 'get-parameter', { Name: s.workers.parameter })).Parameter.Value);

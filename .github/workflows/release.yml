@@ -1,0 +1,134 @@
+# From the main branch to people: checks, one build, the test copy, a yes of a second person, 5%, 25%, everybody.
+# The environments of GitHub hold ROLLOUT (terraform output -raw rollout) and ROLE_ROLLOUT; the variables ROLE_BUILD_TEST,
+# ROLE_BUILD_PRODUCTION, ROLLOUT_TEST and ROLLOUT_PRODUCTION of the repository serve the build. There are no keys anywhere:
+# Amazon believes the signature of GitHub for every run. Until the variables are set, the pipeline ends after the build.
+name: Release
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+    inputs:
+      back: { description: "Return the previous version: sites, api, workers or all", required: false, default: "" }
+permissions: { contents: read }
+concurrency: { group: release, cancel-in-progress: false }
+defaults: { run: { shell: bash } }
+
+jobs:
+  checks:
+    if: ${{ !inputs.back }}
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs: { version: "${{ steps.version.outputs.version }}" }
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - id: version
+        run: echo "version=$(date -u +%Y.%-m.%-d)-$(git rev-parse --short=7 HEAD)-$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+      - name: Images
+        run: |
+          mkdir -p "$RUNNER_TEMP/release" && docker buildx create --use --driver docker-container
+          for t in api web admin status; do docker buildx build -f infra/docker/Dockerfile --target "$t" --provenance=false --output "type=oci,dest=$RUNNER_TEMP/release/$t.oci" .; done
+      - name: The sandbox of agents and the archive of a worker
+        env: { KERNEL_SHA256: "${{ vars.KERNEL_SHA256 }}" }
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools squashfs-tools flex bison libelf-dev libssl-dev bc
+          rustup target add x86_64-unknown-linux-musl
+          infra/sandbox/build.sh all
+          infra/sandbox/bundle.sh "$RUNNER_TEMP/release/worker.tar.gz"
+      - name: List of parts and known holes
+        run: |
+          cd "$RUNNER_TEMP/release"
+          for t in api web admin status; do
+            docker run --rm -v "$PWD:/r" anchore/syft@sha256:b8c170b8e51bfc4779ec3ef4399942c57290f5ce76a9c3af564c9d00d4946a6b "oci-archive:/r/$t.oci" -q -o "cyclonedx-json=/r/$t.sbom.json"
+            docker run --rm -v "$PWD:/r" anchore/grype@sha256:0c38ef49c355345ebd52a967e54699a6ce2eaaff92ed10928ee280103d6429da "sbom:/r/$t.sbom.json" -q --only-fixed --fail-on high
+          done
+      - uses: actions/upload-artifact@v6
+        with: { name: release, path: "${{ runner.temp }}/release", retention-days: 30, compression-level: 0 }
+
+  deliver:
+    name: Deliver to ${{ matrix.stage }}
+    needs: build
+    if: vars.ROLLOUT_TEST != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: { contents: read, id-token: write }
+    strategy: { matrix: { stage: [TEST, PRODUCTION] } }
+    env: { VERSION: "${{ needs.build.outputs.version }}", ROLLOUT: "${{ vars[format('ROLLOUT_{0}', matrix.stage)] }}", AWS_ROLE_ARN: "${{ vars[format('ROLE_BUILD_{0}', matrix.stage)] }}" }
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v7
+        with: { name: release, path: "${{ runner.temp }}/release" }
+      - uses: ./.github/actions/amazon
+      - name: The same bytes go to both accounts
+        run: |
+          list=""; region=$(jq -r .region <<< "$ROLLOUT")
+          for t in api web admin status; do
+            to=$(jq -r ".images.$t" <<< "$ROLLOUT")
+            aws ecr get-login-password --region "$region" | skopeo login --username AWS --password-stdin "${to%%/*}"
+            skopeo copy --quiet --preserve-digests --digestfile "$RUNNER_TEMP/$t.digest" "oci-archive:$RUNNER_TEMP/release/$t.oci" "docker://$to:$VERSION"
+            list="$list,$t=$(cat "$RUNNER_TEMP/$t.digest")"
+          done
+          node scripts/release.mjs "$VERSION" --images "${list#,}" --worker "$RUNNER_TEMP/release/worker.tar.gz"
+
+  test-copy:
+    name: Test copy
+    needs: [build, deliver]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 119
+    environment: test
+    permissions: { contents: read, id-token: write }
+    env: { VERSION: "${{ needs.build.outputs.version }}", ROLLOUT: "${{ vars.ROLLOUT }}", AWS_ROLE_ARN: "${{ vars.ROLE_ROLLOUT }}", ROLLOUT_WATCH: "0.1" }
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/amazon
+      - run: node scripts/rollout.mjs migrate "$VERSION" && node scripts/rollout.mjs workers "$VERSION"
+      - run: node scripts/rollout.mjs api "$VERSION" && node scripts/rollout.mjs sites "$VERSION"
+      - name: Sign in, buy an agent, start it
+        run: node scripts/smoke.mjs "$(jq -r .site <<< "$ROLLOUT")"
+
+  # GitHub waits here for a person who did not write the change: that is the rule of the environment "yes".
+  # The environment "production" takes only the main branch and asks nobody, so the way back needs no second person.
+  person:
+    name: A second person says yes
+    needs: test-copy
+    runs-on: ubuntu-24.04
+    environment: "yes"
+    steps:
+      - run: echo "Released by $GITHUB_ACTOR, run $GITHUB_RUN_ID"
+
+  database:
+    name: Database
+    needs: [build, person]
+    uses: ./.github/workflows/rollout-part.yml
+    permissions: { contents: read, id-token: write }
+    with: { part: migrate, version: "${{ needs.build.outputs.version }}" }
+  workers:
+    name: Workers
+    needs: [build, database]
+    uses: ./.github/workflows/rollout-part.yml
+    permissions: { contents: read, id-token: write }
+    with: { part: workers, version: "${{ needs.build.outputs.version }}" }
+  api:
+    name: API
+    needs: [build, workers]
+    uses: ./.github/workflows/rollout-part.yml
+    permissions: { contents: read, id-token: write }
+    with: { part: api, version: "${{ needs.build.outputs.version }}" }
+  sites:
+    name: Sites
+    needs: [build, api]
+    uses: ./.github/workflows/rollout-part.yml
+    permissions: { contents: read, id-token: write }
+    with: { part: sites, version: "${{ needs.build.outputs.version }}" }
+
+  back:
+    name: Way back
+    if: ${{ inputs.back }}
+    uses: ./.github/workflows/rollout-part.yml
+    permissions: { contents: read, id-token: write }
+    with: { part: back, version: "${{ inputs.back }}" }

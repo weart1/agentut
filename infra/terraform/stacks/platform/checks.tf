@@ -1,6 +1,7 @@
 # Facts about the plan that tests/walls.tftest.hcl checks at every build.
 output "checks" {
   value = {
+    practice_closed      = !anytrue([for k in ["DEV_LOGIN", "NODE_ENV"] : contains(keys(local.server), k)]) && local.server.PAYMENT_MODE == "stripe"
     balancers_inside     = module.edge.internal && module.door.internal
     databases_hidden     = alltrue([for d in [module.database, module.content_us, module.content_eu] : d.safe])
     eu_database_in_eu    = module.content_eu.region == "eu-central-1"

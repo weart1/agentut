@@ -1,0 +1,28 @@
+# The walls around agents, with the real Firecracker: every week and after every change of the sandbox.
+name: Sandbox
+on:
+  schedule: [{ cron: "17 4 * * 2" }]
+  pull_request: { paths: ["infra/sandbox/**", "packages/sdk/**", "packages/sdk-python/**", "apps/api/src/modules/sandbox.ts"] }
+  workflow_dispatch:
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+jobs:
+  walls:
+    name: Attacks from inside
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { KERNEL_SHA256: "${{ vars.KERNEL_SHA256 }}" }
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/prepare
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools squashfs-tools flex bison libelf-dev libssl-dev bc nftables && rustup target add x86_64-unknown-linux-musl
+      - name: The launcher and the guest
+        run: cargo test --locked --manifest-path infra/sandbox/vm/Cargo.toml
+      - run: infra/sandbox/build.sh all
+      - run: sudo infra/sandbox/host/install.sh
+      - name: Attacks
+        run: |
+          pnpm --filter @agentut/api run build
+          sudo usermod -aG agentut-worker "$USER"
+          sg agentut-worker -c "node infra/sandbox/test.mjs"

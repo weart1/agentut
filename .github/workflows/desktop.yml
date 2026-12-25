@@ -1,0 +1,112 @@
+# A release of the desktop app: a tag desktop-v1.2.0, or by hand. Notes for people are the text of the tag, one line each.
+# The signature of updates lives only in the environment "downloads", which a second person opens.
+name: Desktop app
+on:
+  push: { tags: ["desktop-v*"] }
+  workflow_dispatch:
+    inputs:
+      version: { description: "Version, like 1.2.0. Nothing is published", required: true }
+permissions: { contents: read }
+concurrency: { group: desktop, cancel-in-progress: false }
+defaults: { run: { shell: bash } }
+env: { VERSION: "${{ inputs.version || github.ref_name }}" }
+
+jobs:
+  build:
+    name: ${{ matrix.for }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { for: macos-aarch64, os: macos-15, target: aarch64-apple-darwin }
+          - { for: macos-x86_64, os: macos-15, target: x86_64-apple-darwin }
+          - { for: windows-x86_64, os: windows-2025, target: x86_64-pc-windows-msvc }
+          - { for: windows-aarch64, os: windows-2025, target: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    environment: desktop-signing
+    env:
+      AGENTUT_API_URL: ${{ vars.AGENTUT_API_URL }}
+      AGENTUT_SITE_URL: ${{ vars.AGENTUT_SITE_URL }}
+      AGENTUT_UPDATE_URL: ${{ vars.AGENTUT_UPDATE_URL }}
+      AGENTUT_UPDATE_KEY: ${{ vars.AGENTUT_UPDATE_KEY }}
+      AGENTUT_BUILD_KEY: ${{ vars.AGENTUT_BUILD_KEY }}
+      AGENTUT_RELEASE_KEY: ${{ vars.AGENTUT_RELEASE_KEY }}
+      AGENTUT_TEAM_ID: ${{ vars.AGENTUT_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - name: Every address and key is there
+        run: |
+          VERSION=${VERSION#desktop-v}; [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Wrong version $VERSION"; exit 1; }
+          for v in AGENTUT_API_URL AGENTUT_SITE_URL AGENTUT_UPDATE_URL AGENTUT_UPDATE_KEY AGENTUT_BUILD_KEY AGENTUT_RELEASE_KEY AGENTUT_TEAM_ID; do [ -n "${!v}" ] || { echo "$v is empty: such a build would not check itself or would never update"; exit 1; }; done
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/prepare
+      - run: rustup target add ${{ matrix.target }}
+      - working-directory: apps/desktop
+        run: cargo test --locked -p agentut-core
+      - name: Build for macOS, sign, send to Apple
+        if: runner.os == 'macOS'
+        working-directory: apps/desktop
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_KEY_FILE: ${{ secrets.APPLE_API_KEY_FILE }}
+        run: |
+          umask 077; export APPLE_API_KEY_PATH="$RUNNER_TEMP/apple.p8"; printf '%s' "$APPLE_KEY_FILE" > "$APPLE_API_KEY_PATH"
+          npx tauri build --target ${{ matrix.target }} --bundles app,dmg --config "{\"version\":\"$VERSION\"}"
+          at=target/${{ matrix.target }}/release/bundle; mkdir -p "$RUNNER_TEMP/out"
+          codesign --verify --deep --strict --verbose=2 "$at/macos/Agentut.app"
+          spctl --assess --type execute --verbose "$at/macos/Agentut.app"
+          xcrun stapler validate "$at/macos/Agentut.app"
+          tar czf "$RUNNER_TEMP/out/agentut-${{ matrix.for }}.tar.gz" -C "$at/macos" Agentut.app
+          cp "$at"/dmg/*.dmg "$RUNNER_TEMP/out/agentut-${{ matrix.for }}.dmg"
+      - name: Build for Windows and sign
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: |
+          cargo install --locked trusted-signing-cli
+          sign="trusted-signing-cli -e ${{ vars.AZURE_SIGNING_ENDPOINT }} -a ${{ vars.AZURE_SIGNING_ACCOUNT }} -c ${{ vars.AZURE_SIGNING_PROFILE }} -d Agentut %1"
+          npx tauri build --target ${{ matrix.target }} --bundles nsis,msi --config "{\"version\":\"$VERSION\",\"bundle\":{\"windows\":{\"signCommand\":\"$sign\"}}}"
+          at=target/${{ matrix.target }}/release/bundle; mkdir -p "$RUNNER_TEMP/out"
+          cp "$at"/nsis/*.exe "$RUNNER_TEMP/out/agentut-${{ matrix.for }}.exe"; cp "$at"/msi/*.msi "$RUNNER_TEMP/out/agentut-${{ matrix.for }}.msi"
+      - name: Windows trusts the files
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Get-ChildItem "$env:RUNNER_TEMP/out" | ForEach-Object { $s = Get-AuthenticodeSignature $_; if ($s.Status -ne 'Valid') { throw "$($_.Name) $($s.Status)" } }
+      - uses: actions/upload-artifact@v6
+        with: { name: "${{ matrix.for }}", path: "${{ runner.temp }}/out", if-no-files-found: error, compression-level: 0 }
+
+  publish:
+    name: Sign the list and publish
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: downloads
+    permissions: { contents: read, id-token: write }
+    env: { AWS_ROLE_ARN: "${{ vars.ROLE_DOWNLOADS }}", BUCKET: "${{ vars.DOWNLOADS_BUCKET }}", HOST: "${{ vars.DOWNLOADS_HOST }}", AWS_REGION: us-east-1 }
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false, fetch-tags: true }
+      - uses: actions/download-artifact@v7
+        with: { path: files, merge-multiple: true }
+      - name: Sign
+        env: { AGENTUT_UPDATE_SECRET: "${{ secrets.AGENTUT_UPDATE_SECRET }}" }
+        run: |
+          VERSION=${VERSION#desktop-v}; notes=$(git tag -l --format='%(contents:body)' "$GITHUB_REF_NAME" | sed '/^$/d' | paste -sd'|' -)
+          node apps/desktop/scripts/sign.mjs feed files --version "$VERSION" --notes "${notes:-Small fixes.}" --url "https://$HOST/desktop/$VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/amazon
+      - name: Files first, the list last
+        run: |
+          aws s3 cp files "s3://$BUCKET/desktop/$VERSION/" --recursive --only-show-errors --cache-control "public, max-age=31536000, immutable"
+          for f in feed.json.minisig feed.json; do aws s3 cp "files/$f" "s3://$BUCKET/desktop/$f" --only-show-errors --cache-control "no-store"; done
+          curl -fsS "https://$HOST/desktop/feed.json" | jq -e --arg v "$VERSION" '.version == $v'
