@@ -55,6 +55,10 @@ locals {
     TRUST_PROXY                 = "private"
     COUNTRY_HEADER              = "cloudfront-viewer-country"
     KMS_KEY_ARN                 = module.keys.arns.secrets
+    SIGNING_BUILD_KEY           = aws_kms_key.agents["build"].arn
+    SIGNING_RELEASE_KEY         = aws_kms_key.agents["release"].arn
+    SIGNING_BUILD_PREVIOUS      = join(",", var.previous_agent_keys.build)
+    SIGNING_RELEASE_PREVIOUS    = join(",", var.previous_agent_keys.release)
     AUDIT_BUCKET                = var.journal_bucket
     AUDIT_REGION                = "us-east-1"
     PAYMENT_MODE                = "stripe"
@@ -77,7 +81,7 @@ locals {
   # Names of values inside of the secrets. Each part has a secret of its own, so a leak of one is changed alone.
   secret_names = concat([
     "DATABASE_URL", "DATABASE_SERVICE_URL", "DATABASE_VAULT_URL", "CONTENT_DB_US", "CONTENT_DB_EU", "JWT_SECRET",
-    "SIGNING_BUILD_KEY", "SIGNING_RELEASE_KEY", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "MAIL_API_KEY", "ANTHROPIC_API_KEY",
+    "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "MAIL_API_KEY", "ANTHROPIC_API_KEY",
   ], var.connections)
 }
 
@@ -154,6 +158,34 @@ module "keys_eu_away" {
   providers = { aws = aws.eu_away }
   name      = "agentut-eu-away"
   account   = var.accounts.platform
+}
+
+# Every version of an agent carries two signatures: one after the check, one at the release. The keys never leave the
+# hardware of KMS. "generation" makes new ones: see docs/runbooks/keys.md before changing it.
+resource "aws_kms_key" "agents" {
+  for_each                 = toset(["build", "release"])
+  description              = "Signs versions of agents: ${each.key}, generation ${var.agent_keys_generation}"
+  customer_master_key_spec = "ECC_NIST_EDWARDS25519"
+  key_usage                = "SIGN_VERIFY"
+  deletion_window_in_days  = 30
+  lifecycle {
+    create_before_destroy = true
+    replace_triggered_by  = [terraform_data.agent_keys]
+  }
+}
+
+resource "terraform_data" "agent_keys" {
+  input = var.agent_keys_generation
+}
+
+locals {
+  # Checking needs only the public halves. Signing after a check is done by the console and, for simple agents, by a
+  # worker; signing at a release by the API; workers also sign requests to servers of suppliers.
+  agent_signatures = {
+    read    = { Effect = "Allow", Action = "kms:GetPublicKey", Resource = [for k in aws_kms_key.agents : k.arn] }
+    build   = { Effect = "Allow", Action = "kms:Sign", Resource = aws_kms_key.agents["build"].arn }
+    release = { Effect = "Allow", Action = "kms:Sign", Resource = aws_kms_key.agents["release"].arn }
+  }
 }
 
 resource "aws_secretsmanager_secret" "this" {
@@ -390,7 +422,7 @@ module "api" {
   most        = var.sizes.api * 10
   environment = merge(local.server, { OTEL_SERVICE_NAME = "agentut-api" })
   secrets     = { for n in local.secret_names : n => "${aws_secretsmanager_secret.this["api"].arn}:${n}::" }
-  statements  = [{ Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = module.keys.arns.secrets }, local.company_keys]
+  statements  = [{ Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = module.keys.arns.secrets }, local.company_keys, local.agent_signatures.read, local.agent_signatures.release]
   vault       = true
   clients     = { balancer = module.edge.security_group }
   listeners = {
@@ -448,7 +480,7 @@ module "console_api" {
   most         = 6
   environment  = merge(local.server, { OTEL_SERVICE_NAME = "agentut-console-api", HEALTH_PORT = "4001" })
   secrets      = { for n in local.secret_names : n => "${aws_secretsmanager_secret.this["console"].arn}:${n}::" if n != "ANTHROPIC_API_KEY" }
-  statements   = [{ Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = module.keys.arns.secrets }, local.company_keys]
+  statements   = [{ Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = module.keys.arns.secrets }, local.company_keys, local.agent_signatures.read, local.agent_signatures.build, local.agent_signatures.release]
   vault        = true
   clients      = { balancer = module.door.security_group }
   listeners    = { site = { arn = aws_lb_listener.inside["console-api"].arn, priority = 10, hosts = ["console-api.agentut.internal"] } }
@@ -477,7 +509,7 @@ module "workers" {
   releases      = module.delivery.releases
   journal       = { bucket = var.journal_bucket, region = "us-east-1" }
   environment   = merge(local.server, { WORKER_POOL = "common" })
-  statements    = [local.company_keys]
+  statements    = [local.company_keys, local.agent_signatures.read, local.agent_signatures.build, local.agent_signatures.release]
   alarms        = module.api.alarms
   alarm_topic   = local.part.alarm_topic
 }
@@ -503,7 +535,7 @@ module "own_workers" {
   releases      = module.delivery.releases
   journal       = { bucket = var.journal_bucket, region = "us-east-1" }
   environment   = merge(local.server, { WORKER_POOL = "org:${each.key}" })
-  statements    = [local.company_keys]
+  statements    = [local.company_keys, local.agent_signatures.read, local.agent_signatures.build, local.agent_signatures.release]
   alarms        = module.api.alarms
   alarm_topic   = local.part.alarm_topic
 }
@@ -573,7 +605,7 @@ resource "aws_ecs_task_definition" "migrate" {
     command                = ["node", "dist/scripts/db.js", "migrate"]
     essential              = true
     readonlyRootFilesystem = true
-    secrets                = [for n in ["DATABASE_ADMIN_URL", "CONTENT_US_ADMIN_URL", "CONTENT_EU_ADMIN_URL", "DATABASE_URL", "DATABASE_SERVICE_URL", "DATABASE_VAULT_URL", "CONTENT_DB_US", "CONTENT_DB_EU", "JWT_SECRET", "SIGNING_BUILD_KEY", "SIGNING_RELEASE_KEY", "STRIPE_WEBHOOK_SECRET"] : { name = n, valueFrom = "${aws_secretsmanager_secret.this["migrate"].arn}:${n}::" }]
+    secrets                = [for n in ["DATABASE_ADMIN_URL", "CONTENT_US_ADMIN_URL", "CONTENT_EU_ADMIN_URL", "DATABASE_URL", "DATABASE_SERVICE_URL", "DATABASE_VAULT_URL", "CONTENT_DB_US", "CONTENT_DB_EU"] : { name = n, valueFrom = "${aws_secretsmanager_secret.this["migrate"].arn}:${n}::" }]
     environment            = [for k, v in local.server : { name = k, value = v }]
     logConfiguration       = { logDriver = "awslogs", options = { "awslogs-group" = aws_cloudwatch_log_group.migrate.name, "awslogs-region" = local.home, "awslogs-stream-prefix" = "main" } }
   }])
@@ -763,6 +795,12 @@ output "rollout" {
     own      = { for id, m in module.own_workers : id => { group = m.group, parameter = m.release_parameter, alarms = m.alarms } }
     site     = "https://${local.hosts.site}"
   })
+}
+# The desktop app is built with both.
+output "agent_keys" { value = { for k, v in data.aws_kms_public_key.agents : k => replace(replace(v.public_key_pem, "/-----[A-Z ]+-----/", ""), "\n", "") } }
+data "aws_kms_public_key" "agents" {
+  for_each = aws_kms_key.agents
+  key_id   = each.value.arn
 }
 output "roles" { value = module.delivery.roles }
 output "boards" { value = module.observe.boards }

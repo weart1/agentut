@@ -10,9 +10,10 @@ import { Clock, DAY, MIN } from '../core/clock.js';
 import { config } from '../core/config.js';
 import { ContentStore, ownerOf } from '../core/content.js';
 import { C, In, Req, Res, type Ctx } from '../core/context.js';
-import { ed25519Signer, fingerprint, sha256, verifyEd25519 } from '../core/crypto.js';
+import { fingerprint, sha256, verifyEd25519 } from '../core/crypto.js';
 import { Db, type Tx } from '../core/db.js';
 import { ApiError, bad, conflict, forbidden, notFound, reauth, tooMany } from '../core/errors.js';
+import { signer } from '../core/signer.js';
 import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
 import { measure } from '../core/telemetry.js';
@@ -27,7 +28,7 @@ import { DEFAULT_LIMITS, Sandbox } from './sandbox.js';
 
 export const FINAL = ['succeeded', 'failed', 'cancelled', 'stopped'];
 const SANDBOX_MICROS_PER_SECOND = 20;
-export const buildSigner = ed25519Signer(config.SIGNING_BUILD_KEY, 'build'); export const releaseSigner = ed25519Signer(config.SIGNING_RELEASE_KEY, 'release');
+export const buildSigner = await signer(config.SIGNING_BUILD_KEY, 'build', config.SIGNING_BUILD_PREVIOUS); export const releaseSigner = await signer(config.SIGNING_RELEASE_KEY, 'release', config.SIGNING_RELEASE_PREVIOUS);
 /** What both signatures cover: one changed byte of the package or the manifest breaks them (SEC-4). */
 export const signedPart = (v: { agent_id: string; version: string; package_hash: string | null; manifest: unknown }) => fingerprint({ agent: v.agent_id, version: v.version, package: v.package_hash, manifest: v.manifest });
 
@@ -215,7 +216,7 @@ export class Runs implements OnModuleInit {
     for (let n = 1; n <= 60; n++) {
       limit(); const body = JSON.stringify(rm.protocol === 'mcp' ? { jsonrpc: '2.0', id: n, method: 'tools/call', params: { name: 'agentut.run', arguments: payload } } : { jsonrpc: '2.0', id: n, method: 'message/send', params: { message: { kind: 'message', messageId: `${r.run.id}-${n}`, role: 'user', parts: [{ kind: 'data', data: payload }] } } });
       const at = Math.floor(Date.now() / 1000); let x;
-      try { x = await this.connectors.transport(rm.url, { method: 'POST', allowHosts: [new URL(rm.url).hostname], headers: { 'content-type': 'application/json', accept: 'application/json', 'x-agentut-timestamp': String(at), 'x-agentut-signature': releaseSigner.sign(`${at}.${body}`) }, body, timeoutMs: 30_000, maxBytes: 2_000_000 }); } catch { throw new RunStop('remote_down', 'The supplier’s server did not answer', 'agent'); }
+      try { x = await this.connectors.transport(rm.url, { method: 'POST', allowHosts: [new URL(rm.url).hostname], headers: { 'content-type': 'application/json', accept: 'application/json', 'x-agentut-timestamp': String(at), 'x-agentut-signature': await releaseSigner.sign(`${at}.${body}`) }, body, timeoutMs: 30_000, maxBytes: 2_000_000 }); } catch { throw new RunStop('remote_down', 'The supplier’s server did not answer', 'agent'); }
       const text = x.body.toString('utf8'); const ts = Number(x.headers['x-agent-timestamp']); const sig = x.headers['x-agent-signature'] ?? '';
       if (x.status !== 200) throw new RunStop('remote_down', 'The supplier’s server did not answer', 'agent');
       if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > 60 || !verifyEd25519(rm.public_key, `${ts}.${text}`, sig)) { await this.audit.security('remote_signature', 'high', { agent: r.agent.id, version: r.ver.id, run: r.run.id, action: 'answer rejected' }); throw new RunStop('remote_signature', 'The answer of the supplier’s server was not signed correctly', 'agent'); }

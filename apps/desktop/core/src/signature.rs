@@ -19,19 +19,21 @@ pub fn canonical(v: &Value) -> String {
 fn number(t: &str) -> String { match t.parse::<f64>() { Ok(f) if t.contains(['.', 'e', 'E']) && f.abs() >= 1e-6 && f.abs() < 1e21 => f.to_string(), _ => t.into() } }
 
 #[derive(Clone)]
-pub struct Trusted { build: VerifyingKey, release: VerifyingKey }
+pub struct Trusted { build: Vec<VerifyingKey>, release: Vec<VerifyingKey> }
 /// The public half of the keys that a developer’s stand uses. Released builds get the real ones from the build machine.
 fn stand(name: &str) -> VerifyingKey { use sha2::Digest; SigningKey::from_bytes(&sha2::Sha256::digest(format!("agentut development key: {name}")).into()).verifying_key() }
 fn read(b64: &str) -> Option<VerifyingKey> { let d = STANDARD.decode(b64).ok()?; let raw: [u8; 32] = d.get(d.len().checked_sub(32)?..)?.try_into().ok()?; VerifyingKey::from_bytes(&raw).ok() }
+/// The next key goes into the app before the platform starts to sign with it, so there may be two, separated by a comma.
+fn list(keys: &str) -> Option<Vec<VerifyingKey>> { keys.split(',').map(|k| read(k.trim())).collect() }
 
 impl Trusted {
     pub fn built_in() -> Self {
-        match (option_env!("AGENTUT_BUILD_KEY").and_then(read), option_env!("AGENTUT_RELEASE_KEY").and_then(read)) {
+        match (option_env!("AGENTUT_BUILD_KEY").and_then(list), option_env!("AGENTUT_RELEASE_KEY").and_then(list)) {
             (Some(build), Some(release)) => Self { build, release },
-            _ => Self { build: stand("build"), release: stand("release") },
+            _ => Self { build: vec![stand("build")], release: vec![stand("release")] },
         }
     }
-    pub fn from_keys(build: &str, release: &str) -> Option<Self> { Some(Self { build: read(build)?, release: read(release)? }) }
+    pub fn from_keys(build: &str, release: &str) -> Option<Self> { Some(Self { build: list(build)?, release: list(release)? }) }
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -42,9 +44,9 @@ pub fn check(t: &Trusted, s: &Signed, package: &[u8]) -> Res<()> {
     let bad = || fail("signature", "The signature of this agent is wrong, so it doesn’t start. We told the security team");
     if sha256(package) != s.package_hash { return Err(bad()); }
     let part = sha256(canonical(&serde_json::json!({ "agent": s.agent_id, "version": s.version, "package": s.package_hash, "manifest": s.manifest })).as_bytes());
-    for (key, sig) in [(&t.build, &s.signature_build), (&t.release, &s.signature_release)] {
+    for (keys, sig) in [(&t.build, &s.signature_build), (&t.release, &s.signature_release)] {
         let raw: [u8; 64] = STANDARD.decode(sig).ok().and_then(|d| d.try_into().ok()).ok_or_else(bad)?;
-        key.verify_strict(part.as_bytes(), &Signature::from_bytes(&raw)).map_err(|_| bad())?;
+        if !keys.iter().any(|k| k.verify_strict(part.as_bytes(), &Signature::from_bytes(&raw)).is_ok()) { return Err(bad()); }
     }
     Ok(())
 }

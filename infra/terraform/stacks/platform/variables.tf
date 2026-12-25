@@ -46,6 +46,16 @@ variable "connections" {
   default     = []
   description = "Names of optional secrets that are filled in: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_PLAY_TOKEN…"
 }
+variable "agent_keys_generation" {
+  type        = number
+  default     = 1
+  description = "One more makes new keys for signatures of agents. The order of steps is in docs/runbooks/keys.md."
+}
+variable "previous_agent_keys" {
+  type        = object({ build = list(string), release = list(string) })
+  default     = { build = [], release = [] }
+  description = "Public halves of the keys before the last change. Their signatures count until dist/scripts/resign.js has worked."
+}
 variable "site_environment" {
   type        = map(string)
   default     = {}

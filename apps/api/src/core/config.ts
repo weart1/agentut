@@ -27,8 +27,9 @@ const schema = z.object({
   /** A bucket with object lock in the security account. The journal is copied there every minute. */
   AUDIT_BUCKET: z.string().optional(), AUDIT_REGION: z.string().default('us-east-1'),
   JWT_SECRET: z.string().min(32).default('dev-only-jwt-secret-dev-only-jwt-secret'),
-  SIGNING_BUILD_KEY: z.string().optional(),
-  SIGNING_RELEASE_KEY: z.string().optional(),
+  /** Two keys that sign versions of agents: the address of a KMS key or a private key as PEM in base64. The previous ones are public keys, separated by commas. */
+  SIGNING_BUILD_KEY: z.string().optional(), SIGNING_BUILD_PREVIOUS: z.string().default(''),
+  SIGNING_RELEASE_KEY: z.string().optional(), SIGNING_RELEASE_PREVIOUS: z.string().default(''),
   PAYMENT_MODE: z.enum(['stripe', 'sandbox']).default('sandbox'),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().default('whsec_dev_only'),
@@ -80,7 +81,8 @@ export type Config = z.infer<typeof schema>;
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const clean = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== ''));
   const c = schema.parse(clean);
-  if (c.NODE_ENV === 'production') {
+  // The task that prepares databases serves nobody, so it gets no keys of services and nothing is asked of it.
+  if (c.NODE_ENV === 'production' && !/[\\/]scripts[\\/]db\.[jt]s$/.test(process.argv[1] ?? '')) {
     const bad: string[] = [];
     if (c.DEV_LOGIN) bad.push('DEV_LOGIN'); if (c.DEV_ACCESS_MINUTES) bad.push('DEV_ACCESS_MINUTES');
     if (c.JWT_SECRET.startsWith('dev-only')) bad.push('JWT_SECRET');

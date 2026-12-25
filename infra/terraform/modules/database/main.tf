@@ -99,7 +99,7 @@ resource "aws_db_instance" "this" {
   parameter_group_name                  = aws_db_parameter_group.this.name
   publicly_accessible                   = false
   iam_database_authentication_enabled   = true
-  backup_retention_period               = 35
+  backup_retention_period               = 30 # people are told that their data leaves the copies within 30 days
   backup_window                         = "07:00-08:00"
   maintenance_window                    = "sun:08:30-sun:09:30"
   copy_tags_to_snapshot                 = true

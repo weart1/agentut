@@ -16,7 +16,7 @@ run "plan" {
     error_message = "The journal can be deleted before its term"
   }
   assert {
-    condition     = alltrue([for l in aws_backup_vault_lock_configuration.this : l.min_retention_days >= 90 && l.changeable_for_days != null])
+    condition     = alltrue([for l in aws_backup_vault_lock_configuration.this : l.min_retention_days == 30 && l.max_retention_days == 30 && l.changeable_for_days != null])
     error_message = "Copies of databases can be deleted early"
   }
   assert {

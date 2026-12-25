@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import { config } from './config.js';
 import { sha256 } from './crypto.js';
 
 const h = (k: string | Buffer, v: string) => createHmac('sha256', k).update(v).digest();
@@ -32,6 +33,13 @@ export async function signAws(p: { service: string; region: string; method: stri
   const sig = createHmac('sha256', key).update(['AWS4-HMAC-SHA256', amz, scope, sha256(canonical)].join('\n')).digest('hex');
   delete headers.host;
   return { ...headers, authorization: `AWS4-HMAC-SHA256 Credential=${c.id}/${scope}, SignedHeaders=${names.join(';')}, Signature=${sig}` };
+}
+/** One question to KMS. The region stands in the address of the key. */
+export async function kms(arn: string, action: string, body: Record<string, unknown>): Promise<any> {
+  const region = arn.split(':')[3]; const url = config.KMS_ENDPOINT ?? `https://kms.${region}.amazonaws.com/`; const payload = JSON.stringify(body);
+  const headers = await signAws({ service: 'kms', region, method: 'POST', url, body: payload, headers: { 'content-type': 'application/x-amz-json-1.1', 'x-amz-target': `TrentService.${action}` } });
+  const r = await fetch(url, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(5000) }); if (!r.ok) throw new Error(`KMS ${action} failed with ${r.status}`);
+  return r.json();
 }
 /** Puts one new object. The bucket keeps it for a fixed time and lets nobody change it, so its digest goes along. */
 export async function putObject(bucket: string, region: string, key: string, body: Buffer, endpoint = process.env.S3_ENDPOINT): Promise<void> {

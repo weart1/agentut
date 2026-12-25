@@ -1,6 +1,7 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
+import { kms } from './aws.js';
 import { config } from './config.js';
 import { open, seal } from './crypto.js';
 import { ApiError } from './errors.js';
@@ -19,16 +20,8 @@ class LocalKms implements Kms {
 /** AWS KMS through its JSON API; the process gets short-lived credentials from its role. */
 class AwsKms implements Kms {
   constructor(public readonly id: string) {}
-  private async call(action: string, body: Record<string, unknown>): Promise<any> {
-    const { signAws } = await import('./aws.js');
-    const region = this.id.split(':')[3]; const url = config.KMS_ENDPOINT ?? `https://kms.${region}.amazonaws.com/`; const payload = JSON.stringify(body);
-    const headers = await signAws({ service: 'kms', region, method: 'POST', url, body: payload, headers: { 'content-type': 'application/x-amz-json-1.1', 'x-amz-target': `TrentService.${action}` } });
-    const r = await fetch(url, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(5000) });
-    if (!r.ok) throw new Error(`KMS ${action} failed with ${r.status}`);
-    return r.json();
-  }
-  async wrap(k: Buffer, ctx: string) { return Buffer.from((await this.call('Encrypt', { KeyId: this.id, Plaintext: k.toString('base64'), EncryptionContext: { owner: ctx } })).CiphertextBlob, 'base64'); }
-  async unwrap(w: Buffer, ctx: string) { return Buffer.from((await this.call('Decrypt', { KeyId: this.id, CiphertextBlob: w.toString('base64'), EncryptionContext: { owner: ctx } })).Plaintext, 'base64'); }
+  async wrap(k: Buffer, ctx: string) { return Buffer.from((await kms(this.id, 'Encrypt', { KeyId: this.id, Plaintext: k.toString('base64'), EncryptionContext: { owner: ctx } })).CiphertextBlob, 'base64'); }
+  async unwrap(w: Buffer, ctx: string) { return Buffer.from((await kms(this.id, 'Decrypt', { KeyId: this.id, CiphertextBlob: w.toString('base64'), EncryptionContext: { owner: ctx } })).Plaintext, 'base64'); }
 }
 
 /**

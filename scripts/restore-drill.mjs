@@ -60,7 +60,7 @@ async function money(c, last) {
 
 /** The same calculation as Audit.verify of the API: any changed or missing row breaks the chain. */
 const JOURNAL = `select count(*)::int as rows, count(*) filter (where not ok)::int as broken, max(id)::text as last, (array_agg(hash order by id desc))[1] as hash, max(at) as at
-  from (select id, at, hash, hash = encode(sha256(convert_to(concat_ws('|', coalesce(lag(hash) over (order by id), ''), at, actor_type, actor_id, org_id, action, object_type, object_id, result, reason, before::text, after::text), 'utf8')), 'hex') as ok from audit_log) x`;
+  from (select id, at, hash, hash = encode(sha256(convert_to(concat_ws('|', coalesce(lag(hash) over (order by id), case when (select trimmed_to from audit_copies where source = 'audit_log') > 0 then prev_hash end, ''), at, actor_type, actor_id, org_id, action, object_type, object_id, result, reason, before::text, after::text), 'utf8')), 'hex') as ok from audit_log) x`;
 
 async function compare(source, copy, sameMoment) {
   const b = await money(copy);

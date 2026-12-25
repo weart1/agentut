@@ -86,7 +86,25 @@ export async function setup(reset: boolean) {
   for (const n of [US, EU]) await migrate(n, join(root, 'migrations-content'));
   await reference(MAIN);
 }
+/**
+ * The first two administrators, or the way back when nobody can confirm roles any more. The console gives every other
+ * role, and a second person confirms it there. So this works only while there are fewer than two administrators.
+ */
+export async function administrators(emails: string[]) {
+  if (new Set(emails).size !== 2) throw new Error('Name two different people: node dist/scripts/db.js administrators first@… second@…');
+  await using(withDb(MAIN), async (c) => {
+    await c.query('begin'); await c.query('lock table staff in exclusive mode'); const now = (await c.query("select count(*)::int as n from staff where active and 'admin' = any(roles)")).rows[0].n;
+    if (now >= 2) throw new Error('There are two administrators already: they give roles in the console');
+    for (const e of emails) {
+      const u = (await c.query("select id, exists (select 1 from passkeys k where k.user_id = u.id) or (totp_enabled and $2) as mfa from users u where lower(email) = lower($1) and status = 'active'", [e, config.NODE_ENV !== 'production'])).rows[0];
+      if (!u) throw new Error(`${e} has no account yet. Create it on the site first`); if (!u.mfa) throw new Error(`${e} has no passkey yet. Employees sign in with a hardware key: add it in the profile first`);
+      await c.query("insert into staff (user_id, roles, last_right_review) values ($1, '{admin}', app_now()) on conflict (user_id) do update set roles = array(select distinct unnest(staff.roles || '{admin}')), active = true", [u.id]);
+      await c.query("insert into audit_log (actor_type, action, object_type, object_id, reason) values ('system', 'staff.first', 'user', $1, 'Given by the owner of the database')", [u.id]);
+    }
+    await c.query('commit');
+  });
+}
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const cmd = process.argv[2];
-  setup(cmd === 'reset').then(() => console.log(`Database is ready (${cmd})`), (e) => { console.error(e.message); process.exit(1); });
+  const [cmd, ...rest] = process.argv.slice(2); if (!['migrate', 'reset', 'administrators'].includes(cmd ?? '')) { console.error('Usage: db.js migrate | reset | administrators <email> <email>'); process.exit(1); }
+  (cmd === 'administrators' ? administrators(rest) : setup(cmd === 'reset')).then(() => console.log(`Database is ready (${cmd})`), (e) => { console.error(e.message); process.exit(1); });
 }

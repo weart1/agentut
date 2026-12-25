@@ -168,11 +168,12 @@ import { remoteAgent } from '@agentut/sdk/remote';
 import run from './agent.js';
 
 createServer(remoteAgent(run, {
-  platformKey: process.env.AGENTUT_PUBLIC_KEY,
   privateKey: process.env.AGENT_PRIVATE_KEY,
 })).listen(8080);
 ${T}
-The same function works in the sandbox and on your server.` },
+The same function works in the sandbox and on your server.
+
+The kit takes the public keys of Agentut from \`GET /v1/platform-keys\` and asks again when they change. Without the kit, check the header \`x-agentut-signature\`: an Ed25519 signature of \`<x-agentut-timestamp>.<body>\`, not older than a minute.` },
   { slug: 'computer', title: 'Agents for a computer', icon: 'laptop', about: 'Work with files, without an upload', body: `
 Such an agent runs inside the Agentut app on macOS and Windows. It is a WebAssembly module in a separate process without
 access to files, network and time. It sees names of files in the folders that the person chose, may read them, and returns

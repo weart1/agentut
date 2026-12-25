@@ -28,17 +28,6 @@ export function open(key: Buffer, sealed: Buffer, context: string): Buffer {
   return Buffer.concat([d.update(sealed.subarray(28)), d.final()]);
 }
 
-export interface Signer { sign(data: string): string; verify(data: string, sig: string): boolean; publicKey: string }
-/** Without a key the development one is used: it is the same in every process, and production refuses to start without real keys. */
-export function ed25519Signer(pemOrNull: string | undefined, name = 'dev'): Signer {
-  const priv: KeyObject = pemOrNull ? createPrivateKey(Buffer.from(pemOrNull, 'base64').toString('utf8')) : createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), createHash('sha256').update(`agentut development key: ${name}`).digest()]), format: 'der', type: 'pkcs8' });
-  const pub = createPublicKey(priv);
-  return {
-    sign: (d) => sign(null, Buffer.from(d), priv).toString('base64'),
-    verify: (d, s) => { try { return verify(null, Buffer.from(d), pub, Buffer.from(s, 'base64')); } catch { return false; } },
-    publicKey: pub.export({ type: 'spki', format: 'der' }).toString('base64'),
-  };
-}
 export function verifyEd25519(publicKeyB64: string, data: string, sigB64: string): boolean {
   try { return verify(null, Buffer.from(data), createPublicKey({ key: Buffer.from(publicKeyB64, 'base64'), format: 'der', type: 'spki' }), Buffer.from(sigB64, 'base64')); } catch { return false; }
 }

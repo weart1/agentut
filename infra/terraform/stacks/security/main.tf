@@ -62,13 +62,14 @@ resource "aws_backup_vault_policy" "this" {
   policy            = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Principal = { AWS = "arn:aws:iam::${var.accounts.platform}:root" }, Action = "backup:CopyIntoBackupVault", Resource = "*" }] })
 }
 
-# After three days of doubt the lock closes for good: a copy lives at least 90 days, whoever asks to delete it.
+# After three days of doubt the lock closes for good: a copy lives 30 days, whoever asks to delete it. Not longer
+# either: people who delete their account are promised that the copies are gone by then.
 resource "aws_backup_vault_lock_configuration" "this" {
   for_each            = local.regions
   region              = each.value
   backup_vault_name   = aws_backup_vault.this[each.key].name
-  min_retention_days  = 90
-  max_retention_days  = 400
+  min_retention_days  = 30
+  max_retention_days  = 30
   changeable_for_days = 3
 }
 

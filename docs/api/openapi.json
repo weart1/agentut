@@ -12315,6 +12315,30 @@
     }
    }
   },
+  "/v1/platform-keys": {
+   "get": {
+    "operationId": "getPlatformKeys",
+    "tags": [
+     "General"
+    ],
+    "summary": "Public keys of Agentut: servers of suppliers check our requests with them",
+    "description": "No sign-in is needed",
+    "security": [
+     {},
+     {
+      "bearer": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/v1/projects": {
    "get": {
     "operationId": "getProjects",

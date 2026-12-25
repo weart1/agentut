@@ -1,5 +1,6 @@
 # Copies of the databases. The first one is made all the time and stays with the database, the second follows it to
 # another region within minutes, the third goes every day to a vault of the security account that nobody can empty.
+# No copy lives longer than 30 days: this is the promise to people who delete their account.
 terraform {
   required_providers {
     aws = {
@@ -28,7 +29,7 @@ resource "aws_db_instance_automated_backups_replication" "this" {
   for_each               = var.databases
   source_db_instance_arn = each.value
   kms_key_id             = var.away_key
-  retention_period       = 35
+  retention_period       = 30
 }
 
 resource "aws_backup_vault" "this" {
@@ -55,10 +56,10 @@ resource "aws_backup_plan" "this" {
     schedule          = "cron(17 5 * * ? *)"
     start_window      = 60
     completion_window = 360
-    lifecycle { delete_after = 35 }
+    lifecycle { delete_after = 30 }
     copy_action {
       destination_vault_arn = var.locked_vault
-      lifecycle { delete_after = 90 }
+      lifecycle { delete_after = 30 }
     }
   }
 }
