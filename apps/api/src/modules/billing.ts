@@ -21,7 +21,7 @@ import { Hooks } from './hooks.js';
 import { Ledger } from './ledger.js';
 import { Orders } from './orders.js';
 import { Plans } from './plans.js';
-import { Providers, verifyAppleTransaction, verifyGooglePurchase, type StorePurchase } from './providers.js';
+import { Providers, verifyAppleTransaction, verifyGooglePurchase, type ProviderEvent, type StorePurchase } from './providers.js';
 
 @Injectable()
 export class Billing implements OnModuleInit {
@@ -38,9 +38,9 @@ export class Billing implements OnModuleInit {
 
   // ---- provider events ----
   /** The event is stored first and answered at once; the work happens in the queue. */
-  async ingest(provider: string, e: { id: string; type: string; object: any }, raw: Buffer) {
+  async ingest(provider: string, e: ProviderEvent, raw: Buffer) {
     await this.db.service(async (t) => {
-      const row = await t.one('insert into payment_events (provider, external_id, type, body, fingerprint) values ($1,$2,$3,$4,$5) on conflict do nothing returning id', [provider, e.id, e.type, JSON.stringify(e.object), sha256(raw)]);
+      const row = await t.one('insert into payment_events (provider, external_id, type, body, fingerprint, account) values ($1,$2,$3,$4,$5,$6) on conflict do nothing returning id', [provider, e.id, e.type, JSON.stringify(e.object), sha256(raw), e.account ?? null]);
       if (row) await this.jobs.add('payments.event', { id: row.id }, { tx: t });
     });
   }
@@ -58,7 +58,7 @@ export class Billing implements OnModuleInit {
       case 'charge.dispute.created': result = await this.disputeOpened(o); break;
       case 'charge.dispute.closed': result = await this.disputeClosed(o); break;
       case 'account.updated': result = await this.accountUpdated(o); break;
-      case 'transfer.reversed': case 'payout.paid': case 'payout.failed': case 'transfer.paid': case 'transfer.failed': await this.jobs.add('payout.event', { type: e.type, object: o }, { dedupe: `${e.external_id}` }); break;
+      case 'transfer.reversed': case 'payout.paid': case 'payout.failed': await this.jobs.add('payout.event', { type: e.type, object: o, account: e.account }, { dedupe: `${e.external_id}` }); break;
       default: result = 'ignored';
     }
     await this.db.s.q('update payment_events set processed_at = app_now(), result = $2 where id = $1', [id, String(result ?? 'ok')]); measure.payment(e.provider, e.type, String(result).split(':')[0].slice(0, 40));

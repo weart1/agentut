@@ -33,6 +33,8 @@ const schema = z.object({
   PAYMENT_MODE: z.enum(['stripe', 'sandbox']).default('sandbox'),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().default('whsec_dev_only'),
+  /** Events of the accounts of suppliers come through a second address in Stripe, which has a secret of its own. */
+  STRIPE_CONNECT_WEBHOOK_SECRET: z.string().optional(),
   STRIPE_TAX: bool.default(false),
   /** 'vies' asks the official EU and UK registers; 'offline' checks the format only and is refused in production. */
   VAT_PROVIDER: z.enum(['vies', 'offline']).default('offline'),
@@ -95,7 +97,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (!c.AUDIT_BUCKET) bad.push('AUDIT_BUCKET');
     if (c.PAYMENT_MODE === 'sandbox') bad.push('PAYMENT_MODE');
     if (c.VAT_PROVIDER === 'offline') bad.push('VAT_PROVIDER');
-    if (c.STRIPE_WEBHOOK_SECRET === 'whsec_dev_only') bad.push('STRIPE_WEBHOOK_SECRET');
+    if (c.STRIPE_WEBHOOK_SECRET === 'whsec_dev_only') bad.push('STRIPE_WEBHOOK_SECRET'); if (c.PAYMENT_MODE === 'stripe' && !c.STRIPE_CONNECT_WEBHOOK_SECRET) bad.push('STRIPE_CONNECT_WEBHOOK_SECRET');
     if (c.CRYPTO_ENABLED && c.CRYPTO_PARTNER_URL && c.CRYPTO_WEBHOOK_SECRET === 'crypto_dev_only') bad.push('CRYPTO_WEBHOOK_SECRET');
     if (!c.MAIL_API_URL || !c.MAIL_API_KEY) bad.push('MAIL_API_URL and MAIL_API_KEY'); // without them nobody gets a sign-in code
     if (!c.SIGNING_BUILD_KEY || !c.SIGNING_RELEASE_KEY) bad.push('SIGNING_*_KEY');

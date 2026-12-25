@@ -188,7 +188,7 @@
 | CAT-8 | Реклама с пометкой и лимитом | `catalog.ts`, `supplier.ts` | `requirements.test.ts` |
 | BUY-1 | Месяц, год, набор запусков | `billing.ts` | `payments.test.ts` |
 | BUY-2 | Полная цена до оплаты | `orders.ts`, `tax.ts` | `requirements.test.ts` |
-| BUY-3 | Агент открыт на всех устройствах | `orders.ts`, `providers.ts` | `money.test.ts` |
+| BUY-3 | Агент открыт на всех устройствах | `orders.ts`, `providers.ts` | `money.test.ts`, `stores.test.ts` |
 | BUY-4 | Второе нажатие не платит дважды | `orders.ts` | `payments.test.ts` |
 | BUY-5 | Отмена, доступ до конца периода | `billing.ts` | `payments.test.ts` |
 | BUY-6 | Рост цены через 30 дней | `billing.ts`, `supplier.ts` | `payments.test.ts` |
@@ -263,9 +263,9 @@
 | SEC-2 | Агент не видит токен | `gateway.ts`, `connectors.ts` | `runs.test.ts` |
 | SEC-3 | Нет выхода в чужую сеть | `apps/api/src/core/safe-fetch.ts`, `infra/sandbox` | `runs.test.ts`, `infra/sandbox/test.mjs` |
 | SEC-4 | Изменённая версия не запускается | `apps/api/src/core/signer.ts` | `runs.test.ts`, `staff.test.ts` |
-| SEC-5 | Нет опасного действия без согласия | `gateway.ts` | `runs.test.ts` |
+| SEC-5 | Нет опасного действия без согласия | `gateway.ts` | `runs.test.ts`, `refusals.test.ts` |
 | SEC-6 | Другие данные — новое согласие | `gateway.ts` | `runs.test.ts` |
-| SEC-7 | Отключение за 60 секунд | `admin-safety.ts`, `runs.ts` | `runs.test.ts` |
+| SEC-7 | Отключение за 60 секунд | `admin-safety.ts`, `runs.ts` | `runs.test.ts`, `refusals.test.ts` |
 | SEC-8 | 100 копий сообщения | `providers.ts`, `ledger.ts` | `payments.test.ts` |
 | SEC-9 | Украденный токен бесполезен | `apps/api/src/core/session.ts` | `sign-in.test.ts` |
 | SEC-10 | В журналах нет секретов | `apps/api/src/core/telemetry.ts` | `services.test.ts`, `staff.test.ts` |
@@ -279,15 +279,15 @@
 | Код | Требование | Код | Проверка |
 |---|---|---|---|
 | PAY-1 | Одна покупка — один платёж | `orders.ts` | `payments.test.ts` |
-| PAY-2 | Доступ после подтверждения | `providers.ts` | `payments.test.ts` |
+| PAY-2 | Доступ после подтверждения | `providers.ts` | `payments.test.ts`, `stripe.test.ts` |
 | PAY-3 | Цена из приложения не принимается | `orders.ts` | `payments.test.ts` |
-| PAY-4 | Повторы и перепутанные события | `providers.ts` | `payments.test.ts` |
+| PAY-4 | Повторы и перепутанные события | `providers.ts` | `payments.test.ts`, `stripe.test.ts` |
 | PAY-5 | Возврат до и после выплаты | `ledger.ts` | `payments.test.ts` |
 | PAY-6 | Спор останавливает сумму | `ledger.ts` | `payments.test.ts` |
 | PAY-7 | Неудачное продление | `billing.ts` | `payments.test.ts`, `plans.test.ts`: на своих часах, не на часах Stripe |
 | PAY-8 | Стейблкоины | `providers.ts` | `crypto.test.ts`: с поддельным партнёром |
 | PAY-9 | Карта работает без криптовалюты | `orders.ts` | `payments.test.ts` |
-| PAY-10 | Проводки сходятся до цента | `ledger.ts`, `payouts.ts` | `payments.test.ts`: с отчётом учебного банка |
+| PAY-10 | Проводки сходятся до цента | `ledger.ts`, `payouts.ts` | `payments.test.ts`: с отчётом учебного банка; `stripe.test.ts`: с отчётом учебного Stripe |
 | PAY-11 | Пауза 72 часа после смены реквизитов | `payouts.ts` | `money.test.ts`, `payments.test.ts`, `appeals.test.ts` |
 | PAY-12 | Полный расчёт продажи | `ledger.ts` | `payments.test.ts` |
 
@@ -296,7 +296,7 @@
 | Код | Требование | Код | Проверка |
 |---|---|---|---|
 | EU-1 | Верный НДС в долларах | `tax.ts`, `packages/shared/src/money.ts` | `payments.test.ts`, `rules.test.ts` |
-| EU-2 | Номер НДС компании | `tax.ts` | `payments.test.ts`, `rules.test.ts` |
+| EU-2 | Номер НДС компании | `tax.ts` | `payments.test.ts`, `rules.test.ts`, `stores.test.ts` |
 | EU-3 | Отказ за 14 дней в два шага | `cases.ts` | `payments.test.ts` |
 | EU-4 | Данные европейца в ЕС | `apps/api/src/core/content.ts` | `account.test.ts` |
 | EU-5 | Ничего лишнего до согласия | `account.ts`, `apps/web/src/proxy.ts` | `account.test.ts` |

@@ -12,7 +12,7 @@ import { bad } from '../core/errors.js';
 export interface CreateInput { paymentId: string; orderNumber: string; title: string; supplier: string | null; totalCents: number; taxCents: number; method: 'card' | 'stablecoin' | 'invoice'; recurring: 'month' | 'year' | null; email: string; idempotencyKey: string; successUrl: string; cancelUrl: string }
 export interface Created { externalId: string; url: string; expiresAt: Date | null; details?: Record<string, unknown> }
 export interface State { state: 'open' | 'processing' | 'paid' | 'failed' | 'expired'; amountCents: number; currency: string; feeCents: number; chargeId: string | null; subscriptionId: string | null; payer: { country?: string; fingerprint?: string; email?: string } }
-export interface ProviderEvent { id: string; type: string; object: any }
+export interface ProviderEvent { id: string; type: string; object: any; account?: string }
 export interface ReportLine { externalId: string; kind: 'charge' | 'refund'; amountCents: number; feeCents: number }
 
 /** The rest of the system does not know who took the money. */
@@ -55,7 +55,8 @@ export class StripeProvider implements PaymentProvider {
   async refund(p: { chargeId: string; externalId: string; amountCents: number; key: string }) { const r = await this.s.refunds.create({ charge: p.chargeId, amount: p.amountCents }, { idempotencyKey: p.key }); return { externalId: r.id }; }
   /** The signature is checked on the raw text, before anything reads it. */
   verifyWebhook(raw: Buffer, h: Record<string, string | undefined>): ProviderEvent {
-    try { const e = this.s.webhooks.constructEvent(raw, h['stripe-signature'] ?? '', config.STRIPE_WEBHOOK_SECRET, 300); return { id: e.id, type: e.type, object: e.data.object }; } catch { throw bad('bad_signature', 'The signature is not valid'); }
+    for (const secret of [config.STRIPE_WEBHOOK_SECRET, config.STRIPE_CONNECT_WEBHOOK_SECRET]) if (secret) try { const e = this.s.webhooks.constructEvent(raw, h['stripe-signature'] ?? '', secret, 300); return { id: e.id, type: e.type, object: e.data.object, account: e.account }; } catch { /* the other secret may fit */ }
+    throw bad('bad_signature', 'The signature is not valid');
   }
   async report(day: string): Promise<ReportLine[]> {
     const from = Math.floor(Date.parse(`${day}T00:00:00Z`) / 1000); const out: ReportLine[] = [];
@@ -63,9 +64,15 @@ export class StripeProvider implements PaymentProvider {
     return out;
   }
   // Connect Express
-  async createAccount(p: { country: string; kind: string; email: string }) { const a = await this.s.accounts.create({ type: 'express', country: p.country, email: p.email, business_type: p.kind === 'company' ? 'company' : 'individual', capabilities: { transfers: { requested: true } } } as Stripe.AccountCreateParams); return a.id; }
+  async createAccount(p: { country: string; kind: string; email: string }) { const a = await this.s.accounts.create({ type: 'express', country: p.country, email: p.email, business_type: p.kind === 'company' ? 'company' : 'individual', capabilities: { transfers: { requested: true } }, settings: { payouts: { schedule: { interval: 'daily' } } }, ...(p.country === 'US' ? {} : { tos_acceptance: { service_agreement: 'recipient' } }) } as Stripe.AccountCreateParams); return a.id; } // people outside the US only receive money, Stripe has a separate agreement for that
   async onboardingLink(account: string, back: string) { return (await this.s.accountLinks.create({ account, type: 'account_onboarding', return_url: back, refresh_url: back })).url; }
   async transfer(p: { account: string; amountCents: number; payoutId: string }) { const t = await this.s.transfers.create({ destination: p.account, amount: p.amountCents, currency: 'usd', metadata: { payout_id: p.payoutId } }, { idempotencyKey: `payout:${p.payoutId}` }); return t.id; }
+  /** Stripe itself pays the bank from the account of the supplier and names only its own payout. These are our transfers inside of it. */
+  async transfersIn(account: string, payout: string): Promise<string[]> {
+    const out: string[] = []; for await (const b of this.s.balanceTransactions.list({ payout, limit: 100, expand: ['data.source'] }, { stripeAccount: account })) { const from = (b.source as Stripe.Charge | null)?.source_transfer; if (from) out.push(typeof from === 'string' ? from : from.id); } return out;
+  }
+  /** Brings a whole transfer back from the account of the supplier. */
+  async takeBack(transfer: string) { await this.s.transfers.createReversal(transfer, {}, { idempotencyKey: `back:${transfer}` }); }
   /** Makes the subscription what our record says: the next sum, how often, and whether it goes on. No charge happens now. */
   async subscriptionSet(id: string, p: { cents: number | null; period: 'month' | 'year'; end: Date | null; cancel: boolean }) {
     const s = await this.s.subscriptions.retrieve(id); if (['canceled', 'incomplete_expired'].includes(s.status)) return; const item = s.items.data[0]; const every = item.price.recurring?.interval; const same = p.cents === null || (item.price.unit_amount === p.cents && every === p.period);

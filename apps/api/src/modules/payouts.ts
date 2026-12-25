@@ -25,7 +25,7 @@ export class Payouts implements OnModuleInit {
   constructor(private readonly db: Db, private readonly ledger: Ledger, private readonly providers: Providers, private readonly clock: Clock, private readonly jobs: Jobs, private readonly notify: Notify, private readonly hooks: Hooks, private readonly audit: Audit) {}
   onModuleInit() {
     this.jobs.handle('payout.send', (p) => this.send(p.id));
-    this.jobs.handle('payout.event', (p) => this.event(p.type, p.object));
+    this.jobs.handle('payout.event', (p) => this.event(p.type, p.object, p.account));
     this.jobs.every('payouts.schedule', 6 * 3600, () => this.schedule());
     this.jobs.every('recon.daily', 86400, () => this.reconcile(new Date(this.clock.ms() - DAY).toISOString().slice(0, 10)));
   }
@@ -74,15 +74,24 @@ export class Payouts implements OnModuleInit {
     // The test provider confirms by the same event Stripe would send. A bank ending in 0000 refuses.
     if (config.PAYMENT_MODE === 'sandbox') { const s = await this.db.s.one('select bank_last4 from suppliers where id = $1', [p.supplier_id]); await this.jobs.add('payout.event', { type: s!.bank_last4 === '0000' ? 'payout.failed' : 'payout.paid', object: { id: ext, failure_message: 'The bank account is closed' } }); }
   }
-  private async event(type: string, o: any) {
+  /**
+   * We move money to the account of the supplier at Stripe, and Stripe pays the bank from there. If the bank refuses, the money
+   * stays in that account, so it is brought back first and only then returns to the balance here.
+   */
+  private async event(type: string, o: any, account?: string | null) {
+    if (account && type.startsWith('payout.')) {
+      for (const id of await this.providers.stripe.transfersIn(account, o.id)) { if (!(await this.db.s.one("select 1 from payouts where external_id = $1 and status in ('sent','paid')", [id]))) continue; if (type === 'payout.failed') await this.providers.stripe.takeBack(id); await this.event(type, { id, failure_message: o.failure_message }); }
+      return;
+    }
+    if (type === 'transfer.reversed' && o.reversed === false) { await this.audit.security('transfer_partly_reversed', 'high', { details: { transfer: o.id, cents: o.amount_reversed }, action: 'finance notified' }); return; }
     await this.db.service(async (t) => {
-      const p = await t.one('select * from payouts where external_id = $1 for no key update', [o.id ?? o.transfer]); if (!p) return;
+      const p = await t.one('select * from payouts where external_id = $1 for no key update', [o.id]); if (!p) return;
       const owner = await t.one("select user_id from supplier_members where supplier_id = $1 and role = 'owner'", [p.supplier_id]);
-      if ((type === 'payout.paid' || type === 'transfer.paid') && p.status === 'sent') {
+      if (type === 'payout.paid' && p.status === 'sent') {
         await t.q("update payouts set status = 'paid', paid_at = app_now() where id = $1", [p.id]);
         await this.ledger.post(t, { kind: 'payout_paid', ref: ['payout', p.id], supplier: p.supplier_id, dedupe: `payout_paid:${p.id}`, lines: [{ account: 'payouts.in_transit', owner: p.supplier_id, debit: p.amount_cents }, { account: 'cash.stripe', credit: p.amount_cents }] });
         if (owner) await this.notify.user(owner.user_id, 'payout', { title: `${usd(p.amount_cents)} is in your bank`, link: '/supplier/wallet', dedupe: `payout:${p.id}` }, t);
-      } else if ((type === 'payout.failed' || type === 'transfer.reversed' || type === 'transfer.failed') && ['sent', 'paid'].includes(p.status)) {
+      } else if ((type === 'payout.failed' || type === 'transfer.reversed') && ['sent', 'paid'].includes(p.status)) {
         await t.q("update payouts set status = 'failed', error = $2 where id = $1", [p.id, o.failure_message ?? 'The bank returned the payout']);
         await this.ledger.post(t, { kind: 'payout_failed', ref: ['payout', p.id], supplier: p.supplier_id, dedupe: `payout_failed:${p.id}`, lines: [{ account: p.status === 'paid' ? 'cash.stripe' : 'payouts.in_transit', owner: p.status === 'paid' ? null : p.supplier_id, debit: p.amount_cents }, { account: 'supplier.available', owner: p.supplier_id, credit: p.amount_cents }] });
         if (owner) await this.notify.user(owner.user_id, 'payout', { title: 'A payout did not go through', body: `${o.failure_message ?? 'The bank returned the payout'}. The money is back in your balance`, link: '/supplier/wallet' }, t);

@@ -81,7 +81,7 @@ locals {
   # Names of values inside of the secrets. Each part has a secret of its own, so a leak of one is changed alone.
   secret_names = concat([
     "DATABASE_URL", "DATABASE_SERVICE_URL", "DATABASE_VAULT_URL", "CONTENT_DB_US", "CONTENT_DB_EU", "JWT_SECRET",
-    "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "MAIL_API_KEY", "ANTHROPIC_API_KEY",
+    "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_CONNECT_WEBHOOK_SECRET", "MAIL_API_KEY", "ANTHROPIC_API_KEY",
   ], var.connections)
 }
 
