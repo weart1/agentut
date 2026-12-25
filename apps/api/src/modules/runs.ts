@@ -1,7 +1,7 @@
 import { Controller, Injectable, type OnModuleInit } from '@nestjs/common';
 import { extractText } from './extract.js';
 import type { Request, Response } from 'express';
-import { CONNECTOR_MAP, runBuilder, SCOPE_MAP, settingDefaults, TOOL_MAP, toolsFor, usd, type AgentInput, type Manifest, type Region } from '@agentut/shared';
+import { CONNECTOR_MAP, runBuilder, SCOPE_MAP, settingDefaults, TOOL_MAP, toolsFor, usd, withoutAccount, type AgentInput, type Manifest, type Region } from '@agentut/shared';
 import { z } from 'zod';
 import { Api, cursorOf, page, readCursor, uuid } from '../core/api.js';
 import { Audit } from '../core/audit.js';
@@ -52,7 +52,7 @@ export class Runs implements OnModuleInit {
   onModuleInit() {
     this.jobs.handle('run.execute', (p, n) => this.execute(p.id, n));
     this.jobs.every('approvals.expire', 60, () => this.expireApprovals());
-    this.jobs.every('runs.stuck', 120, async () => { for (const r of await this.db.s.q("select id from runs where (status = 'running' and worker_beat < app_now() - interval '3 minutes') or (status = 'queued' and queued_at < app_now() - interval '10 minutes')")) await this.jobs.add('run.execute', { id: r.id }, { dedupe: `stuck:${r.id}:${Math.floor(this.clock.ms() / (5 * MIN))}` }); });
+    this.jobs.every('runs.stuck', 120, async () => { for (const r of await this.db.s.q("select id from runs where ((status = 'running' and worker_beat < app_now() - interval '3 minutes') or (status = 'queued' and queued_at < app_now() - interval '10 minutes')) and not on_device")) await this.jobs.add('run.execute', { id: r.id }, { dedupe: `stuck:${r.id}:${Math.floor(this.clock.ms() / (5 * MIN))}` }); });
   }
 
   // ---- start ----
@@ -66,10 +66,10 @@ export class Runs implements OnModuleInit {
       if (!['active', 'trial', 'past_due'].includes(l.status)) throw conflict('subscription_ended', 'The subscription has ended. You can download your data for 30 days');
       if (i.org_id) await this.orgMayRun(t, i, o);
       const missing = m.permissions.filter((p) => p.required).map((p) => p.scope); const have = (await t.q("select g.scope, c.status from grants g left join connections c on c.id = g.connection_id where g.installation_id = $1 and g.revoked_at is null and (g.expires_at is null or g.expires_at > app_now())", [i.id]));
-      const lost = missing.filter((s) => !have.some((g) => g.scope === s && (s.startsWith('knowledge.') || g.status === 'active')));
+      const lost = missing.filter((s) => !have.some((g) => g.scope === s && (withoutAccount(SCOPE_MAP.get(s)?.service ?? '') || g.status === 'active')));
       if (lost.length && !o.test) throw conflict('access_needed', `Allow access first: ${lost.map((s) => SCOPE_MAP.get(s)!.label).join(', ')}`, { scopes: lost });
       if ((await t.one("select count(*)::int as n from runs where installation_id = $1 and status in ('queued','running')", [i.id]))!.n >= 3) throw tooMany('This agent is already working on three tasks. Wait for one to finish');
-      const run = await t.insert('runs', { user_id: o.user.id, org_id: i.org_id, installation_id: i.id, agent_id: i.agent_id, version_id: i.version_id, license_id: l.id, trigger: o.trigger, idempotency_key: o.key ?? null, region: i.region, test_mode: !!o.test, max_cost_micros: Math.round(m.limits.max_cost_per_run_usd * 1e6), parent_run_id: o.parent, workflow_run_id: o.workflowRun, use_credits: !!o.useCredits, status: m.format === 'local' ? 'waiting_device' : 'queued' });
+      const run = await t.insert('runs', { user_id: o.user.id, org_id: i.org_id, installation_id: i.id, agent_id: i.agent_id, version_id: i.version_id, license_id: l.id, trigger: o.trigger, idempotency_key: o.key ?? null, region: i.region, test_mode: !!o.test, max_cost_micros: Math.round(m.limits.max_cost_per_run_usd * 1e6), parent_run_id: o.parent, workflow_run_id: o.workflowRun, use_credits: !!o.useCredits, status: m.format === 'local' ? 'waiting_device' : 'queued', on_device: m.format === 'local' });
       if (!o.test) await this.pay(t, run, l, i);
       const ref = await this.content.put(i.region, ownerOf(i), 'run', { task: o.task, data: o.data ?? null, ...(o.images?.length ? { images: o.images } : {}) }, { days: Math.max(1, this.days(m, i.retention_days)) });
       const r = (await t.one('update runs set input_ref = $2, input_hash = $3 where id = $1 returning *', [run.id, ref, sha256(o.task)]))!;
@@ -81,8 +81,8 @@ export class Runs implements OnModuleInit {
   }
   private days(m: Manifest, own?: number | null, org?: number | null) { return Math.min(m.data.retention_days, own ?? 30, org ?? 30); }
   private async orgMayRun(t: Tx, i: any, o: StartOptions) {
-    const x = await t.one("select o.stopped_all, o.status, m.status as member, m.month_limit_cents, m.department_id, d.month_limit_cents as dep_limit, p.state, p.month_limit_cents as agent_limit from orgs o join org_members m on m.org_id = o.id and m.user_id = $2 left join departments d on d.id = m.department_id left join org_agent_policy p on p.org_id = o.id and p.agent_id = $3 where o.id = $1", [i.org_id, o.user.id, i.agent_id]);
-    if (!x || x.member !== 'active' || x.status !== 'active') throw forbidden('You no longer have access to this company'); if (x.stopped_all) throw conflict('org_stopped', 'Your company stopped all agents'); if (x.state === 'blocked') throw conflict('org_blocked', 'Your company does not allow this agent');
+    const x = await t.one("select o.stopped_all, o.status, m.status as member, m.month_limit_cents, m.department_id, d.month_limit_cents as dep_limit, p.state, p.month_limit_cents as agent_limit, dp.local_agents from orgs o join org_members m on m.org_id = o.id and m.user_id = $2 left join departments d on d.id = m.department_id left join org_agent_policy p on p.org_id = o.id and p.agent_id = $3 left join org_policies dp on dp.org_id = o.id where o.id = $1", [i.org_id, o.user.id, i.agent_id]);
+    if (!x || x.member !== 'active' || x.status !== 'active') throw forbidden('You no longer have access to this company'); if (x.stopped_all) throw conflict('org_stopped', 'Your company stopped all agents'); if (x.state === 'blocked') throw conflict('org_blocked', 'Your company does not allow this agent'); if (i.format === 'local' && x.local_agents === false) throw conflict('org_blocked', 'Your company doesn’t allow agents on computers');
     if (i.user_id !== o.user.id && !(await t.one('select 1 from license_seats where license_id = $1 and user_id = $2', [i.license_id, o.user.id]))) throw forbidden('Ask your company for a seat for this agent');
     const spent = async (w: string, v: unknown) => (await t.one(`select coalesce(sum(r.credits_spent + r.credits_reserved),0)::int as v from runs r left join org_members m on m.org_id = r.org_id and m.user_id = r.user_id where r.org_id = $1 and r.queued_at >= date_trunc('month', app_now()) and ${w} = $2`, [i.org_id, v]))!.v;
     if (x.month_limit_cents !== null && (await spent('r.user_id', o.user.id)) >= x.month_limit_cents && x.month_limit_cents > 0) throw conflict('limit', 'You reached your monthly limit. Ask a manager to change it');
@@ -235,7 +235,7 @@ export class Runs implements OnModuleInit {
     });
   }
   private async settle(t: Tx, run: any, r: Rc, ok: boolean, fault?: Fault) {
-    const l = r.lic; if (!l) return; const order = l.last_order_id ?? l.first_order_id; const charge = ok || run.status === 'cancelled'; // work that was done and then stopped by the buyer is counted
+    const l = r.lic; if (!l) return; const order = l.last_order_id ?? l.first_order_id; const charge = ok || (run.status === 'cancelled' && !!run.started_at); // work that was done and then stopped by the buyer is counted
     if (run.credits_reserved > 0) {
       const cents = run.credits_reserved; await t.q('update runs set credits_reserved = 0, credits_spent = $2, charged = $3 where id = $1', [run.id, ok ? cents : 0, ok]);
       if (ok) { await this.ledger.postUsage(t, { runId: run.id, userId: run.org_id ?? run.user_id, supplierId: r.agent.supplier_id, agentId: run.agent_id, cents, costMicros: Math.min(run.cost_micros, cents * 10_000) }); return; }
@@ -258,18 +258,20 @@ export class Runs implements OnModuleInit {
   }
 
   // ---- control ----
-  async resume(id: string) { if (await this.db.s.exec("update runs set status = 'queued' where id = $1 and status = 'waiting_approval'", [id])) await this.jobs.add('run.execute', { id }, { max: 4 }); }
+  async resume(id: string) { if (await this.db.s.exec("update runs set status = 'queued' where id = $1 and status = 'waiting_approval' and not on_device", [id])) await this.jobs.add('run.execute', { id }, { max: 4 }); }
   async cancel(id: string) {
-    const r = await this.db.s.one("update runs set cancel_requested = true where id = $1 and status not in ('succeeded','failed','cancelled','stopped') returning status, worker_beat", [id]); if (!r) return;
-    this.bus.publish(`run:${id}:stop`, {}); if (r.status !== 'running') await this.finish(id, { status: 'cancelled', code: 'cancelled', text: 'You stopped this task', fault: 'buyer' });
+    const r = await this.db.s.one("update runs set cancel_requested = true where id = $1 and status not in ('succeeded','failed','cancelled','stopped') returning status, on_device", [id]); if (!r) return;
+    this.bus.publish(`run:${id}:stop`, {}); if (r.status !== 'running' || r.on_device) await this.finish(id, { status: 'cancelled', code: 'cancelled', text: 'You stopped this task', fault: 'buyer' });
   }
   private async expireApprovals() {
     for (const a of await this.db.s.q("update approvals set status = 'expired', decided_at = app_now() where status = 'pending' and expires_at <= app_now() returning id, run_id, user_id, agent_id, summary")) { await this.resume(a.run_id); await this.notify.user(a.user_id, 'run.failed', { title: 'An action was cancelled', body: 'Nobody approved it within 24 hours. The task goes on without it', link: `/runs/${a.run_id}`, agentId: a.agent_id, dedupe: `expired:${a.id}` }); }
   }
+  /** The same checks as before a start in the cloud: both signatures and the state of the version. */
+  async check(id: string) { const { r } = await this.load(id); try { this.verify(r); } catch (e) { if (e instanceof RunStop) { await this.finish(id, { status: e.status, code: e.code, text: e.text, fault: e.fault }); throw conflict('stopped', e.text); } throw e; } }
+  told(id: string, user: string, installation: string, status: string) { this.bus.publish(`run:${id}`, {}); this.bus.publish(`user:${user}`, { kind: 'run', id, run: id, installation, status }); }
   /** The desktop app runs a local agent and sends each request of the agent through the same gateway. */
   async device(ctx: Ctx, id: string, seq: number, method: string, params: unknown) {
     const { r } = await this.load(id); if (r.run.user_id !== ctx.userId || r.man.format !== 'local') throw notFound('This task'); if (FINAL.includes(r.run.status)) throw conflict('finished', 'This task is already finished');
-    if (r.run.status === 'waiting_device') { this.verify(r); await this.db.s.q("update runs set status = 'running', started_at = coalesce(started_at, app_now()), worker_beat = app_now() + interval '1 hour' where id = $1", [id]); }
     try { await this.gateway.alive(r); return { status: 'ok' as const, answer: await this.gateway.call(r, seq, method, params) }; } catch (e) {
       if (e instanceof Suspend) return { status: 'waiting_approval' as const, approval_id: e.approvalId };
       if (e instanceof RunStop) { await this.finish(id, { status: e.status, code: e.code, text: e.text, fault: e.fault }); return { status: 'stopped' as const, reason: e.text }; }
@@ -278,7 +280,7 @@ export class Runs implements OnModuleInit {
   }
 }
 
-const runView = (r: any) => ({ id: r.id, installation_id: r.installation_id, agent_id: r.agent_id, agent: r.agent_name, slug: r.slug, icon: r.icon, cover: r.cover, trigger: r.trigger, status: r.status, error_code: r.error_code, error_text: r.error_text, fault: r.fault, version: r.version, test_mode: r.test_mode, steps: r.steps, charged: r.charged, cost_cents: r.credits_spent, seconds: r.seconds_used, rating: r.rating, model: r.model_used, queued_at: r.queued_at, started_at: r.started_at, finished_at: r.finished_at });
+const runView = (r: any) => ({ id: r.id, installation_id: r.installation_id, agent_id: r.agent_id, agent: r.agent_name, slug: r.slug, icon: r.icon, cover: r.cover, trigger: r.trigger, status: r.status, error_code: r.error_code, error_text: r.error_text, fault: r.fault, version: r.version, test_mode: r.test_mode, steps: r.steps, charged: r.charged, cost_cents: r.credits_spent, seconds: r.seconds_used, rating: r.rating, model: r.model_used, queued_at: r.queued_at, started_at: r.started_at, finished_at: r.finished_at, ...(r.on_device ? { on_device: true, device_plan: r.device_plan, device_changes: r.device_changes } : {}) });
 const RUN = 'select r.*, a.name as agent_name, a.slug, a.icon, a.cover, v.version from runs r join agents a on a.id = r.agent_id join agent_versions v on v.id = r.version_id';
 
 /** The filter of the log speaks in the words of people, the log keeps exact kinds. */
@@ -329,10 +331,6 @@ export class RunsController {
   }
   @Api({ m: 'POST', path: '/v1/runs/:id/rating', access: 'user', summary: 'Rate a result', body: z.strictObject({ rating: z.union([z.literal(1), z.literal(-1)]) }) })
   async rate(@C() ctx: Ctx, @In() i: any) { const r = await this.own(ctx, i.params.id); await this.db.s.q('update runs set rating = $2 where id = $1', [r.id, i.body.rating]); if (i.body.rating < 0) await this.db.s.q('update agent_versions set complaints = complaints + 1 where id = $1 and $2::int is distinct from -1', [r.version_id, r.rating]); return { ok: true }; }
-  @Api({ m: 'POST', path: '/v1/runs/:id/calls', access: 'user', limit: 600, summary: 'A request of a local agent, sent by the desktop app', body: z.strictObject({ seq: z.number().int().min(1).max(50), method: z.string().max(40), params: z.unknown() }) })
-  call(@C() ctx: Ctx, @In() i: any) { return this.runs.device(ctx, i.params.id, i.body.seq, i.body.method, i.body.params); }
-  @Api({ m: 'POST', path: '/v1/runs/:id/finish', access: 'user', summary: 'The desktop app reports the end of a local task', body: z.strictObject({ ok: z.boolean(), output: z.string().max(200_000).optional(), error: z.string().max(300).optional() }) })
-  async finish(@C() ctx: Ctx, @In() i: any) { const r = await this.own(ctx, i.params.id); const { r: rc } = await this.runs.load(r.id); if (rc.man.format !== 'local') throw notFound('This task'); await this.runs.finish(r.id, i.body.ok ? { status: 'succeeded', output: i.body.output ?? '' } : { status: 'failed', code: 'agent_error', text: i.body.error ?? 'The agent didn’t finish the task', fault: 'agent' }); return { ok: true }; }
   @Api({ m: 'GET', path: '/v1/device/runs', access: 'user', summary: 'Tasks that wait for this computer' })
   async waiting(@C() ctx: Ctx) {
     const rows = await this.db.tenant(ctx, (t) => t.q(`${RUN} where r.user_id = $1 and r.status = 'waiting_device' order by r.queued_at limit 20`, [ctx.userId]));

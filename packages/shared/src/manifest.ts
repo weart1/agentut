@@ -62,6 +62,11 @@ export const manifestSchema = z.object({
 }).superRefine((m, ctx) => {
   if (m.format === 'remote' && !m.remote) ctx.addIssue({ code: 'custom', path: ['remote'], message: 'A remote agent needs a server address and a public key' });
   if (m.format === 'package' && (!m.runtime || !m.entry)) ctx.addIssue({ code: 'custom', path: ['entry'], message: 'A code package needs runtime and entry' });
+  if (m.format === 'local') {
+    if (!m.entry?.endsWith('.wasm')) ctx.addIssue({ code: 'custom', path: ['entry'], message: 'An agent for a computer is a WebAssembly module: write entry: agent.wasm' });
+    if (m.platforms.some((p) => p !== 'macos' && p !== 'windows')) ctx.addIssue({ code: 'custom', path: ['platforms'], message: 'An agent for a computer works on macos and windows only' });
+    if (!m.permissions.some((p) => p.scope === 'device.folder_read')) ctx.addIssue({ code: 'custom', path: ['permissions'], message: 'An agent for a computer needs device.folder_read' });
+  } else m.permissions.forEach((p, i) => { if (p.scope.startsWith('device.folder_')) ctx.addIssue({ code: 'custom', path: ['permissions', i], message: 'Only an agent for a computer can work in folders' }); });
   if (m.format === 'builder' && !m.instructions) ctx.addIssue({ code: 'custom', path: ['instructions'], message: 'Write instructions for the agent' });
   const seen = new Set<string>();
   m.permissions.forEach((p, i) => { if (seen.has(p.scope)) ctx.addIssue({ code: 'custom', path: ['permissions', i], message: 'Access is listed twice' }); seen.add(p.scope); });

@@ -1,0 +1,8 @@
+[package]
+name = "agentut-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+[dependencies]
+agentut-core = { path = "../core" }

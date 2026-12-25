@@ -65,10 +65,12 @@ export const SCOPES: ScopeInfo[] = [
   scope('device.photos', 'device', 'read', 'Look at chosen photos on your phone', 'photos you choose on your phone', 'opens your photos'),
   scope('device.calendar', 'device', 'read', 'See events in the calendar of your phone', 'events in the calendar of your phone', 'opens the calendar of your phone'),
   scope('device.contacts', 'device', 'read', 'Look at contacts on your phone', 'contacts on your phone', 'opens your contacts'),
+  scope('device.folder_read', 'device', 'read', 'See files in folders you choose on your computer', 'files in folders you choose on your computer', 'opens folders of your computer'),
+  scope('device.folder_write', 'device', 'modify_record', 'Prepare changes of files on your computer', 'every change of files on your computer', 'changes files on your computer'),
   scope('payment.create', 'payment', 'payment', 'Make a payment', 'making a payment', 'makes payments'),
   scope('access.change', 'access', 'permissions', 'Change access rights', 'changing access rights', 'changes access rights'),
 ];
-/** These rights work without an account of another service: files of the agent and data that the phone itself adds to a task. */
+/** These rights work without an account of another service: files of the agent and data that the phone adds to a task or the computer shows to a local agent. */
 export const withoutAccount = (service: string) => service === 'knowledge' || service === 'device';
 export const SCOPE_MAP = new Map(SCOPES.map((s) => [s.scope, s]));
 

@@ -1,0 +1,48 @@
+[package]
+name = "agentut-core"
+description = "Everything the desktop app does without a window: folders, plans of changes, undo, local agents, signatures and updates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.22"
+cap-fs-ext = "4"
+cap-std = "4"
+chacha20poly1305 = "0.10"
+dirs = "6"
+ed25519-dalek = "2"
+flate2 = "1"
+getrandom = "0.3"
+minisign-verify = "0.2"
+semver = { version = "1", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["arbitrary_precision"] }
+sha2 = "0.10"
+sysinfo = { version = "0.36", default-features = false, features = ["system"] }
+tar = { version = "0.4", default-features = false }
+time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
+# The TLS of the system: it knows the certificates that a company installed on its computers.
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
+uuid = { version = "1", features = ["v4"] }
+wasmi = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSFileManager", "NSURL", "NSString", "NSError"] }
+plist = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.61"
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Isolation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell"] }
+
+[dev-dependencies]
+minisign = "0.7"
+tempfile = "3"
+tiny_http = "0.12"
+wat = "1"

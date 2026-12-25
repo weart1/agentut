@@ -71,6 +71,21 @@ const CODE_EXT = /\.(?:js|mjs|cjs|ts|py|json|ya?ml|txt|md|toml|cfg|ini|env|sh)$/
 const TEXT_NAMES = /(?:^|\/)(?:\.env[\w.]*|Dockerfile|Makefile)$/;
 
 /** Static checks of a package. The command line runs the same ones before anything is uploaded. */
+/** A module of a local agent may ask only the app. Any other import would be a way out of its walls. */
+export function wasmProblem(b: Uint8Array): string | null {
+  if (b.length < 8 || b[0] !== 0 || b[1] !== 0x61 || b[2] !== 0x73 || b[3] !== 0x6d || b[4] !== 1) return 'The module of the agent is not WebAssembly';
+  if (b.length > 20 << 20) return 'The module of the agent is larger than 20 MB';
+  let at = 8; const num = () => { let r = 0; for (let i = 0; i < 5; i++) { const x = b[at++] ?? 0; r += (x & 0x7f) * 2 ** (7 * i); if (!(x & 0x80)) break; } return r; };
+  const text = () => { const n = num(); const s = Buffer.from(b.subarray(at, at + n)).toString('utf8'); at += n; return s; }; const names = new Set<string>();
+  while (at < b.length) {
+    const id = b[at++]; const size = num(); const end = at + size; if (end > b.length) return 'The module of the agent is damaged';
+    if (id === 2) for (let n = num(); n > 0 && at < end; n--) { const from = text(); const name = text(); const kind = b[at++]; if (from !== 'agentut' || name !== 'request' || kind !== 0) return `The module asks for ${`${from}.${name}`.slice(0, 60)}, which no agent can have`; num(); }
+    if (id === 7) for (let n = num(); n > 0 && at < end; n--) { names.add(text()); at++; num(); }
+    at = end;
+  }
+  const lost = ['memory', 'alloc', 'run'].find((n) => !names.has(n)); return lost ? `The module has no “${lost}”` : null;
+}
+
 export function scanFiles(files: Map<string, Uint8Array>, given?: Manifest): { findings: Finding[]; manifest: Manifest | null } {
   const f: Finding[] = []; let manifest = given ?? null; const yaml = files.get('agent.yaml') ?? files.get('agent.yml');
   if (yaml) { const r = parseManifest(Buffer.from(yaml).toString('utf8')); if (r.ok) manifest = r.manifest; else for (const e of r.errors) f.push({ step: 'manifest', severity: 'high', blocking: true, title: e.message, location: `agent.yaml: ${e.path}` }); }
@@ -78,6 +93,7 @@ export function scanFiles(files: Map<string, Uint8Array>, given?: Manifest): { f
   if (manifest?.entry && !files.has(manifest.entry)) f.push({ step: 'archive', severity: 'high', blocking: true, title: `The entry file ${manifest.entry} is missing`, location: 'agent.yaml: entry', fix: 'Build the code before you pack it' });
   const vendored = (n: string) => /(?:^|\/)(?:node_modules|site-packages|vendor)\//.test(n);
   for (const [name, data] of files) {
+    if (manifest?.format === 'local' && name === manifest.entry) { const w = wasmProblem(data); if (w) f.push({ step: 'code', severity: 'critical', blocking: true, title: w, location: name, fix: 'Build the agent with the kit for local agents' }); continue; }
     if (/\.(?:exe|dll|so|dylib|node|bin|jar|class|pyc|wasm)$/i.test(name) || (data.length > 4 && data[0] === 0x7f && data[1] === 0x45 && data[2] === 0x4c)) { f.push({ step: 'archive', severity: 'high', blocking: true, title: 'The package holds a compiled program', location: name, fix: 'Send source code only' }); continue; }
     if (!CODE_EXT.test(name) && !TEXT_NAMES.test(name)) continue; const text = Buffer.from(data).toString('utf8');
     if (!vendored(name)) for (const p of SECRET_PATTERNS) { const m = p.re.exec(text); if (m) f.push({ step: 'secrets', severity: 'critical', blocking: true, title: `The package holds ${p.label}`, location: `${name}:${text.slice(0, m.index).split('\n').length}`, fix: 'Remove it from the package and replace it at the service, because it may be known already' }); }

@@ -1,0 +1,18 @@
+id: folder-keeper
+version: 1.0.0
+format: local
+segment: [b2c, b2b]
+platforms: [macos, windows]
+entry: agent.wasm
+languages: [English]
+permissions:
+  - scope: device.folder_read
+    reason: Sees the names, sizes and dates of files and compares equal ones
+  - scope: device.folder_write
+    reason: Moves files after you check the plan. Extra copies go to the Trash
+limits:
+  max_run_seconds: 60
+  max_steps: 5
+  max_cost_per_run_usd: 0.01
+data:
+  retention_days: 0
