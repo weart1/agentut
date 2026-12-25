@@ -10,6 +10,7 @@ import { config } from '../core/config.js';
 import { C, In, Req, Res, type Ctx } from '../core/context.js';
 import { sha256 } from '../core/crypto.js';
 import { Db, type Tx } from '../core/db.js';
+import { measure } from '../core/telemetry.js';
 import { bad, conflict, forbidden, notFound } from '../core/errors.js';
 import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
@@ -57,7 +58,7 @@ export class Billing implements OnModuleInit {
       case 'transfer.reversed': case 'payout.paid': case 'payout.failed': case 'transfer.paid': case 'transfer.failed': await this.jobs.add('payout.event', { type: e.type, object: o }, { dedupe: `${e.external_id}` }); break;
       default: result = 'ignored';
     }
-    await this.db.s.q('update payment_events set processed_at = app_now(), result = $2 where id = $1', [id, String(result ?? 'ok')]);
+    await this.db.s.q('update payment_events set processed_at = app_now(), result = $2 where id = $1', [id, String(result ?? 'ok')]); measure.payment(e.provider, e.type, String(result).split(':')[0].slice(0, 40));
   }
   private async renewalPaid(provider: string, inv: { id: string; subscription: string; amount_paid: number; charge: string; fee?: number; billing_reason?: string }): Promise<string> {
     if (inv.billing_reason === 'subscription_create') return 'first payment is handled by checkout';

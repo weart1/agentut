@@ -9,6 +9,7 @@ import { Db } from './core/db.js';
 import { Jobs } from './core/jobs.js';
 import { Notify } from './core/notify.js';
 import { SessionReader } from './core/session.js';
+import { Telemetry } from './core/telemetry.js';
 import { Vault } from './core/vault.js';
 import { AccountController, Accounts } from './modules/account.js';
 import { FourEyes, StaffController, StaffJobs } from './modules/admin-core.js';
@@ -45,7 +46,7 @@ import { Vat } from './modules/tax.js';
 import { Workflows, WorkflowsController } from './modules/workflows.js';
 
 const providers: Provider[] = [
-  Clock, Db, Bus, Vault, ContentStore, Jobs, Notify, Audit, SessionReader,
+  Clock, Db, Telemetry, Bus, Vault, ContentStore, Jobs, Notify, Audit, SessionReader,
   { provide: APP_GUARD, useClass: ApiGuard }, { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor }, { provide: APP_FILTER, useClass: ErrorFilter },
   AuthService, Accounts, Billing, Cases, Catalog, Chat, Connectors, Fraud, Gateway, Hooks, Installs, Ledger, Media, ModelGateway, Orders, Orgs, Sso, Payouts, CryptoPartner, Providers, SandboxProvider, StripeProvider,
   Review, Runs, Devices, BubblewrapDriver, FirecrackerDriver, Sandbox, FileScanner, Suppliers, Vat, Workflows, FourEyes, StaffJobs, Safety, Settings,

@@ -8,6 +8,7 @@ import { Db, type Tx } from '../core/db.js';
 import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
 import { BlockedAddress } from '../core/safe-fetch.js';
+import { measure } from '../core/telemetry.js';
 import { killReason } from './common.js';
 import { Connectors, ServiceError } from './connectors.js';
 import { Hooks } from './hooks.js';
@@ -62,6 +63,7 @@ export class Gateway {
     else { const g = await this.tool(r, step, name, params?.params ?? {}, hash); a = g.a; status = g.status; summary = g.summary; }
     const ref = await this.content.put(r.region, r.owner, 'run', a, { days: Math.max(1, r.days) });
     await t.q('update run_steps set status = $2, result_ref = $3, error = $4, cost_micros = $5, ms = $6, finished_at = app_now(), summary = $7 where id = $1', [step.id, status, ref, a.ok ? null : (a.code ?? 'error'), cost, Date.now() - from, summary]);
+    measure.step(method === 'model.complete' ? 'model' : method === 'http.fetch' ? 'http' : TOOL_MAP.has(name) ? name : 'unknown', status);
     if (method !== 'model.complete') await this.event(r, 'step', { seq, name, status, summary });
     return a;
   }

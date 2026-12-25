@@ -15,6 +15,7 @@ import { Db, type Tx } from '../core/db.js';
 import { ApiError, bad, conflict, forbidden, notFound, reauth, tooMany } from '../core/errors.js';
 import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
+import { measure } from '../core/telemetry.js';
 import { first, killReason } from './common.js';
 import { Connectors } from './connectors.js';
 import { Gateway, RunStop, Suspend, type Answer, type Fault, type Rc } from './gateway.js';
@@ -124,7 +125,7 @@ export class Runs implements OnModuleInit {
     const got = await this.db.s.one("update runs set status = 'running', started_at = coalesce(started_at, app_now()), worker_beat = app_now(), attempt = attempt + 1 where id = $1 and (status = 'queued' or (status = 'running' and worker_beat < app_now() - interval '60 seconds')) returning started_at, attempt", [id]);
     if (!got) return;
     const { r, input } = await this.load(id); const from = Date.now();
-    if (got.attempt === 1) await this.gateway.event(r, 'started', { version: r.ver.version });
+    if (got.attempt === 1) { measure.runStarted(r.man.format, new Date(got.started_at).getTime() - new Date(r.run.queued_at).getTime()); await this.gateway.event(r, 'started', { version: r.ver.version }); }
     const beat = setInterval(() => void this.db.s.q('update runs set worker_beat = app_now() where id = $1', [id]).catch(() => {}), 15_000);
     try {
       this.verify(r); await this.gateway.alive(r);
@@ -223,6 +224,7 @@ export class Runs implements OnModuleInit {
       await t.q("update approvals set status = 'superseded' where run_id = $1 and status = 'pending'", [id]);
       await t.insert('run_events', { run_id: id, user_id: run.user_id, org_id: run.org_id, type: 'finished', data: { status: f.status, code: f.code, text: f.text } }, '');
       if (real) await this.settle(t, run, r, ok, f.fault);
+      t.onCommit(() => measure.run(r.man.format, run.trigger, f.status, f.fault, new Date(run.finished_at).getTime() - new Date(run.queued_at).getTime()));
       if (r.inst) {
         const firstTime = ok && real && !r.inst.first_success_at;
         await t.q("update installations set last_run_at = app_now(), last_result = $2, first_success_at = case when $3 then app_now() else first_success_at end where id = $1", [r.inst.id, f.status, firstTime]);

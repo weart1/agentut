@@ -1,0 +1,110 @@
+# The whole platform on one computer:
+#   SEED=1 docker compose -f infra/docker/compose.yml up --build      (SEED=1 only the first time: it adds demo data)
+# The site opens on http://localhost:3000, the console on 3003, the status page on 3002.
+# Passwords here are for this computer only. Production refuses to start with them.
+name: agentut
+x-server: &server
+  environment: &env
+    DEV_LOGIN: "true"
+    INLINE_WORKER: "false"
+    WEB_URL: http://localhost:3000
+    ADMIN_URL: http://localhost:3003
+    STATUS_URL: http://localhost:3002
+    API_URL: http://localhost:4000
+    CONTENT_URL: http://localhost:4000
+    TRUST_PROXY: "1"
+    DATABASE_URL: postgres://agentut_app:app_dev@db:5432/agentut
+    DATABASE_SERVICE_URL: postgres://agentut_service:service_dev@db:5432/agentut
+    DATABASE_VAULT_URL: postgres://agentut_vault:vault_dev@db:5432/agentut
+    DATABASE_ADMIN_URL: postgres://postgres:postgres@db:5432/postgres
+    CONTENT_DB_US: postgres://agentut_service:service_dev@db:5432/agentut_content_us
+    CONTENT_DB_EU: postgres://agentut_service:service_dev@db:5432/agentut_content_eu
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+    PAYMENT_MODE: ${PAYMENT_MODE:-sandbox}
+    CLAMAV_HOST: ${CLAMAV_HOST:-}
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_PASSWORD: postgres }
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "postgres"], interval: 2s, timeout: 3s, retries: 30 }
+
+  prepare:
+    <<: *server
+    image: agentut/worker:dev
+    build: { context: ../.., dockerfile: infra/docker/Dockerfile, target: worker }
+    environment: { <<: *env, NODE_ENV: development, DEMO_DAYS: "${DEMO_DAYS:-40}", SEED: "${SEED:-}" }
+    command: ["sh", "-c", "node dist/scripts/db.js migrate && if [ -n \"$$SEED\" ]; then node dist/scripts/seed.js; fi"]
+    depends_on: { db: { condition: service_healthy } }
+
+  api:
+    <<: *server
+    image: agentut/api:dev
+    build: { context: ../.., dockerfile: infra/docker/Dockerfile, target: api }
+    environment: { <<: *env, NODE_ENV: development }
+    ports: ["127.0.0.1:4000:4000"]
+    networks: { default: { aliases: [api.agentut.internal] } }
+    depends_on: { prepare: { condition: service_completed_successfully } }
+
+  console-api:
+    <<: *server
+    image: agentut/api:dev
+    command: ["node", "dist/main-admin.js"]
+    environment: { <<: *env, NODE_ENV: development, HEALTH_PORT: "4001" }
+    networks: { default: { aliases: [console-api.agentut.internal] } }
+    depends_on: { api: { condition: service_healthy } }
+
+  # The sandbox needs namespaces of its own, so this container has more rights than the others. Production uses
+  # separate machines with Firecracker instead.
+  worker:
+    <<: *server
+    image: agentut/worker:dev
+    environment: { <<: *env, NODE_ENV: development }
+    cap_add: [SYS_ADMIN, NET_ADMIN, SETUID, SETGID, SETPCAP, SYS_CHROOT]
+    security_opt: ["seccomp:unconfined", "apparmor:unconfined", "systempaths=unconfined"]
+    depends_on: { api: { condition: service_healthy } }
+
+  web:
+    image: agentut/web:dev
+    build: { context: ../.., dockerfile: infra/docker/Dockerfile, target: web }
+    environment: { WS_ORIGIN: "ws://localhost:4000", API_URL: "http://api.agentut.internal:4000" }
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: { api: { condition: service_healthy } }
+
+  admin:
+    image: agentut/admin:dev
+    build: { context: ../.., dockerfile: infra/docker/Dockerfile, target: admin }
+    environment: { ADMIN_API_URL: "http://console-api.agentut.internal:4001" }
+    ports: ["127.0.0.1:3003:3003"]
+    depends_on: { console-api: { condition: service_healthy } }
+
+  status:
+    image: agentut/status:dev
+    build: { context: ../.., dockerfile: infra/docker/Dockerfile, target: status }
+    environment: { API_URL: "http://api:4000", APP_URL: "http://localhost:3000", PROBE_WEB: "http://web:3000/robots.txt", STATUS_URL: "http://localhost:3002" }
+    ports: ["127.0.0.1:3002:3002"]
+    depends_on: { api: { condition: service_healthy } }
+
+  # Checks uploaded files for viruses: docker compose --profile antivirus up, with CLAMAV_HOST=antivirus:3310
+  antivirus:
+    image: clamav/clamav:1.4
+    profiles: [antivirus]
+    volumes: ["virusdb:/var/lib/clamav"]
+
+  # Metrics and traces with ready dashboards: docker compose --profile observe up, OTEL_EXPORTER_OTLP_ENDPOINT=http://observe:4318
+  observe:
+    image: grafana/otel-lgtm:0.11.10
+    profiles: [observe]
+    ports: ["127.0.0.1:3030:3000"]
+    volumes:
+      - ../observability/dashboards:/otel-lgtm/grafana/conf/provisioning/dashboards/agentut:ro
+      - ../observability/dashboards.yml:/otel-lgtm/grafana/conf/provisioning/dashboards/agentut.yml:ro
+
+volumes: { db: {}, virusdb: {} }

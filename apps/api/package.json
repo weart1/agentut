@@ -22,6 +22,8 @@
     "@nestjs/core": "^12.7.6",
     "@nestjs/platform-express": "^12.7.6",
     "@node-saml/node-saml": "^5.2.0",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/sdk-node": "^0.303.0",
     "@simplewebauthn/server": "^14.2.1",
     "cookie-parser": "^1.4.7",
     "express": "^5.0.0",

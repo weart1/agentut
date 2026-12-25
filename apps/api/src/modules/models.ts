@@ -3,6 +3,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { demoModel, type ModelRequest, type Region } from '@agentut/shared';
 import { config, isProd } from '../core/config.js';
 import { Db } from '../core/db.js';
+import { measure } from '../core/telemetry.js';
 
 export interface ModelReply { content: any[]; stop_reason: string; model: string; provider: string; usage: { input_tokens: number; output_tokens: number }; cost_micros: number }
 export interface ModelPolicy { region: Region; allowed: string[]; orgAllowed: string[]; budgetMicros: number; practice?: boolean; gullible?: boolean }
@@ -41,9 +42,10 @@ export class ModelGateway {
       const max = Math.min(req.max_tokens ?? 8000, 16_000, cap); const started = Date.now();
       try {
         const r = m.id === 'practice' ? this.practice(req, p.gullible) : m.id.startsWith('anthropic') ? await this.anthropic(m, req, max) : await this.compatible(m, req, max);
-        void this.db.s.q('update model_providers set error_rate = error_rate * 0.98, latency_ms = (latency_ms * 9 + $2) / 10 where id = $1', [m.id, Date.now() - started]).catch(() => {});
+        void this.db.s.q('update model_providers set error_rate = error_rate * 0.98, latency_ms = (latency_ms * 9 + $2) / 10 where id = $1', [m.id, Date.now() - started]).catch(() => {}); measure.model(m.id, 'ok', Date.now() - started, r.cost_micros);
         return { ...r, provider: m.id };
       } catch (e) {
+        measure.model(m.id, 'error', Date.now() - started);
         if (!(e instanceof ModelUnavailable) || !e.retryable) throw e;
         last = e; await this.db.s.q('update model_providers set error_rate = least(1, error_rate * 0.98 + 0.02) where id = $1', [m.id]);
       }

@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import { allowedOrigins } from './core/api.js';
 import { config, isProd } from './core/config.js';
+import { measure } from './core/telemetry.js';
 import { Chat } from './modules/chat.js';
 
 const BIG = /^\/v1\/(runs$|conversations\/[\w-]+\/files|supplier\/agents\/[\w-]+\/package|media|orgs\/[\w-]+\/knowledge|installations\/[\w-]+\/files|supplier\/|cases)/;
@@ -25,7 +26,8 @@ export async function createApp(module: Type, opts: { quiet?: boolean } = {}): P
   const server = express(); server.disable('x-powered-by'); server.set('trust proxy', config.TRUST_PROXY); server.set('query parser', 'simple');
   server.use((req: any, res: Response, next: NextFunction) => {
     const sent = req.header('x-request-id'); req.requestId = sent && /^[\w-]{8,64}$/.test(sent) ? sent : randomUUID(); res.setHeader('x-request-id', req.requestId);
-    res.setHeader('x-content-type-options', 'nosniff'); res.setHeader('referrer-policy', 'no-referrer'); res.setHeader('x-frame-options', 'DENY'); res.setHeader('cache-control', 'no-store'); res.setHeader('content-security-policy', "default-src 'none'; frame-ancestors 'none'"); if (isProd) res.setHeader('strict-transport-security', 'max-age=63072000; includeSubDomains; preload'); next();
+    res.setHeader('x-content-type-options', 'nosniff'); res.setHeader('referrer-policy', 'no-referrer'); res.setHeader('x-frame-options', 'DENY'); res.setHeader('cache-control', 'no-store'); res.setHeader('content-security-policy', "default-src 'none'; frame-ancestors 'none'"); if (isProd) res.setHeader('strict-transport-security', 'max-age=63072000; includeSubDomains; preload');
+    const from = Date.now(); res.on('finish', () => { const route = req.route?.path && typeof req.route.path === 'string' ? req.route.path : 'unknown'; measure.request(req.method, route, res.statusCode, Date.now() - from); measure.requestSpan(req.method, route, res.statusCode, from); }); next();
   });
   server.use(cookieParser()); server.use(crossSite);
   const keep = (req: any, _r: unknown, buf: Buffer) => { req.rawBody = buf; };

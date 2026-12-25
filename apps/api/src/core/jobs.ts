@@ -2,6 +2,7 @@ import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { Bus } from './bus.js';
 import { Clock } from './clock.js';
 import { Db, type Tx } from './db.js';
+import { measure, traced } from './telemetry.js';
 
 type Handler = (payload: any, attempt: number) => Promise<void>;
 export interface JobOptions { runAt?: Date; dedupe?: string; max?: number; tx?: Tx }
@@ -36,16 +37,17 @@ export class Jobs implements OnModuleDestroy {
   private async runOne(kinds?: string[]): Promise<boolean> {
     const j = await this.claim(kinds);
     if (!j) return false;
-    const h = this.handlers.get(j.kind);
+    const h = this.handlers.get(j.kind); const from = Date.now();
     try {
       if (!h) throw new Error(`No handler for ${j.kind}`);
-      await h(j.payload, j.attempts);
+      await traced(`job ${j.kind}`, { attempt: j.attempts }, () => h(j.payload, j.attempts)); measure.job(j.kind, 'ok', Date.now() - from);
       await this.db.s.q('update jobs set done_at = app_now(), locked_at = null, last_error = null where id = $1', [j.id]);
       const again = this.recurring.get(j.kind);
       if (again) await this.add(j.kind, {}, { runAt: this.clock.in(again * 1000), dedupe: 'recurring' });
     } catch (e) {
       const msg = String((e as Error).message).slice(0, 500);
       if (process.env.JOB_DEBUG) console.error('job', j.kind, e);
+      measure.job(j.kind, j.attempts >= j.max_attempts ? 'failed' : 'retry', Date.now() - from);
       if (j.attempts >= j.max_attempts) {
         await this.db.s.q('update jobs set failed_at = app_now(), last_error = $2 where id = $1', [j.id, msg]);
         await this.db.s.q("insert into security_events (kind, severity, details, action_taken) values ('job_failed', 'high', $1, 'on-call notified')", [JSON.stringify({ job: j.kind, id: j.id, error: msg })]);
