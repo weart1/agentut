@@ -20,4 +20,4 @@ jobs:
       - uses: ./.github/actions/prepare
       - run: pnpm --filter @agentut/mobile run test && pnpm --filter @agentut/mobile run check
       - working-directory: apps/mobile
-        run: npx --yes eas-cli@16 build --platform "$PLATFORM" --profile "$PROFILE" --non-interactive --no-wait $SUBMIT
+        run: npx --yes eas-cli@16 build --platform "$PLATFORM" --profile "$PROFILE" --non-interactive --no-wait ${SUBMIT:+"$SUBMIT"}

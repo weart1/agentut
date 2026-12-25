@@ -14,6 +14,8 @@ const rules = [
   // The filter of promises itself, the examples for its tests and the rules for suppliers name these words on purpose.
   { of: (f) => words(f) && !/shared\/src\/(safety|builder)|documents\/acceptable-use|\/test\//.test(f), bad: /^(?!.*Remove promises).*\b(guaranteed|100% safe|risk-free)\b/i, say: 'we do not promise what nobody can promise' },
   { of: (f) => words(f) && !/\/test\//.test(f), bad: /[€£₽]\s?\d/, say: 'all prices are in US dollars' },
+  // The owner of the specification has another market, nothing of it is used here.
+  { of: words, bad: /playerok/i, say: 'no material of other products' },
   { of: (f) => screen(f) && f !== 'packages/ui/src/theme.css', bad: /\btext-\[\d/, say: 'text has only the sizes of the design system' },
   { of: screen, bad: /fontSize: ?(\d|1[01])(\.\d+)?\b(?!\d)/, say: 'text is never smaller than 12' },
   { of: (f) => screen(f) && !/surface\.android/.test(f), bad: /(?<![\w-])dark:[a-z]/, say: 'the site has one white theme, see docs/adr' },

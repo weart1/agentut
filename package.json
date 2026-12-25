@@ -17,6 +17,7 @@
     "e2e": "pnpm --filter @agentut/e2e run e2e",
     "check:design": "node scripts/check-design.mjs",
     "check:links": "node scripts/check-links.mjs",
+    "check:docs": "node scripts/check-docs.mjs",
     "check:secrets": "node scripts/check-secrets.mjs"
   },
   "devDependencies": {

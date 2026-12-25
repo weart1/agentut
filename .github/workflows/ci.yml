@@ -19,6 +19,7 @@ jobs:
       - uses: ./.github/actions/prepare
       - run: node scripts/check-design.mjs
       - run: node scripts/check-links.mjs
+      - run: node scripts/check-docs.mjs
       - run: node scripts/check-secrets.mjs --history && node scripts/check-secrets.mjs
       - run: docker run --rm --network none -v "$PWD:/r:ro" zricethezav/gitleaks@sha256:0e99e8821643ea5b235718642b93bb32486af9c8162c8b8731f7cbdc951a7f46 git /r --no-banner --redact
       - run: pnpm run typecheck

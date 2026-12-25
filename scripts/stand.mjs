@@ -10,7 +10,7 @@ import { feed, pair } from '../apps/desktop/scripts/sign.mjs';
 
 const root = new URL('..', import.meta.url).pathname; const at = process.argv.indexOf('--'); const command = at < 0 ? [] : process.argv.slice(at + 1); if (!command.length) { console.error('Usage: stand.mjs [--phone] -- command'); process.exit(2); }
 const logs = join(root, '.data/stand'); mkdirSync(logs, { recursive: true }); const kids = []; const answers = (url) => fetch(url, { redirect: 'manual' }).then((r) => r.status < 500, () => false);
-for (const p of [3000, 3003, 4000, 4001]) if (await answers(`http://localhost:${p}/`)) { console.error(`Something already answers on ${p}. Stop it first`); process.exit(1); }
+for (const p of [3000, 3003, 4000, 4001, ...(process.argv.slice(0, at).includes('--phone') ? [3010] : [])]) if (await answers(`http://localhost:${p}/`)) { console.error(`Something already answers on ${p}. Stop it first`); process.exit(1); }
 const start = (name, args, cwd, env = {}) => { const out = openSync(join(logs, `${name}.log`), 'w'); const c = spawn(process.execPath, args, { cwd: join(root, cwd), env: { ...process.env, DEV_LOGIN: 'true', DEV_ACCESS_MINUTES: '60', ...env }, stdio: ['ignore', out, out] }); c.on('exit', (code) => { if (!done) { console.error(`${name} ended with ${code}, see .data/stand/${name}.log`); finish(1); } }); kids.push(c); };
 let done = false; const finish = (code) => { if (done) return; done = true; for (const c of kids) c.kill(); downloads.close(); setTimeout(() => process.exit(code), 500); }; for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => finish(130));
 
