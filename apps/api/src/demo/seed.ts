@@ -4,7 +4,9 @@ import { DAY } from '../core/clock.js';
 import { Vault } from '../core/vault.js';
 import { Billing } from '../modules/billing.js';
 import { Catalog } from '../modules/catalog.js';
+import { slugify } from '../modules/common.js';
 import { Ledger } from '../modules/ledger.js';
+import { Media } from '../modules/media.js';
 import type { Person, Stand } from '../scripts/stand.js';
 import { DEMO_AGENTS, DEMO_SUPPLIERS, type DemoAgent } from './catalog.js';
 
@@ -27,6 +29,9 @@ agent(async (ctx) => {
 
 const WASM = readFileSync(new URL('../../demo/folder-keeper.wasm', import.meta.url));
 
+/** A made-up picture of the job for every demo agent. */
+const cover = (name: string) => readFileSync(new URL(`../../demo/covers/${slugify(name)}.webp`, import.meta.url)).toString('base64');
+
 export async function seed(k: Stand, log: (s: string) => void) {
   const q = (sql: string, v?: unknown[]) => k.db.s.q(sql, v); const ledger = k.get(Ledger); const billing = k.get(Billing); const daily = async () => { await billing['sandboxBilling'](); await k.work(); await billing.cycle(); await ledger.releaseHolds(); await ledger.trueUpReserves(); await k.jobs.runNow('status.days'); await k.work(); };
   await k.travel(-75 * DAY); const start = k.clock.ms();
@@ -41,7 +46,7 @@ export async function seed(k: Stand, log: (s: string) => void) {
   for (const [n, d] of DEMO_AGENTS.entries()) {
     const personal = ['planning', 'email', 'files', 'money', 'learning', 'health', 'home', 'travel', 'shopping', 'creative'].includes(d.cat); const model = d.model ?? 'subscription';
     const plans = model === 'free' ? [{ name: 'Free', model: 'free', price_month: 0, runs: d.runs }] : model === 'usage' ? [{ name: 'Pay per task', model: 'usage', price_month: d.price, runs: 0 }] : [{ name: 'Standard', model, price_month: d.price, price_year: d.price * 10, runs: d.runs, trial_days: d.trial ?? 0, overage_credits: Math.max(10, Math.round((d.price / Math.max(1, d.runs)) * 1.2)) }, ...(d.price >= 2400 && !personal ? [{ name: 'Plus', model, price_month: Math.round((d.price * 2.2) / 100) * 100, price_year: Math.round((d.price * 22) / 100) * 100, runs: d.runs * 3, overage_credits: Math.max(10, Math.round((d.price / Math.max(1, d.runs)) * 1.1)) }] : [])];
-    const made = new Date(start - (66 - n) * 6 * DAY); const row = await k.make.agent(owners[d.by].supplier.id, { name: d.name, category: d.cat, format: d.format ?? 'builder', segment: personal ? ['b2c'] : ['b2b', 'b2c'], tagline: d.tag, description: `${d.about}\n\nYou decide what it can open. Before it sends, publishes or changes anything it shows you the exact data and waits.`, examples: d.ask.map((text) => ({ text })), limitations: [d.limit, 'It can misread unclear requests, so check important results'], support_terms: 'We answer in chat within one business day.', plans, ...(d.format === 'package' ? { files: { 'main.mjs': CODE } } : d.format === 'local' ? { files: { 'agent.wasm': WASM } } : {}), avg_cost_micros: 12_000, business_ready: !personal && n % 5 === 0, sale_countries: ['US', 'IE', 'NL', 'GB'], published_at: made, created_at: made,
+    const made = new Date(start - (66 - n) * 6 * DAY); const row = await k.make.agent(owners[d.by].supplier.id, { name: d.name, category: d.cat, format: d.format ?? 'builder', segment: personal ? ['b2c'] : ['b2b', 'b2c'], tagline: d.tag, cover_url: await k.get(Media).save(cover(d.name)), description: `${d.about}\n\nYou decide what it can open. Before it sends, publishes or changes anything it shows you the exact data and waits.`, examples: d.ask.map((text) => ({ text })), limitations: [d.limit, 'It can misread unclear requests, so check important results'], support_terms: 'We answer in chat within one business day.', plans, ...(d.format === 'package' ? { files: { 'main.mjs': CODE } } : d.format === 'local' ? { files: { 'agent.wasm': WASM } } : {}), avg_cost_micros: 12_000, business_ready: !personal && n % 5 === 0, sale_countries: ['US', 'IE', 'NL', 'GB'], published_at: made, created_at: made,
       manifest: { customization: d.level ?? (d.format && d.format !== 'builder' ? 'parameters' : 'advanced'), resale_allowed: !!d.resale, ...(d.format === 'package' || d.format === 'local' ? {} : { instructions: `You are ${d.name}. ${d.about} Limits: ${d.limit}. Say plainly what you did and what you left out.` }), permissions: [...d.scopes.map((scope) => ({ scope, reason: WHY[scope] })), ...(d.optional ?? []).map((scope) => ({ scope, reason: WHY[scope], required: false }))], schedule: { allowed: true, min_interval: '1h' }, triggers: d.format === 'local' ? [] : [...(d.scopes.includes('mail.read') ? ['mail.received'] : []), ...(d.scopes.includes('shop.read') ? ['order.created'] : []), ...(d.format === 'package' || d.scopes.length > 2 ? ['webhook.received'] : [])], settings: d.settings ?? [], purpose: d.health ? { health: true } : {}, limits: { max_run_seconds: 120, max_steps: 30, max_cost_per_run_usd: 0.3 } } });
     await q('update agent_versions set released_at = $2, reviewed_at = $2, submitted_at = $2 where agent_id = $1', [row.id, made]); agents.push({ row, d, plan: row.plans[0] });
   }

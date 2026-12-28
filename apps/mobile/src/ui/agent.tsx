@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { client, sendOrWait, store } from '../lib/core';
-import { accessNow, calendarText } from '../lib/device';
+import { accessNow, calendarText, WEB } from '../lib/device';
 import { b64 } from '../lib/store';
 import { again, useEvents, useNet, useApi } from '../lib/app';
 import { Button, C, Card, Cover, Icon, Note, R, Row, Stack, Status, T, Tag, useAct } from './index';
@@ -15,9 +15,11 @@ export const Rating = ({ value, count }: { value: number | null; count: number }
 /** Two in a row on a phone, as in the catalog of the site. */
 export function AgentCard({ a, width }: { a: any; width: number | '100%' }) {
   const router = useRouter(); return <Pressable accessibilityRole="link" accessibilityLabel={`${a.name}. ${a.tagline}. ${price(a.price)}`} onPress={() => router.push(`/agent/${a.slug}` as any)} style={({ pressed }) => [{ width, gap: 6 }, pressed && { opacity: 0.8 }]}>
-    <View style={{ borderRadius: R.card, overflow: 'hidden', aspectRatio: 4 / 3, backgroundColor: C.panel }}>{a.cover_url ? <Image source={a.cover_url} style={{ flex: 1 }} contentFit="cover" /> : <BigCover icon={a.icon} tone={a.cover} small />}{(a.sponsored || a.price.trial_days > 0) && <View style={{ position: 'absolute', left: 8, top: 8 }}><Tag title={a.sponsored ? 'Sponsored' : 'Free trial'} tone={a.sponsored ? 'plain' : 'pink'} /></View>}</View>
+    <View style={{ borderRadius: R.card, overflow: 'hidden', aspectRatio: 4 / 3, backgroundColor: C.panel }}><Picture a={a} small />{(a.sponsored || a.price.trial_days > 0) && <View style={{ position: 'absolute', left: 8, top: 8 }}><Tag title={a.sponsored ? 'Sponsored' : 'Free trial'} tone={a.sponsored ? 'plain' : 'pink'} /></View>}</View>
     <T v="strong">{price(a.price)}</T><T v="small" numberOfLines={2}><T v="smallStrong">{a.name}</T>{`  ${a.tagline}`}</T><Rating value={a.rating} count={a.reviews_count} /></Pressable>;
 }
+/** The photo of the agent, or its sign when there is none. The address in the answer starts at the site. */
+export const Picture = ({ a, small }: { a: any; small?: boolean }) => (a.cover_url ? <Image source={`${WEB}${a.cover_url}`} style={{ flex: 1 }} contentFit="cover" /> : <BigCover icon={a.icon} tone={a.cover} small={small} />);
 export const BigCover = ({ icon, tone, small }: { icon: string; tone: string; small?: boolean }) => { const [w, setW] = useState(0); return <View style={{ flex: 1 }} onLayout={(e) => setW(Math.max(e.nativeEvent.layout.width, e.nativeEvent.layout.height))}><Row style={{ flex: 1, justifyContent: 'center' }}>{w > 0 && <View style={{ position: 'absolute' }}><Cover icon="none" tone={tone} size={w} plain /></View>}<View style={{ backgroundColor: C.page, borderRadius: R.card, padding: small ? 12 : 16 }}><Icon name={icon} size={small ? 32 : 40} color={C.brand} /></View></Row></View>; };
 export const AgentLine = ({ x, right }: { x: any; right?: React.ReactNode }) => <Row><Cover icon={x.icon} tone={x.cover} /><View style={{ flex: 1 }}><T v="strong">{x.name ?? x.agent}</T>{x.supplier && <T v="small" c="muted">{typeof x.supplier === 'string' ? x.supplier : x.supplier.name}</T>}</View>{right}</Row>;
 
