@@ -45,7 +45,7 @@ jobs:
             docker run --rm -v "$PWD:/r" anchore/syft@sha256:b8c170b8e51bfc4779ec3ef4399942c57290f5ce76a9c3af564c9d00d4946a6b "oci-archive:/r/$t.oci" -q -o "cyclonedx-json=/r/$t.sbom.json"
             docker run --rm -v "$PWD:/r" anchore/grype@sha256:0c38ef49c355345ebd52a967e54699a6ce2eaaff92ed10928ee280103d6429da "sbom:/r/$t.sbom.json" -q --only-fixed --fail-on high
           done
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with: { name: release, path: "${{ runner.temp }}/release", retention-days: 30, compression-level: 0 }
 
   deliver:

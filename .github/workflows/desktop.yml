@@ -81,7 +81,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: Get-ChildItem "$env:RUNNER_TEMP/out" | ForEach-Object { $s = Get-AuthenticodeSignature $_; if ($s.Status -ne 'Valid') { throw "$($_.Name) $($s.Status)" } }
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with: { name: "${{ matrix.for }}", path: "${{ runner.temp }}/out", if-no-files-found: error, compression-level: 0 }
 
   publish:
