@@ -4,6 +4,7 @@ import { A, api, Button, Check, deviceId, deviceInfo, Icon, Input, Note, Select,
 import { startAuthentication } from '@simplewebauthn/browser';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { readApply } from '@/lib/apply';
 import { safeNext } from '@/lib/me';
 
 const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return 'America/New_York'; } };
@@ -13,12 +14,13 @@ export function SignIn({ next, ticket: given, error: from, fresh, referrer, emai
   const methods = useApi('/v1/auth/methods'); const { act, busy, error, setError } = useAct(); const router = useRouter(); const to = safeNext(next);
   useEffect(() => { if (!wait) return; const t = setTimeout(() => setWait(wait - 1), 1000); return () => clearTimeout(t); }, [wait]);
   // A full load is needed: the server then knows who is signed in.
-  const enter = (r: any) => { if (r.mfa_required) { setTicket(r.ticket); setCode(''); setStep('mfa'); return; } location.assign(r.created ? `/onboarding?next=${encodeURIComponent(to)}` : to); };
+  const enter = (r: any) => { if (r.mfa_required) { setTicket(r.ticket); setCode(''); setStep('mfa'); return; } location.assign(r.created && !to.startsWith('/supplier/') ? `/onboarding?next=${encodeURIComponent(to)}` : to); };
   const send = () => act('send', async () => { const r = await api.post('/v1/auth/email/start', { email }); setDev(r.dev_code ?? null); setCode(''); setStep('code'); setWait(30); }, { quiet: true });
   const verify = () => act('verify', async () => enter(await api.post('/v1/auth/email/verify', { email, code: code.replace(/\D/g, ''), device: deviceInfo(), country, timezone: zone(), adult, ...(referrer ? { referrer } : {}) })), { quiet: true });
   const mfa = () => act('mfa', async () => enter(await api.post('/v1/auth/mfa', { ticket, code: code.trim() })), { quiet: true });
   const key = () => act('key', async () => { const o = await api.post('/v1/auth/passkey/options'); let response; try { response = await startAuthentication({ optionsJSON: o.options }); } catch { throw new Error('The passkey was not used. Try again or sign in with email'); } enter(await api.post('/v1/auth/passkey/verify', { id: o.id, response, device: deviceInfo() })); }, { quiet: true });
   const go = (p: string) => location.assign(`/api/v1/auth/oauth/${p}/start?device_id=${deviceId()}&next=${encodeURIComponent(to)}`); const back = () => { setStep('email'); setError(null); setCode(''); }; const m = methods.data;
+  useEffect(() => { const a = fresh && !known && readApply().email; if (a) setEmail(a); }, [fresh, known]);
   const started = useRef(false); useEffect(() => { if (started.current || from || !m || (by !== 'apple' && by !== 'google') || !m[by]) return; started.current = true; go(by); }, [m, by, from]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-5">

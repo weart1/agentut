@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADMIN, call, saved } from '../lib';
+import { ADMIN, call, fresh, saved } from '../lib';
 
 test('a supplier makes an agent without code, a moderator checks it, the release opens the page', async ({ browser }) => {
   test.setTimeout(150_000); const p = await (await saved(browser, 'quiet')).newPage(); const name = `Label Helper ${Math.floor(Math.random() * 1e6)}`; await p.goto('/supplier/agents/new'); await p.getByRole('textbox', { name: /^Name/ }).fill(name); await p.getByRole('button', { name: 'Create draft' }).click(); await expect(p).toHaveURL(/\/edit/); const id = p.url().match(/agents\/([0-9a-f-]{36})/)![1]!; const next = () => p.getByRole('button', { name: 'Continue', exact: true }).click(); const step = (n: number) => expect(p.getByText(`Step ${n} of 10`)).toBeVisible();
@@ -20,4 +20,13 @@ test('a buyer makes an own version of an agent that allows it, and the license k
   await p.getByRole('textbox', { name: /^Name/ }).fill(`Our explainer ${Math.floor(Math.random() * 1e6)}`); await p.getByRole('button', { name: 'Create draft' }).click(); await expect(p).toHaveURL(/\/edit/); const mine = p.url().match(/agents\/([0-9a-f-]{36})/)![1]!; await expect(p.getByText('Step 1 of 10')).toBeVisible();
   await p.goto(`/supplier/agents/${mine}/edit?step=2`); await expect(p.getByRole('textbox', { name: /Instructions/ })).toHaveValue(/You are Explain It/); await p.goto(`/supplier/agents/${mine}?tab=prices`); await expect(p.getByText('Your version of Explain It')).toBeVisible(); await expect(p.getByLabel('Who can find and get it')).toHaveValue(''); await expect(p.getByLabel('Who can find and get it').locator('option').first()).toHaveText('Only me'); await expect(p.getByRole('button', { name: 'Save prices' })).toHaveCount(0);
   const closed = await call(p, 'GET', '/v1/agents/small-steps'); await p.goto('/agents/small-steps'); await expect(p.getByRole('tabpanel').getByText('Works as it is, without settings')).toBeVisible(); expect(closed.customization).toBe('closed');
+});
+
+test('B-01 a request on the home page leads a new person to their shop', async ({ browser }) => {
+  test.setTimeout(90_000); const p = await (await saved(browser, null)).newPage(); const email = fresh(); await p.goto('/'); const offers = p.getByRole('region', { name: 'Offers' }); await expect(offers.getByRole('img', { name: /Four people/ })).toBeVisible();
+  const ask = p.getByRole('form', { name: 'Request to sell on Agentut' }); await ask.getByLabel('Your name or studio').fill('Maple Studio'); await ask.getByLabel('Email').fill(email); await ask.getByRole('button', { name: 'Send a request' }).click();
+  await expect(p).toHaveURL(/\/sign-up\?next=/); expect(p.url()).not.toContain('@'); await expect(p.getByLabel('Email')).toHaveValue(email); await p.getByLabel('I am 18 or older').check(); await p.getByRole('button', { name: 'Continue with email' }).click();
+  const hint = await p.getByText(/Development code: \d{6}/).textContent(); await p.getByLabel('Code from the email').fill(hint!.match(/\d{6}/)![0]); await p.getByRole('button', { name: 'Continue', exact: true }).click(); await expect(p).toHaveURL(/\/supplier\/new/);
+  await expect(p.getByLabel('Public name')).toHaveValue('Maple Studio'); await expect(p.getByText('First protect your account')).toBeVisible(); await expect(p.getByRole('link', { name: 'Turn on two-step sign-in' })).toHaveAttribute('href', '/app/profile'); await expect(p.getByRole('button', { name: 'Continue' })).toBeDisabled();
+  await p.goto('/'); await expect(p.getByRole('form', { name: /Request to sell/ })).toHaveCount(0); await p.getByRole('button', { name: 'Next banner' }).click(); await expect(p.getByRole('img', { name: /A couple/ })).toBeVisible(); await p.getByRole('button', { name: 'Next banner' }).click(); await expect(p.getByRole('link', { name: 'See company plans' })).toBeVisible();
 });

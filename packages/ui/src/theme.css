@@ -92,6 +92,9 @@
 @utility num { font-variant-numeric: tabular-nums; }
 @utility gradient-buy { background-image: linear-gradient(90deg, #8a2bf0, #5b3bf9 50%, #1453ff); }
 @utility gradient-hero { background-image: linear-gradient(90deg, #1453ff, #7424ff); }
+/* A photo melts into the colour of its banner: at the left, or at the top and the right. */
+@utility fade-left { mask-image: linear-gradient(270deg, #000 55%, rgb(0 0 0 / 0.75) 68%, rgb(0 0 0 / 0.3) 84%, rgb(0 0 0 / 0.08) 94%, transparent); }
+@utility fade-corner { mask-image: linear-gradient(90deg, #000 90%, transparent), linear-gradient(180deg, transparent, rgb(0 0 0 / 0.3) 12%, #000 34%); mask-composite: intersect; }
 @utility cover-blue { background-image: linear-gradient(135deg, #1453ff, #00b4ff); }
 @utility cover-violet { background-image: linear-gradient(135deg, #d873ff, #7424ff); }
 @utility cover-teal { background-image: linear-gradient(135deg, #2f4bff, #22e6d6); }

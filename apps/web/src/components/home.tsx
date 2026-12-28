@@ -1,8 +1,10 @@
 'use client';
-import { Button, ButtonLink, Chip, cn, Icon, query, Select } from '@agentut/ui';
+import { Button, ButtonLink, Chip, cn, Icon, Input, query, Select } from '@agentut/ui';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { keepApply } from '@/lib/apply';
+import { useMe } from '@/lib/me';
 import { AgentGrid, Feed } from './agents';
 import { Search } from './search';
 
@@ -34,17 +36,35 @@ export function Home({ data }: { data: any }) {
   );
 }
 function Row({ b, items, n }: { b: any; items?: any[]; n: number }) { return items?.length ? <section aria-label={b.title}><div className="mb-4 flex items-center justify-between"><h2 className="text-block font-bold sm:text-title">{b.title}</h2></div><AgentGrid items={items.slice(0, n)} /></section> : null; }
-/** Banners change only by hand, nothing moves by itself. */
+/** Banners change only by hand, nothing moves by itself: with the buttons or a swipe. */
 function Banners({ list }: { list: any[] }) {
-  const [i, setI] = useState(0); const b = list[i]; if (!b) return null; const hero = b.type === 'hero'; const First = 'h1';
+  const [i, setI] = useState(0); const from = useRef<[number, number] | null>(null); const go = (d: number) => setI((i + d + list.length) % list.length);
+  // The other pictures load after the page, so a banner opens at once.
+  useEffect(() => { const phone = matchMedia('(max-width: 640px)').matches; const load = () => list.slice(1).forEach((x) => { const src = (phone && x.image_phone) || x.image; if (src) new Image().src = src; }); if (document.readyState === 'complete') load(); else { addEventListener('load', load, { once: true }); return () => removeEventListener('load', load); } }, [list]);
+  const b = list[i]; if (!b) return null;
   return (
-    <section aria-label="Offers" aria-roledescription="carousel" className="relative">
-      <div className={cn('relative flex min-h-64 flex-col justify-center gap-4 overflow-hidden rounded-hero p-6 sm:min-h-80 sm:p-12', hero && 'gradient-hero text-page')} style={hero ? undefined : { background: b.background, color: b.color }}>
-        {hero ? <Art /> : b.image && <img src={b.image} alt={b.alt} className="absolute inset-y-0 right-0 h-full w-2/5 object-cover max-sm:hidden" />}
-        <div className="relative flex max-w-xl flex-col items-start gap-4"><First className="font-promo text-promo-sm font-semibold sm:text-promo">{b.title}</First><p className="max-w-lg text-base">{b.text}</p><ButtonLink look="white" href={hero ? '/explore' : b.link}>{hero ? 'Explore agents' : b.button}</ButtonLink>{b.paid && <span className="text-xs">Sponsored</span>}</div>
-      </div>
-      {list.length > 1 && <div className="mt-3 flex items-center justify-center gap-2"><button type="button" aria-label="Previous banner" onClick={() => setI((i + list.length - 1) % list.length)} className="flex size-9 items-center justify-center rounded-full bg-panel"><Icon name="left" size={18} /></button><span className="num text-sm text-muted" aria-live="polite">{i + 1} of {list.length}</span><button type="button" aria-label="Next banner" onClick={() => setI((i + 1) % list.length)} className="flex size-9 items-center justify-center rounded-full bg-panel"><Icon name="right" size={18} /></button></div>}
+    <section aria-label="Offers" aria-roledescription="carousel" className="relative" onTouchStart={(e) => { const t = e.touches[0]!; from.current = [t.clientX, t.clientY]; }} onTouchEnd={(e) => { const t = e.changedTouches[0]!; const f = from.current; from.current = null; if (!f || list.length < 2) return; const x = t.clientX - f[0]; if (Math.abs(x) > 48 && Math.abs(x) > 2 * Math.abs(t.clientY - f[1])) go(x < 0 ? 1 : -1); }}>
+      {b.image ? <Photo key={b.id} b={b} first={i === 0} /> : <Plain b={b} />}
+      {list.length > 1 && <div className="mt-3 flex items-center justify-center gap-2"><button type="button" aria-label="Previous banner" onClick={() => go(-1)} className="flex size-9 items-center justify-center rounded-full bg-panel"><Icon name="left" size={18} /></button><span className="num text-sm text-muted" aria-live="polite">{i + 1} of {list.length}</span><button type="button" aria-label="Next banner" onClick={() => go(1)} className="flex size-9 items-center justify-center rounded-full bg-panel"><Icon name="right" size={18} /></button></div>}
     </section>
   );
+}
+const Words = ({ b }: { b: any }) => { const hero = b.type === 'hero'; return <><h1 className="text-balance font-promo text-promo-sm font-semibold sm:text-promo">{b.title}</h1><p className="max-w-lg text-base">{b.text}</p>{b.apply ? <Apply /> : <ButtonLink look={b.image && b.color.toLowerCase() !== '#ffffff' ? undefined : 'white'} href={hero ? '/explore' : b.link}>{hero ? 'Explore agents' : b.button}</ButtonLink>}{b.paid && <span className="text-xs">Sponsored</span>}</>; };
+/** The photo stands above the words on a phone and a tablet, and beside them on a computer, where it melts into the colour of the banner. */
+function Photo({ b, first }: { b: any; first: boolean }) {
+  const left = b.side === 'left';
+  return <div className="relative flex flex-col overflow-hidden rounded-hero lg:min-h-120 lg:flex-row lg:items-center" style={{ background: b.background, color: b.color }}>
+    <picture className={cn('block lg:absolute', left ? 'lg:bottom-0 lg:left-0 lg:w-7/12' : 'lg:inset-y-0 lg:right-0 lg:w-2/3')}>{b.image_phone && <source media="(max-width: 640px)" srcSet={b.image_phone} />}<img src={b.image} alt={b.alt} fetchPriority={first ? 'high' : 'auto'} className={cn('aspect-16/9 w-full object-cover sm:aspect-21/9 lg:aspect-auto', left ? 'object-bottom lg:fade-corner' : 'object-top lg:h-full lg:fade-left')} /></picture>
+    <div className={cn('relative flex w-full flex-col items-start gap-4 p-5 sm:p-8 lg:w-1/2 lg:p-12', left && 'lg:ml-auto lg:w-5/12 lg:pl-4')}><Words b={b} /></div>
+  </div>;
+}
+const Plain = ({ b }: { b: any }) => { const hero = b.type === 'hero'; return <div className={cn('relative flex min-h-64 flex-col justify-center gap-4 overflow-hidden rounded-hero p-6 sm:min-h-80 sm:p-12', hero && 'gradient-hero text-page')} style={hero ? undefined : { background: b.background, color: b.color }}>{hero && <Art />}<div className="relative flex max-w-xl flex-col items-start gap-4"><Words b={b} /></div></div>; };
+/** The first step of a supplier. The rest is asked on the next page, which gets these two answers through the tab and not through the address. */
+function Apply() {
+  const { me } = useMe(); const router = useRouter(); const [email, setEmail] = useState(''); const [name, setName] = useState('');
+  if (me) return <ButtonLink look="white" href={me.suppliers[0] ? `/supplier?s=${me.suppliers[0].id}` : '/supplier/new'}>{me.suppliers[0] ? 'Open my shop' : 'Start selling'}</ButtonLink>;
+  return <form aria-label="Request to sell on Agentut" className="flex w-full flex-col gap-3 rounded-card bg-page p-4 text-ink sm:p-5" onSubmit={(e) => { e.preventDefault(); keepApply({ email: email.trim(), name: name.trim() }); router.push('/sign-up?next=/supplier/new'); }}>
+    <div className="grid gap-3 sm:grid-cols-2"><Input label="Your name or studio" required minLength={2} maxLength={60} autoComplete="organization" value={name} onChange={(e) => setName(e.target.value)} /><Input label="Email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+    <Button type="submit">Send a request</Button><p className="text-xs text-muted">Free. Next we send a code to your email. <Link href="/sell" className="text-brand underline">How selling works</Link></p></form>;
 }
 const Art = () => <div aria-hidden className="absolute inset-y-0 right-0 w-1/2 max-sm:hidden"><span className="absolute right-20 top-10 size-40 rounded-hero bg-page/15" /><span className="absolute bottom-8 right-48 size-24 rounded-full bg-page/20" /><span className="absolute right-32 top-20 flex w-64 flex-col gap-3 rounded-card bg-page p-4 text-ink shadow-pop"><span className="flex items-center gap-2 text-sm font-semibold"><Icon name="mail" size={18} className="text-brand" />Inbox Brief</span><span className="rounded-ctl bg-warning-bg p-3 text-xs text-warning">Send the reply to Ann? The text is ready.</span><span className="grid grid-cols-2 gap-2 text-center text-xs font-semibold"><span className="rounded-ctl bg-accent py-2 text-brand-dark">Decline</span><span className="rounded-ctl bg-accent py-2 text-brand-dark">Approve</span></span></span></div>;

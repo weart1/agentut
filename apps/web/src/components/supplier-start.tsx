@@ -1,21 +1,23 @@
 'use client';
 import { CATEGORIES, COUNTRIES, PAYOUT_COUNTRIES } from '@agentut/shared';
 import { api, Avatar, Button, ButtonLink, Card, Check, cn, Head, Icon, Input, Note, Radios, Section, Select, setSupplier, Status, Steps, Tag, TextArea, toBase64, useAct } from '@agentut/ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { dropApply, readApply } from '@/lib/apply';
 import { NeedMe, useMe } from '@/lib/me';
 import { useSupplier } from './supplier-shell';
 
 const KINDS = [{ value: 'individual', label: 'Individual', about: 'You sell under your own name. A document and a bank account are enough.' }, { value: 'sole_proprietor', label: 'Sole proprietor', about: 'You are registered as a business of one person.' }, { value: 'company', label: 'Company', about: 'An LLC, a corporation or a similar firm. Owners are named too.' }];
 // ---- S-02 ----
-export const SupplierNew = () => <NeedMe>{(me) => <NewForm country={me.country} />}</NeedMe>;
-function NewForm({ country: mine }: { country: string }) {
-  const [kind, setKind] = useState('individual'); const [country, setCountry] = useState(mine); const [name, setName] = useState(''); const { act, busy, error } = useAct(); const pays = PAYOUT_COUNTRIES.has(country);
+export const SupplierNew = () => <NeedMe>{(me) => <NewForm country={me.country} safe={me.totp_enabled || !!me.passkeys} />}</NeedMe>;
+function NewForm({ country: mine, safe }: { country: string; safe: boolean }) {
+  const [kind, setKind] = useState('individual'); const [country, setCountry] = useState(mine); const [name, setName] = useState(''); const { act, busy, error } = useAct(); const pays = PAYOUT_COUNTRIES.has(country); useEffect(() => { const n = readApply().name; if (n) setName(n); }, []);
   return <div className="mx-auto flex w-full max-w-2xl flex-col gap-6"><Steps steps={['Type', 'Profile', 'Identity', 'First agent']} now={0} /><div><h1 className="text-title font-bold">Start selling</h1><p className="mt-1 text-muted">Two minutes now. You can build and test agents at once, the identity check opens paid sales.</p></div>
-    <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void act('new', async () => { const s = await api.post('/v1/suppliers', { name: name.trim(), kind, country }); setSupplier(s.id); location.assign(`/supplier/onboarding?s=${s.id}`); }, { quiet: true }); }}>
+    {!safe && <Note tone="warning" title="First protect your account" action={<ButtonLink size="md" href="/app/profile">Turn on two-step sign-in</ButtonLink>}>A shop holds money and data of buyers, so it needs a second step at sign-in. Come back here after it, your name stays.</Note>}
+    <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void act('new', async () => { const s = await api.post('/v1/suppliers', { name: name.trim(), kind, country }); setSupplier(s.id); dropApply(); location.assign(`/supplier/onboarding?s=${s.id}`); }, { quiet: true }); }}>
       <Radios legend="Who are you?" name="kind" value={kind} onChange={setKind} options={KINDS} /><Select label="Country" value={country} onChange={(e) => setCountry(e.target.value)} options={COUNTRIES.map((c) => ({ value: c.code, label: c.name }))} error={error?.fields.country} />{!pays && <Note tone="warning" title="We can’t send payouts to this country yet">You can publish free agents. Paid sales open when our payment partner supports the country.</Note>}
       <Input label="Public name" required minLength={2} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} help="Buyers see it on every agent. Don’t use the name of another brand." error={error?.fields.name ?? (error && !Object.keys(error.fields).length ? error.message : null)} />
       <div className="rounded-card bg-panel p-4 text-sm"><p className="font-medium">You will need later</p><ul className="mt-1 list-disc pl-5"><li>An identity document{kind === 'company' ? ', registration papers and the names of owners' : ''}</li><li>A bank account in the same name</li><li>A tax form, 5 minutes</li></ul></div>
-      <div className="flex flex-wrap gap-3"><Button type="submit" busy={busy === 'new'}>Continue</Button><ButtonLink look="quiet" href="/sell">Not now</ButtonLink></div></form></div>;
+      <div className="flex flex-wrap gap-3"><Button type="submit" disabled={!safe} busy={busy === 'new'}>Continue</Button><ButtonLink look="quiet" href="/sell">Not now</ButtonLink></div></form></div>;
 }
 // ---- first steps and S-03 ----
 export function FirstSteps() {

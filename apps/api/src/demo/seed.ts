@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { storefrontBlocks, type StorefrontBlock } from '@agentut/shared';
 import { DAY } from '../core/clock.js';
 import { Vault } from '../core/vault.js';
 import { Billing } from '../modules/billing.js';
@@ -9,6 +8,7 @@ import { Ledger } from '../modules/ledger.js';
 import { Media } from '../modules/media.js';
 import type { Person, Stand } from '../scripts/stand.js';
 import { DEMO_AGENTS, DEMO_SUPPLIERS, type DemoAgent } from './catalog.js';
+import { withBanners } from './storefront.js';
 
 /** The same numbers every time, so screenshots and tests do not change. */
 const random = (() => { let s = 20270314; return () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; }; })();
@@ -99,10 +99,10 @@ export async function seed(k: Stand, log: (s: string) => void) {
 
   log('storefront'); const lists: Record<string, string[]> = { featured: ['Daybreak', 'Inbox Brief', 'First Draft', 'Meal Week', 'Exam Coach', 'Trip Outline', 'Subscription Watch', 'Menu and List', 'Side by Side', 'Folder Keeper'], business: ['Inbox First Line', 'Shelf Forecast', 'Invoice Sorter', 'Meeting Brief', 'Table Keeper', 'Review Helper', 'Route Sheet', 'Post Planner', 'Viewing Match', 'Estimate Draft'], new: agents.slice(-10).reverse().map((a) => a.d.name) };
   for (const [list, names] of Object.entries(lists)) for (const [n, name] of names.entries()) await q('insert into storefront_picks (list, agent_id, position) values ($1,$2,$3)', [list, by(name).row.id, n]);
-  const blocks: StorefrontBlock[] = storefrontBlocks.parse([
+  const blocks = withBanners([
     { id: 'hero', type: 'hero', title: 'Hand off the routine. Keep the decisions.', text: 'AI agents for work and home. You choose what each one can open, and it asks before it acts.', chips: [{ label: 'Plan my day', link: '/search?q=plan%20my%20day' }, { label: 'Sort my inbox', link: '/search?q=sort%20my%20inbox' }, { label: 'Answer customers', link: '/search?q=answer%20customers' }, { label: 'Sort invoices', link: '/search?q=sort%20invoices' }] },
     { id: 'categories', type: 'categories', title: 'What do you want to hand off?', segment: 'all', limit: 12 }, { id: 'featured', type: 'list', title: 'For your day', list: 'featured', limit: 10 }, { id: 'business', type: 'list', title: 'For your business', list: 'business', limit: 10 },
-    { id: 'company', type: 'banner', title: 'One place for the agents of your team', text: 'Roles, limits, approvals and a full record of what every agent did.', button: 'See company plans', link: '/business', background: '#0B1230', color: '#FFFFFF' }, { id: 'new', type: 'list', title: 'New on Agentut', list: 'new', limit: 10 },
+    { id: 'new', type: 'list', title: 'New on Agentut', list: 'new', limit: 10 },
     { id: 'steps', type: 'steps', title: 'How it works', steps: [{ title: 'Choose', text: 'See the price, the access and the reviews before you pay.' }, { title: 'Allow', text: 'Connect only the services it needs. Reading and changing are separate choices.' }, { title: 'Try', text: 'Run a test on your own data. Nothing goes out.' }, { title: 'Approve', text: 'See the exact letter or change and say yes or no.' }] },
     { id: 'sell', type: 'sell', title: 'Build an agent and sell it here', text: 'Keep 90% of your first $10,000 in sales. We take care of payments, taxes and safe runs.', button: 'Start selling' },
   ]); await k.db.s.insert('storefront', { version: 1, blocks: JSON.stringify(blocks), status: 'published', author: staff.editor.id }); await q("insert into bundles (slug, name, about, category, agent_ids, discount_bps) values ('calm-morning', 'Calm morning', 'A plan for the day, a short look at your mail and a menu for the week.', 'planning', $1, 1500), ('small-shop', 'Small shop', 'Forecast stock, sort returns and answer shoppers.', 'online-stores', $2, 2000)", [['Daybreak', 'Inbox Brief', 'Meal Week'].map((x) => by(x).row.id), ['Shelf Forecast', 'Returns Desk', 'Counter Reply'].map((x) => by(x).row.id)]);
