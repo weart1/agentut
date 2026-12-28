@@ -15,7 +15,6 @@
   "dependencies": {
     "@agentut/shared": "workspace:*",
     "@expo/app-integrity": "~58.0.2",
-    "@expo-google-fonts/inter": "^0.4.3",
     "@expo-google-fonts/unbounded": "^0.4.1",
     "@expo/ui": "~58.2.1",
     "@noble/ciphers": "^2.5.0",

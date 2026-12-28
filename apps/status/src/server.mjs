@@ -23,7 +23,8 @@ export function monitor({ api, probes = {}, file, timeout = 5000, ask = fetch })
   let current = { ...last, stale: true }; return { check, now: () => current };
 }
 
-const HEADERS = { 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'strict-transport-security': 'max-age=63072000; includeSubDomains' };
+const FONTS = new Map(['agentut-sans', 'agentut-sans-g'].map((n) => [`/${n}.woff2`, readFileSync(new URL(`./fonts/${n}.woff2`, import.meta.url))]));
+const HEADERS = { 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'strict-transport-security': 'max-age=63072000; includeSubDomains' };
 export function site({ watch, api, home, base, ask = fetch }) {
   const send = (res, code, type, body, extra = {}) => { res.writeHead(code, { ...HEADERS, 'content-type': type, 'cache-control': 'public, max-age=15', ...extra }); res.end(body); };
   const html = (res, code, message) => send(res, code, 'text/html; charset=utf-8', page(watch.now(), { site: home, message }), message ? { 'cache-control': 'no-store' } : {});
@@ -36,6 +37,7 @@ export function site({ watch, api, home, base, ask = fetch }) {
         const r = await post('/v1/status/subscribe', { email }, ip).catch(() => null); return html(res, r?.ok ? 200 : r && r.status < 500 ? 400 : 503, r?.ok ? 'We sent you a link. Open it to confirm.' : r && r.status === 429 ? 'Too many tries. Wait a minute.' : r && r.status < 500 ? 'Check the email address.' : 'We can’t save the address now. Try again later.');
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'text/plain', 'Not allowed');
+      if (FONTS.has(url.pathname)) return send(res, 200, 'font/woff2', FONTS.get(url.pathname), { 'cache-control': 'public, max-age=31536000, immutable' });
       if (url.pathname === '/healthz') return send(res, 200, 'text/plain', 'ok');
       if (url.pathname === '/status.json') return send(res, 200, 'application/json', JSON.stringify(watch.now()), { 'access-control-allow-origin': '*' });
       if (url.pathname === '/feed.xml') return send(res, 200, 'application/atom+xml; charset=utf-8', feed(watch.now(), base));

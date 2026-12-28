@@ -55,12 +55,12 @@ const Words = ({ b }: { b: any }) => { const hero = b.type === 'hero'; return <>
 /** The photo stands above the words on a phone and a tablet, and beside them on a computer, where it melts into the colour of the banner. */
 function Photo({ b, first }: { b: any; first: boolean }) {
   const left = b.side === 'left';
-  return <div className="relative flex flex-col overflow-hidden rounded-hero lg:min-h-120 lg:flex-row lg:items-center" style={{ background: b.background, color: b.color }}>
+  return <div className="relative flex flex-col overflow-hidden rounded-hero font-banner lg:min-h-120 lg:flex-row lg:items-center" style={{ background: b.background, color: b.color }}>
     <picture className={cn('block lg:absolute', left ? 'lg:bottom-0 lg:left-0 lg:w-7/12' : 'lg:inset-y-0 lg:right-0 lg:w-2/3')}>{b.image_phone && <source media="(max-width: 640px)" srcSet={b.image_phone} />}<img src={b.image} alt={b.alt} fetchPriority={first ? 'high' : 'auto'} className={cn('aspect-16/9 w-full object-cover sm:aspect-21/9 lg:aspect-auto', left ? 'object-bottom lg:fade-corner' : 'object-top lg:h-full lg:fade-left')} /></picture>
     <div className={cn('relative flex w-full flex-col items-start gap-4 p-5 sm:p-8 lg:w-1/2 lg:p-12', left && 'lg:ml-auto lg:w-5/12 lg:pl-4')}><Words b={b} /></div>
   </div>;
 }
-const Plain = ({ b }: { b: any }) => { const hero = b.type === 'hero'; return <div className={cn('relative flex min-h-64 flex-col justify-center gap-4 overflow-hidden rounded-hero p-6 sm:min-h-80 sm:p-12', hero && 'gradient-hero text-page')} style={hero ? undefined : { background: b.background, color: b.color }}>{hero && <Art />}<div className="relative flex max-w-xl flex-col items-start gap-4"><Words b={b} /></div></div>; };
+const Plain = ({ b }: { b: any }) => { const hero = b.type === 'hero'; return <div className={cn('relative flex min-h-64 flex-col justify-center gap-4 overflow-hidden rounded-hero p-6 font-banner sm:min-h-80 sm:p-12', hero && 'gradient-hero text-page')} style={hero ? undefined : { background: b.background, color: b.color }}>{hero && <Art />}<div className="relative flex max-w-xl flex-col items-start gap-4"><Words b={b} /></div></div>; };
 /** The first step of a supplier. The rest is asked on the next page, which gets these two answers through the tab and not through the address. */
 function Apply() {
   const { me } = useMe(); const router = useRouter(); const [email, setEmail] = useState(''); const [name, setName] = useState('');

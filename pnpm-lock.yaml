@@ -215,9 +215,6 @@ importers:
       '@agentut/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@expo-google-fonts/inter':
-        specifier: ^0.4.3
-        version: 0.4.3
       '@expo-google-fonts/unbounded':
         specifier: ^0.4.1
         version: 0.4.1
@@ -490,9 +487,6 @@ importers:
       '@agentut/shared':
         specifier: workspace:*
         version: link:../shared
-      '@fontsource-variable/geist':
-        specifier: ^6.0.1
-        version: 6.0.1
       '@fontsource-variable/inter':
         specifier: ^5.3.2
         version: 5.3.2
@@ -974,9 +968,6 @@ packages:
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
 
-  '@expo-google-fonts/inter@0.4.3':
-    resolution: {integrity: sha512-wXmsU0xo/mE4B6MblYXLa0QAXbSnkHXqqaX31sXVbI2ZH9A+dMX7zukR+a0UeU3s46GdUt9ehZtsqKsJoDoptw==}
-
   '@expo-google-fonts/material-symbols@0.4.57':
     resolution: {integrity: sha512-LMvHJBq8WUwSUOTJsO8Q18gJHnnY/IYwMgcNxMPZc6p3z2EhGOPKM1fBjwdz38Y6ce+Wgr6ZBLfTPGkqb5/sGw==}
 
@@ -1217,9 +1208,6 @@ packages:
   '@expo/xcpretty@4.4.7':
     resolution: {integrity: sha512-EbxYllZ7/ozONVZd425cm4XnolfW+AmSFT5aP7Jdno6oc3WrYQcHz2CO20z/2rwWwYgztmV2PXvYH+BQ8YFjqg==}
     hasBin: true
-
-  '@fontsource-variable/geist@6.0.1':
-    resolution: {integrity: sha512-4/ativG71vj54y7bqfHT6PvSzTmKAIQSg8h9ESi0PeSIdCzwrlrcGW/H9P3yE9UkJ3V1ef6U5XSqrZyKzYzgYw==}
 
   '@fontsource-variable/inter@5.3.2':
     resolution: {integrity: sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==}
@@ -5925,8 +5913,6 @@ snapshots:
       tslib: 2.9.1
     optional: true
 
-  '@expo-google-fonts/inter@0.4.3': {}
-
   '@expo-google-fonts/material-symbols@0.4.57': {}
 
   '@expo-google-fonts/unbounded@0.4.1': {}
@@ -6352,8 +6338,6 @@ snapshots:
       '@babel/code-frame': 7.29.20
       chalk: 4.1.2
       js-yaml: 4.3.3
-
-  '@fontsource-variable/geist@6.0.1': {}
 
   '@fontsource-variable/inter@5.3.2': {}
 

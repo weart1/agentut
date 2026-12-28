@@ -6,10 +6,10 @@ export type Color = keyof typeof C;
 export const R = { ctl: 12, card: 16, head: 20, hero: 32, round: 999 } as const;
 export const S = { page: 16, gap: 12, block: 24 } as const;
 export const TOUCH = 44;
-const inter = (w: 400 | 500 | 600 | 700) => ({ 400: 'Inter_400Regular', 500: 'Inter_500Medium', 600: 'Inter_600SemiBold', 700: 'Inter_700Bold' })[w];
+const sans = (w: 400 | 500 | 600 | 700) => ({ 400: 'AgentutSans-Regular', 500: 'AgentutSans-Medium', 600: 'AgentutSans-SemiBold', 700: 'AgentutSans-Bold' })[w];
 export const TYPE = StyleSheet.create({
-  promo: { fontFamily: 'Unbounded_600SemiBold', fontSize: 28, lineHeight: 34 }, title: { fontFamily: inter(700), fontSize: 22, lineHeight: 28 }, price: { fontFamily: inter(700), fontSize: 24, lineHeight: 32 }, block: { fontFamily: inter(600), fontSize: 18, lineHeight: 24 },
-  body: { fontFamily: inter(400), fontSize: 16, lineHeight: 24 }, strong: { fontFamily: inter(600), fontSize: 16, lineHeight: 24 }, small: { fontFamily: inter(400), fontSize: 14, lineHeight: 20 }, smallStrong: { fontFamily: inter(600), fontSize: 14, lineHeight: 20 }, caption: { fontFamily: inter(400), fontSize: 12, lineHeight: 16 }, captionStrong: { fontFamily: inter(500), fontSize: 12, lineHeight: 16 },
+  promo: { fontFamily: 'Unbounded_600SemiBold', fontSize: 28, lineHeight: 34 }, title: { fontFamily: sans(700), fontSize: 22, lineHeight: 28 }, price: { fontFamily: sans(700), fontSize: 24, lineHeight: 32 }, block: { fontFamily: sans(600), fontSize: 18, lineHeight: 24 },
+  body: { fontFamily: sans(400), fontSize: 16, lineHeight: 24 }, strong: { fontFamily: sans(600), fontSize: 16, lineHeight: 24 }, small: { fontFamily: sans(400), fontSize: 14, lineHeight: 20 }, smallStrong: { fontFamily: sans(600), fontSize: 14, lineHeight: 20 }, caption: { fontFamily: sans(400), fontSize: 12, lineHeight: 16 }, captionStrong: { fontFamily: sans(500), fontSize: 12, lineHeight: 16 },
 }) satisfies Record<string, TextStyle>;
 export type Type = keyof typeof TYPE;
 const cover = { blue: ['#1453ff', '#00b4ff'], violet: ['#d873ff', '#7424ff'], teal: ['#2f4bff', '#22e6d6'], orange: ['#ff6a0d', '#ffd21f'] } satisfies Record<string, [string, string]>;

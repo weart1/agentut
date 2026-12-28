@@ -1,9 +1,13 @@
 /* The only place with colors, sizes and shapes. Default Tailwind values are switched off, so a color outside this list can't be used. */
 @import 'tailwindcss';
 @import '@fontsource-variable/inter';
-@import '@fontsource-variable/geist';
 @import '@fontsource/unbounded/600.css';
 @source './**/*.tsx';
+
+/* The typeface of the platform: Schibsted Grotesk with the simple letter g of Figtree, both free (fonts/OFL.txt). Alphabets it does not have come from Inter. */
+@font-face { font-family: 'Agentut Sans'; src: url('./fonts/agentut-sans-ext.woff2') format('woff2'); font-weight: 400 900; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+1E00-1E9F, U+1EF2-1EFF, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Agentut Sans'; src: url('./fonts/agentut-sans.woff2') format('woff2'); font-weight: 400 900; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2212; }
+@font-face { font-family: 'Agentut Sans'; src: url('./fonts/agentut-sans-g.woff2') format('woff2'); font-weight: 400 900; font-display: swap; size-adjust: 104%; unicode-range: U+0067, U+011D, U+011F, U+0121, U+0123; }
 
 @theme {
   --color-*: initial;
@@ -35,7 +39,8 @@
   --color-s4: #b13bc9;
 
   --font-*: initial;
-  --font-sans: 'Inter Variable', Inter, system-ui, sans-serif;
+  --font-sans: 'Agentut Sans', 'Inter Variable', Inter, system-ui, sans-serif;
+  --font-banner: 'Inter Variable', Inter, system-ui, sans-serif;
   --font-promo: Unbounded, 'Inter Variable', sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
@@ -76,10 +81,9 @@
   @keyframes pulse { 50% { opacity: 0.55; } }
 }
 
-/* The workspace is a tool for a whole day: one quiet typeface, neutral greys, thin lines. Blue stays for the main action.
+/* The workspace is a tool for a whole day: neutral greys, thin lines. Blue stays for the main action.
    The rules sit on body, so windows and menus that open above the page look the same. */
 body:has(.work) {
-  --font-sans: 'Geist Variable', 'Inter Variable', system-ui, sans-serif;
   --color-panel: #f4f4f3;
   --color-side: #fafafa;
   --color-accent: #eeeeec;
@@ -88,7 +92,6 @@ body:has(.work) {
   --color-control: #8a8a85;
   --color-ink: #1f1f1e;
   --color-muted: #64645f;
-  font-family: var(--font-sans);
   color: var(--color-ink);
 }
 body:has(.work) .shadow-pop { --tw-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 4px 16px rgb(0 0 0 / 0.05); }
