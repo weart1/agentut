@@ -66,7 +66,7 @@ const unit = (k: string): 'percent' | 'money' | 'number' => (/bps$/.test(k) ? 'p
 const shown = (k: string, v: any) => (typeof v === 'number' ? (unit(k) === 'percent' ? `${v / 100}%` : unit(k) === 'money' ? usd(v) : String(v)) : Array.isArray(v) ? v.join(', ') || 'None' : String(v));
 /** A setting in words: a number, a set of numbers or a table of steps. */
 function Value({ k, v }: { k: string; v: any }) {
-  if (Array.isArray(v) && typeof v[0] === 'object') return <table className="w-full text-sm"><thead><tr className="text-left text-muted">{Object.keys(v[0]).map((c) => <th key={c} scope="col" className="py-1 pr-4 font-medium">{word(c)}</th>)}</tr></thead><tbody>{v.map((r: any, n: number) => <tr key={n} className="border-t">{Object.entries(r).map(([c, x]) => <td key={c} className="num py-1 pr-4">{shown(c, x)}</td>)}</tr>)}</tbody></table>;
+  if (Array.isArray(v) && typeof v[0] === 'object') return <table className="w-full text-sm"><thead><tr className="text-left text-muted">{Object.keys(v[0]).map((c) => <th key={c} scope="col" className="py-1 pr-4 font-medium last:pr-0">{word(c)}</th>)}</tr></thead><tbody>{v.map((r: any, n: number) => <tr key={n} className="border-t">{Object.entries(r).map(([c, x]) => <td key={c} className="num py-1 pr-4 last:pr-0">{shown(c, x)}</td>)}</tr>)}</tbody></table>;
   if (v && typeof v === 'object' && !Array.isArray(v)) return <dl className="flex flex-col gap-1 text-sm">{Object.entries(v).map(([c, x]) => <div key={c} className="flex gap-2"><dt className="text-muted">{word(c)}:</dt><dd className="num font-medium">{shown(c, x)}</dd></div>)}</dl>;
   return <p className="num text-block font-bold">{shown(k, v)}</p>;
 }

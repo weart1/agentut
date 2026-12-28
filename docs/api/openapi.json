@@ -15493,6 +15493,238 @@
     }
    }
   },
+  "/v1/supplier/agents/{id}/server": {
+   "get": {
+    "operationId": "getSupplierAgentsIdServer",
+    "tags": [
+     "Suppliers"
+    ],
+    "summary": "Does the server of an agent answer, and is a key saved. The key itself is never shown",
+    "description": "Supplier role with the right “view”. Send x-supplier-id",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/Supplier"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "put": {
+    "operationId": "putSupplierAgentsIdServer",
+    "tags": [
+     "Suppliers"
+    ],
+    "summary": "Change the server of an agent, its key or the functions it uses",
+    "description": "Supplier role with the right “code”. Send x-supplier-id",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/Supplier"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "url": {
+          "type": "string",
+          "maxLength": 1000,
+          "format": "starts_with",
+          "pattern": "^https:\\/\\/.*"
+         },
+         "protocol": {
+          "default": "auto",
+          "type": "string",
+          "enum": [
+           "auto",
+           "mcp",
+           "a2a",
+           "http"
+          ]
+         },
+         "key": {
+          "oneOf": [
+           {
+            "type": "object",
+            "properties": {
+             "auth": {
+              "type": "string",
+              "const": "none"
+             }
+            },
+            "required": [
+             "auth"
+            ],
+            "additionalProperties": false
+           },
+           {
+            "type": "object",
+            "properties": {
+             "auth": {
+              "type": "string",
+              "const": "bearer"
+             },
+             "token": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "pattern": "^[\\x21-\\x7e]+$"
+             }
+            },
+            "required": [
+             "auth",
+             "token"
+            ],
+            "additionalProperties": false
+           },
+           {
+            "type": "object",
+            "properties": {
+             "auth": {
+              "type": "string",
+              "const": "header"
+             },
+             "header": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9-]{0,60}$"
+             },
+             "token": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "pattern": "^[\\x21-\\x7e]+$"
+             }
+            },
+            "required": [
+             "auth",
+             "header",
+             "token"
+            ],
+            "additionalProperties": false
+           },
+           {
+            "type": "object",
+            "properties": {
+             "auth": {
+              "type": "string",
+              "const": "oauth"
+             },
+             "token_url": {
+              "type": "string",
+              "maxLength": 1000,
+              "format": "starts_with",
+              "pattern": "^https:\\/\\/.*"
+             },
+             "client_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "pattern": "^[\\x21-\\x7e]+$"
+             },
+             "client_secret": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "pattern": "^[\\x21-\\x7e]+$"
+             },
+             "scope": {
+              "type": "string",
+              "maxLength": 500
+             }
+            },
+            "required": [
+             "auth",
+             "token_url",
+             "client_id",
+             "client_secret"
+            ],
+            "additionalProperties": false
+           }
+          ]
+         },
+         "body": {
+          "type": "object",
+          "propertyNames": {
+           "type": "string"
+          },
+          "additionalProperties": {}
+         },
+         "output": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^[\\w.-]*$"
+         },
+         "version": {
+          "type": "string",
+          "maxLength": 10
+         },
+         "whole": {
+          "type": "string",
+          "maxLength": 200
+         },
+         "tools": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+           "type": "string",
+           "maxLength": 200
+          }
+         }
+        },
+        "required": [
+         "url"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/v1/supplier/agents/{id}/submit": {
    "post": {
     "operationId": "postSupplierAgentsIdSubmit",
@@ -16345,6 +16577,551 @@
           ]
          }
         },
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/supplier/import": {
+   "post": {
+    "operationId": "postSupplierImport",
+    "tags": [
+     "Suppliers"
+    ],
+    "summary": "Make a draft from a server or a file",
+    "description": "Supplier role with the right “code”. Send x-supplier-id. Repeating a call with the same Idempotency-Key returns the first answer",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     },
+     {
+      "$ref": "#/components/parameters/Supplier"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 60
+         },
+         "server": {
+          "type": "object",
+          "properties": {
+           "url": {
+            "type": "string",
+            "maxLength": 1000,
+            "format": "starts_with",
+            "pattern": "^https:\\/\\/.*"
+           },
+           "protocol": {
+            "default": "auto",
+            "type": "string",
+            "enum": [
+             "auto",
+             "mcp",
+             "a2a",
+             "http"
+            ]
+           },
+           "key": {
+            "oneOf": [
+             {
+              "type": "object",
+              "properties": {
+               "auth": {
+                "type": "string",
+                "const": "none"
+               }
+              },
+              "required": [
+               "auth"
+              ],
+              "additionalProperties": false
+             },
+             {
+              "type": "object",
+              "properties": {
+               "auth": {
+                "type": "string",
+                "const": "bearer"
+               },
+               "token": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8000,
+                "pattern": "^[\\x21-\\x7e]+$"
+               }
+              },
+              "required": [
+               "auth",
+               "token"
+              ],
+              "additionalProperties": false
+             },
+             {
+              "type": "object",
+              "properties": {
+               "auth": {
+                "type": "string",
+                "const": "header"
+               },
+               "header": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9-]{0,60}$"
+               },
+               "token": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8000,
+                "pattern": "^[\\x21-\\x7e]+$"
+               }
+              },
+              "required": [
+               "auth",
+               "header",
+               "token"
+              ],
+              "additionalProperties": false
+             },
+             {
+              "type": "object",
+              "properties": {
+               "auth": {
+                "type": "string",
+                "const": "oauth"
+               },
+               "token_url": {
+                "type": "string",
+                "maxLength": 1000,
+                "format": "starts_with",
+                "pattern": "^https:\\/\\/.*"
+               },
+               "client_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8000,
+                "pattern": "^[\\x21-\\x7e]+$"
+               },
+               "client_secret": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8000,
+                "pattern": "^[\\x21-\\x7e]+$"
+               },
+               "scope": {
+                "type": "string",
+                "maxLength": 500
+               }
+              },
+              "required": [
+               "auth",
+               "token_url",
+               "client_id",
+               "client_secret"
+              ],
+              "additionalProperties": false
+             }
+            ]
+           },
+           "body": {
+            "type": "object",
+            "propertyNames": {
+             "type": "string"
+            },
+            "additionalProperties": {}
+           },
+           "output": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^[\\w.-]*$"
+           },
+           "version": {
+            "type": "string",
+            "maxLength": 10
+           },
+           "whole": {
+            "type": "string",
+            "maxLength": 200
+           },
+           "tools": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+             "type": "string",
+             "maxLength": 200
+            }
+           }
+          },
+          "required": [
+           "url"
+          ],
+          "additionalProperties": false
+         },
+         "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000
+         },
+         "knowledge": {
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "name": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 120
+            },
+            "text": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 40000
+            }
+           },
+           "required": [
+            "name",
+            "text"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "listing": {
+          "default": {},
+          "type": "object",
+          "properties": {
+           "tagline": {
+            "type": "string",
+            "maxLength": 140
+           },
+           "description": {
+            "type": "string",
+            "maxLength": 6000
+           },
+           "category": {
+            "type": "string",
+            "maxLength": 40
+           },
+           "limitations": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+             "type": "string",
+             "minLength": 3,
+             "maxLength": 200
+            }
+           },
+           "examples": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "input": {
+               "type": "string",
+               "minLength": 1,
+               "maxLength": 4000
+              },
+              "expected": {
+               "type": "string",
+               "minLength": 1,
+               "maxLength": 4000
+              }
+             },
+             "required": [
+              "input",
+              "expected"
+             ],
+             "additionalProperties": false
+            }
+           },
+           "access": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "scope": {
+               "type": "string",
+               "maxLength": 60
+              },
+              "reason": {
+               "type": "string",
+               "minLength": 5,
+               "maxLength": 200
+              }
+             },
+             "required": [
+              "scope",
+              "reason"
+             ],
+             "additionalProperties": false
+            }
+           }
+          },
+          "additionalProperties": false
+         }
+        },
+        "required": [
+         "name"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/supplier/import/file": {
+   "post": {
+    "operationId": "postSupplierImportFile",
+    "tags": [
+     "Suppliers"
+    ],
+    "summary": "Read a file with an agent from another program. Nothing is saved",
+    "description": "Supplier role with the right “code”. Send x-supplier-id",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/Supplier"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+         },
+         "content_base64": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 14000000
+         }
+        },
+        "required": [
+         "name",
+         "content_base64"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/supplier/import/server": {
+   "post": {
+    "operationId": "postSupplierImportServer",
+    "tags": [
+     "Suppliers"
+    ],
+    "summary": "Look at a server with an agent: what it is and what it can do. Nothing is saved",
+    "description": "Supplier role with the right “code”. Send x-supplier-id",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/Supplier"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "url": {
+          "type": "string",
+          "maxLength": 1000,
+          "format": "starts_with",
+          "pattern": "^https:\\/\\/.*"
+         },
+         "protocol": {
+          "default": "auto",
+          "type": "string",
+          "enum": [
+           "auto",
+           "mcp",
+           "a2a",
+           "http"
+          ]
+         },
+         "key": {
+          "oneOf": [
+           {
+            "type": "object",
+            "properties": {
+             "auth": {
+              "type": "string",
+              "const": "none"
+             }
+            },
+            "required": [
+             "auth"
+            ],
+            "additionalProperties": false
+           },
+           {
+            "type": "object",
+            "properties": {
+             "auth": {
+              "type": "string",
+              "const": "bearer"
+             },
+             "token": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "pattern": "^[\\x21-\\x7e]+$"
+             }
+            },
+            "required": [
+             "auth",
+             "token"
+            ],
+            "additionalProperties": false
+           },
+           {
+            "type": "object",
+            "properties": {
+             "auth": {
+              "type": "string",
+              "const": "header"
+             },
+             "header": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9-]{0,60}$"
+             },
+             "token": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "pattern": "^[\\x21-\\x7e]+$"
+             }
+            },
+            "required": [
+             "auth",
+             "header",
+             "token"
+            ],
+            "additionalProperties": false
+           },
+           {
+            "type": "object",
+            "properties": {
+             "auth": {
+              "type": "string",
+              "const": "oauth"
+             },
+             "token_url": {
+              "type": "string",
+              "maxLength": 1000,
+              "format": "starts_with",
+              "pattern": "^https:\\/\\/.*"
+             },
+             "client_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "pattern": "^[\\x21-\\x7e]+$"
+             },
+             "client_secret": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000,
+              "pattern": "^[\\x21-\\x7e]+$"
+             },
+             "scope": {
+              "type": "string",
+              "maxLength": 500
+             }
+            },
+            "required": [
+             "auth",
+             "token_url",
+             "client_id",
+             "client_secret"
+            ],
+            "additionalProperties": false
+           }
+          ]
+         },
+         "body": {
+          "type": "object",
+          "propertyNames": {
+           "type": "string"
+          },
+          "additionalProperties": {}
+         },
+         "output": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^[\\w.-]*$"
+         },
+         "task": {
+          "type": "string",
+          "maxLength": 2000
+         },
+         "agent_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+         }
+        },
+        "required": [
+         "url"
+        ],
         "additionalProperties": false
        }
       }

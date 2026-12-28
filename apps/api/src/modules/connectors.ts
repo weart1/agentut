@@ -13,7 +13,7 @@ import { Vault } from '../core/vault.js';
 
 /** `retry` means the service is busy or down; `gone` means the buyer has to sign in again. */
 export class ServiceError extends Error { constructor(message: string, public readonly kind: 'retry' | 'gone' | 'bad' = 'bad') { super(message); } }
-export interface Secret { access_token?: string; refresh_token?: string; expires_at?: number; token?: string; login?: string; shop?: string; url?: string; signing?: string }
+export interface Secret { access_token?: string; refresh_token?: string; expires_at?: number; token?: string; login?: string; shop?: string; url?: string; signing?: string; /** Only for servers of suppliers. */ headers?: Record<string, string>; timeoutMs?: number }
 export interface McpTool { name: string; title: string; description: string; input_schema: any; read: boolean }
 export interface OAuthDef { authorize: string; token: string; client: () => { id?: string; secret?: string }; scopes: Record<string, string[]>; base: string[]; extra?: Record<string, string>; revoke?: string }
 
@@ -226,15 +226,15 @@ export class Connectors implements OnModuleInit {
   private async mcp<T>(s: Secret, work: (rpc: (method: string, params?: unknown) => Promise<any>) => Promise<T>): Promise<T> {
     const url = s.url!; const host = new URL(url).hostname; let session = ''; let version = ''; let n = 0;
     const send = async (method: string, params: unknown, wait: boolean) => {
-      const id = ++n; const headers: Record<string, string> = { accept: 'application/json, text/event-stream', 'content-type': 'application/json', 'user-agent': 'Agentut', ...(s.token ? { authorization: `Bearer ${s.token}` } : {}), ...(session ? { 'mcp-session-id': session } : {}), ...(version ? { 'mcp-protocol-version': version } : {}) }; let r: SafeResponse;
-      try { r = await this.transport(url, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', ...(wait ? { id } : {}), method, ...(params ? { params } : {}) }), allowHosts: [host], timeoutMs: 30_000, maxBytes: 5_000_000 }); } catch (e) { throw new ServiceError(e instanceof BlockedAddress ? 'The address is not allowed' : 'The MCP server did not answer', 'retry'); }
+      const id = ++n; const headers: Record<string, string> = { accept: 'application/json, text/event-stream', 'content-type': 'application/json', 'user-agent': 'Agentut', ...s.headers, ...(s.token ? { authorization: `Bearer ${s.token}` } : {}), ...(session ? { 'mcp-session-id': session } : {}), ...(version ? { 'mcp-protocol-version': version } : {}) }; let r: SafeResponse;
+      try { r = await this.transport(url, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', ...(wait ? { id } : {}), method, ...(params ? { params } : {}) }), allowHosts: [host], timeoutMs: s.timeoutMs ?? 30_000, maxBytes: 5_000_000 }); } catch (e) { throw new ServiceError(e instanceof BlockedAddress ? 'The address is not allowed' : 'The MCP server did not answer', 'retry'); }
       if (r.status === 401 || r.status === 403) throw new ServiceError('The MCP server did not accept the key', 'gone'); if (r.status === 429 || r.status >= 500) throw new ServiceError('The MCP server is busy', 'retry'); if (r.status >= 300) throw new ServiceError(`The MCP server refused the request (${r.status})`);
       if (r.headers['mcp-session-id'] && /^[\x21-\x7e]{1,500}$/.test(r.headers['mcp-session-id'])) session = r.headers['mcp-session-id']; if (!wait) return null;
       const text = r.body.toString('utf8'); const all: any[] = []; try { if ((r.headers['content-type'] ?? '').includes('text/event-stream')) for (const e of text.split(/\r?\n\r?\n/)) { const d = e.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5).replace(/^ /, '')).join('\n'); if (d) all.push(JSON.parse(d)); } else all.push(JSON.parse(text)); } catch { throw new ServiceError('This address does not answer as an MCP server'); }
       const m = all.find((x) => x?.id === id); if (!m) throw new ServiceError('This address does not answer as an MCP server'); if (m.error) throw new ServiceError(`The MCP server says: ${clip(String(m.error.message ?? 'error'), 200)}`); return m.result;
     };
     const hi = await send('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'Agentut', version: '1.0.0' } }, true); if (typeof hi?.protocolVersion !== 'string' || !/^[\w.-]{1,30}$/.test(hi.protocolVersion)) throw new ServiceError('This address does not answer as an MCP server'); version = hi.protocolVersion; await send('notifications/initialized', undefined, false);
-    try { return await work((method, params) => send(method, params, true)); } finally { if (session) void this.transport(url, { method: 'DELETE', headers: { 'mcp-session-id': session, 'mcp-protocol-version': version, ...(s.token ? { authorization: `Bearer ${s.token}` } : {}) }, allowHosts: [host], timeoutMs: 5000, maxBytes: 100_000 }).catch(() => {}); }
+    try { return await work((method, params) => send(method, params, true)); } finally { if (session) void this.transport(url, { method: 'DELETE', headers: { 'mcp-session-id': session, 'mcp-protocol-version': version, ...s.headers, ...(s.token ? { authorization: `Bearer ${s.token}` } : {}) }, allowHosts: [host], timeoutMs: 5000, maxBytes: 100_000 }).catch(() => {}); }
   }
   /** The tools of a server, up to 60. Names and texts come from outside, so they are cut and cleaned. */
   async mcpList(s: Secret): Promise<McpTool[]> {
@@ -266,14 +266,18 @@ export class Connectors implements OnModuleInit {
       { name: 'send', title: 'Add or change something', description: `Changes data in the API of ${at}. The address of the API is ${s.url}`, input_schema: { type: 'object', properties: { method: { type: 'string', enum: ['POST', 'PUT', 'PATCH', 'DELETE'] }, path, query, body: { type: 'object', description: 'JSON to send' } }, required: ['method', 'path'] }, read: false }];
   }
   async mcpTools(c: any): Promise<McpTool[]> { try { if (c.provider === 'api') { const s = await this.secret(c); await this.apiCheck(s); return this.apiTools(s); } return await this.mcpList(await this.secret(c)); } catch (e) { if (e instanceof ServiceError && e.kind === 'gone') await this.lost(c); throw e; } }
+  /** One call of a function. Words when the server gave words, data when it gave data. */
+  async mcpAsk(s: Secret, name: string, args: unknown): Promise<any> {
+    const r = await this.mcp(s, (rpc) => rpc('tools/call', { name, arguments: args }));
+    const text = (Array.isArray(r?.content) ? r.content : []).map((x: any) => (x?.type === 'text' ? String(x.text ?? '') : x?.type === 'resource' && x.resource?.text ? String(x.resource.text) : x?.type === 'resource_link' ? String(x.uri ?? '') : `[${String(x?.type ?? 'data').slice(0, 20)}]`)).join('\n');
+    if (r?.isError) throw new ServiceError(clip(text || 'The tool did not work', 500)); return r?.structuredContent ?? text;
+  }
   /** Only reading is repeated: nobody knows whether an unanswered change was made. */
   async mcpCall(c: any, name: string, args: any, safe: boolean): Promise<any> {
     for (let n = 1; ; n++) {
       try {
         if (c.provider === 'api') { const r = await this.apiCall(await this.secret(c), name, args); await this.db.s.q('update connections set last_used_at = app_now() where id = $1', [c.id]); return r; }
-        const r = await this.mcp(await this.secret(c), (rpc) => rpc('tools/call', { name, arguments: args })); await this.db.s.q('update connections set last_used_at = app_now() where id = $1', [c.id]);
-        const text = (Array.isArray(r?.content) ? r.content : []).map((x: any) => (x?.type === 'text' ? String(x.text ?? '') : x?.type === 'resource' && x.resource?.text ? String(x.resource.text) : x?.type === 'resource_link' ? String(x.uri ?? '') : `[${String(x?.type ?? 'data').slice(0, 20)}]`)).join('\n');
-        if (r?.isError) throw new ServiceError(clip(text || 'The tool did not work', 500)); return r?.structuredContent ?? { text };
+        const r = await this.mcpAsk(await this.secret(c), name, args); await this.db.s.q('update connections set last_used_at = app_now() where id = $1', [c.id]); return typeof r === 'string' ? { text: r } : r;
       } catch (e) { if (e instanceof ServiceError && e.kind === 'gone') await this.lost(c); if (!(e instanceof ServiceError) || e.kind !== 'retry' || n >= 2 || !safe) throw e; await new Promise((ok) => setTimeout(ok, 1000)); }
     }
   }

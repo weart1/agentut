@@ -17,6 +17,7 @@ export const NOTIFICATIONS: NotificationRule[] = [
   { event: 'data.accessed', title: 'Agentut staff opened your data', group: 'security', push: 'yes', email: 'yes', canDisable: false },
   { event: 'update.new_access', title: 'An update asks for new access', group: 'approvals', push: 'yes', email: 'yes', canDisable: true },
   { event: 'connection.expiring', title: 'A connection expires soon', group: 'activity', push: 'yes', email: 'yes', canDisable: true },
+  { event: 'agent.server', title: 'Your server', group: 'activity', push: 'yes', email: 'yes', canDisable: false },
   { event: 'review.decision', title: 'Review decision', group: 'activity', push: 'yes', email: 'yes', canDisable: true },
   { event: 'sale', title: 'New sale', group: 'billing', push: 'optional', email: 'digest', canDisable: true },
   { event: 'payout', title: 'Payout', group: 'billing', push: 'yes', email: 'yes', canDisable: false },

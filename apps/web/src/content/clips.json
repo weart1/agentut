@@ -10,25 +10,25 @@
    "Press Connect"
   ],
   "tall": {
-   "seconds": 13.6,
+   "seconds": 13.7,
    "at": [
-    0,
-    1.3,
+    0.1,
+    1.4,
     3,
     5.2,
     7.6,
-    9.5
+    9.6
    ]
   },
   "wide": {
-   "seconds": 13.6,
+   "seconds": 13.7,
    "at": [
     0.1,
     1.4,
     3.1,
     5.3,
     7.7,
-    9.6
+    9.7
    ]
   }
  },
@@ -40,7 +40,7 @@
    "Press Approve or Decline. Nothing happens without your answer"
   ],
   "tall": {
-   "seconds": 12.8,
+   "seconds": 12.9,
    "at": [
     0.1,
     3.7,
@@ -48,7 +48,7 @@
    ]
   },
   "wide": {
-   "seconds": 12.1,
+   "seconds": 12,
    "at": [
     0.1,
     2.9,
@@ -67,25 +67,25 @@
    "Go on to set it up"
   ],
   "tall": {
-   "seconds": 17.5,
+   "seconds": 17.6,
    "at": [
     0.1,
     1.4,
     4.1,
     7.3,
-    10.2,
-    14.2
+    10.3,
+    14.4
    ]
   },
   "wide": {
-   "seconds": 17.5,
+   "seconds": 17.7,
    "at": [
     0.2,
     1.5,
     4.2,
     7.4,
-    10.3,
-    14.3
+    10.4,
+    14.5
    ]
   }
  },
@@ -98,21 +98,21 @@
    "Ask more in the same chat when you need to"
   ],
   "tall": {
-   "seconds": 11.9,
+   "seconds": 11.7,
    "at": [
     0.1,
-    3.2,
-    5.6,
-    8.2
+    3,
+    5.4,
+    8
    ]
   },
   "wide": {
-   "seconds": 11.9,
+   "seconds": 11.7,
    "at": [
     0.1,
-    3.1,
-    5.6,
-    8.2
+    3,
+    5.4,
+    8
    ]
   }
  },
@@ -127,25 +127,25 @@
    "Press Start working"
   ],
   "tall": {
-   "seconds": 25.7,
+   "seconds": 25.5,
    "at": [
     0.1,
     7.2,
-    10,
-    16.8,
-    18.5,
-    21.4
+    9.9,
+    16.7,
+    18.4,
+    21.2
    ]
   },
   "wide": {
-   "seconds": 24.7,
+   "seconds": 24.5,
    "at": [
     0.1,
-    6.2,
+    6.1,
     8.9,
-    15.8,
-    17.5,
-    20.5
+    15.7,
+    17.4,
+    20.3
    ]
   }
  },
@@ -162,7 +162,7 @@
    "at": [
     0.1,
     1.4,
-    3.8,
+    3.9,
     7
    ]
   },
@@ -172,7 +172,7 @@
     0.1,
     1.4,
     3.9,
-    7
+    7.1
    ]
   }
  },
@@ -185,21 +185,21 @@
    "Copy the address and the key to that program. The key is shown once"
   ],
   "tall": {
-   "seconds": 13.6,
+   "seconds": 13.9,
    "at": [
-    0.1,
-    3.2,
-    4.9,
-    9.8
+    0,
+    3.3,
+    5,
+    10.1
    ]
   },
   "wide": {
-   "seconds": 13.3,
+   "seconds": 13.5,
    "at": [
-    0,
-    2.9,
-    4.6,
-    9.5
+    0.1,
+    3,
+    4.7,
+    9.7
    ]
   }
  },
@@ -212,21 +212,21 @@
    "No more charges. You can change your mind here"
   ],
   "tall": {
+   "seconds": 10.3,
+   "at": [
+    0.1,
+    1.4,
+    3.9,
+    7.2
+   ]
+  },
+  "wide": {
    "seconds": 9.5,
    "at": [
     0.1,
     1.4,
     3.1,
     6.4
-   ]
-  },
-  "wide": {
-   "seconds": 9.4,
-   "at": [
-    0.1,
-    1.4,
-    3.1,
-    6.3
    ]
   }
  },
@@ -239,21 +239,21 @@
    "Set the day and the time, then save"
   ],
   "tall": {
-   "seconds": 13.7,
+   "seconds": 13.6,
+   "at": [
+    0.1,
+    2.7,
+    4.5,
+    6.8
+   ]
+  },
+  "wide": {
+   "seconds": 13.4,
    "at": [
     0.1,
     2.8,
     4.6,
-    7
-   ]
-  },
-  "wide": {
-   "seconds": 13.5,
-   "at": [
-    0.1,
-    2.7,
-    4.6,
-    7
+    6.9
    ]
   }
  },
@@ -266,21 +266,21 @@
    "Next come access, tests and the price. Then send it to our check"
   ],
   "tall": {
-   "seconds": 20.6,
+   "seconds": 20.9,
    "at": [
     0.1,
-    4.3,
-    8.9,
-    15.1
+    5.1,
+    9.7,
+    15.4
    ]
   },
   "wide": {
-   "seconds": 20.7,
+   "seconds": 20.9,
    "at": [
     0.1,
-    4.5,
-    9.1,
-    15.1
+    5,
+    9.6,
+    15.4
    ]
   }
  },
@@ -293,16 +293,16 @@
    "Press Revoke next to the right you want back"
   ],
   "tall": {
-   "seconds": 12.1,
+   "seconds": 12.2,
    "at": [
     0.1,
     1.2,
-    3.5,
-    4.8
+    3.6,
+    4.9
    ]
   },
   "wide": {
-   "seconds": 11.3,
+   "seconds": 11.4,
    "at": [
     0.1,
     1.2,

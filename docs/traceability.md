@@ -221,7 +221,7 @@
 
 | Код | Требование | Код на сервере | Проверка |
 |---|---|---|---|
-| SUP-1 | Конструктор, пакет, терминал | `supplier.ts`, `packages/cli` | `review.test.ts` |
+| SUP-1 | Конструктор, импорт с сервера и из файла, пакет, терминал | `supplier.ts`, `import.ts`, `servers.ts`, `packages/cli` | `review.test.ts`, `import.test.ts` |
 | SUP-2 | Лаборатория | `review.ts` | `review.test.ts` |
 | SUP-3 | Автоматическая и ручная проверка | `review.ts`, `scan.ts` | `review.test.ts` |
 | SUP-4 | Выпуск частями и откат | `review.ts` | `review.test.ts` |

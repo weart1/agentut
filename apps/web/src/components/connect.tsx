@@ -3,8 +3,8 @@ import { CONNECTOR_MAP, SCOPE_MAP } from '@agentut/shared';
 import { api, Button, Copy, Dialog, Icon, Input, Note, useAct, useApi } from '@agentut/ui';
 import { useState } from 'react';
 
-const ICON: Record<string, string> = { api: 'code', practice: 'layers' };
-const LOGO = new Set(['google', 'microsoft', 'slack', 'telegram', 'discord', 'hubspot', 'shopify', 'woocommerce', 'github', 'jira', 'notion', 'webhook', 'mcp', 'dropbox', 'salesforce', 'teams', 'quickbooks']); const GOOGLE: Record<string, string> = { mail: 'gmail', calendar: 'google-calendar', files: 'google-drive' };
+const ICON: Record<string, string> = { api: 'code', practice: 'layers', flowise: 'flow', agentcore: 'database', openai: 'code', a2a: 'share', own: 'server' };
+const LOGO = new Set(['google', 'microsoft', 'slack', 'telegram', 'discord', 'hubspot', 'shopify', 'woocommerce', 'github', 'jira', 'notion', 'webhook', 'mcp', 'dropbox', 'salesforce', 'teams', 'quickbooks', 'n8n', 'dify', 'langflow', 'langgraph', 'make', 'zapier']); const GOOGLE: Record<string, string> = { mail: 'gmail', calendar: 'google-calendar', files: 'google-drive' };
 /** The own logo of a service on a white tile. The trademarks belong to their owners and only show what an agent can work with. */
 export function ServiceIcon({ id, size = 40, service }: { id: string; size?: number; /** Google has a logo for each of its services. */ service?: string }) {
   const at = size / 5; if (!LOGO.has(id)) return <span className="inline-flex shrink-0 items-center justify-center rounded-ctl bg-accent text-brand" style={{ width: size, height: size }}><Icon name={ICON[id] ?? 'plug'} size={size / 2} /></span>;

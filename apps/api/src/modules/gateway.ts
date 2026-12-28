@@ -1,11 +1,11 @@
 import { cleanText } from '../core/clean.js';
 import { asToolDef, type KeptTool } from './mcp-tools.js';
 import { Injectable } from '@nestjs/common';
-import { decideAction, practiceTool, RUN_CAPS, SCOPE_MAP, TOOL_MAP, type ToolDef, withMark, type Manifest, type ModelRequest, type Region } from '@agentut/shared';
+import { decideAction, practiceTool, RUN_CAPS, SCOPE_MAP, serverMode, TOOL_MAP, type ToolDef, withMark, type Manifest, type ModelRequest, type Region } from '@agentut/shared';
 import { Audit } from '../core/audit.js';
 import { Clock, DAY } from '../core/clock.js';
 import { ContentStore } from '../core/content.js';
-import { fingerprint } from '../core/crypto.js';
+import { fingerprint, sha256 } from '../core/crypto.js';
 import { Db, type Tx } from '../core/db.js';
 import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
@@ -14,6 +14,7 @@ import { measure } from '../core/telemetry.js';
 import { killReason } from './common.js';
 import { Connectors, ServiceError } from './connectors.js';
 import { Hooks } from './hooks.js';
+import { AgentServers } from './servers.js';
 import { BudgetExceeded, ModelGateway } from './models.js';
 
 export type Fault = 'agent' | 'buyer' | 'platform' | 'provider';
@@ -36,7 +37,7 @@ const trim = (v: any): any => { const s = JSON.stringify(v ?? null); return s.le
  */
 @Injectable()
 export class Gateway {
-  constructor(private readonly db: Db, private readonly content: ContentStore, private readonly models: ModelGateway, private readonly connectors: Connectors, private readonly audit: Audit, private readonly notify: Notify, private readonly hooks: Hooks, private readonly clock: Clock, private readonly jobs: Jobs) {}
+  constructor(private readonly db: Db, private readonly content: ContentStore, private readonly models: ModelGateway, private readonly connectors: Connectors, private readonly audit: Audit, private readonly notify: Notify, private readonly hooks: Hooks, private readonly clock: Clock, private readonly jobs: Jobs, private readonly servers: AgentServers) {}
 
   async event(r: Rc, type: string, data: Record<string, unknown> = {}, text?: string) {
     const ref = text ? await this.content.put(r.region, r.owner, 'run', text.slice(0, 20_000), { days: r.days }) : undefined;
@@ -48,8 +49,9 @@ export class Gateway {
     if (method === 'progress') { await this.event(r, 'progress', {}, String(params?.text ?? '').slice(0, 500)); return { ok: true, result: null }; }
     if (method === 'log') { if (r.run.trigger === 'lab') await this.event(r, 'log', {}, String(params?.text ?? '')); return { ok: true, result: null }; }
     if (seq > r.man.limits.max_steps) throw new RunStop('steps', 'The agent used all its steps before it finished', 'agent');
-    if (!['model.complete', 'tools.call', 'http.fetch'].includes(method)) return { ok: false, error: `Unknown method ${method}` };
-    const name = method === 'tools.call' ? String(params?.name ?? '') : method; const hash = fingerprint({ method, params }); const t = this.db.s;
+    const own = method === 'server.call' && r.man.remote && serverMode(r.man.remote) !== 'signed'; // only our own code asks for it
+    if (!own && !['model.complete', 'tools.call', 'http.fetch'].includes(method)) return { ok: false, error: `Unknown method ${method}` };
+    const name = method === 'tools.call' ? String(params?.name ?? '') : own && params?.tool ? `server.${params.tool}` : method; const hash = fingerprint({ method, params }); const t = this.db.s;
     let step = await t.one('select * from run_steps where run_id = $1 and seq = $2', [r.run.id, seq]);
     if (step && step.status !== 'running' && step.status !== 'waiting_approval') {
       if (step.params_hash !== hash) throw new RunStop('replay_changed', 'The agent behaved differently after a pause', 'agent');
@@ -60,12 +62,27 @@ export class Gateway {
     const from = Date.now(); let a: Answer; let status = 'done'; let cost = 0; let summary = step.summary as string;
     if (method === 'model.complete') { const m = await this.model(r, params); a = m.a; cost = m.cost; summary = 'Model answer'; if (m.provider) await t.q('update run_steps set name = $2 where id = $1', [step.id, m.provider]); }
     else if (method === 'http.fetch') { const h = await this.http(r, step, params); a = h.a; status = h.a.ok ? 'done' : h.status; summary = h.summary; }
+    else if (own) { const g = await this.server(r, step, params); a = g.a; status = g.a.ok ? 'done' : 'failed'; summary = g.summary; }
     else { const g = await this.tool(r, step, name, params?.params ?? {}, hash); a = g.a; status = g.status; summary = g.summary; }
     const ref = await this.content.put(r.region, r.owner, 'run', a, { days: Math.max(1, r.days) });
     await t.q('update run_steps set status = $2, result_ref = $3, error = $4, cost_micros = $5, ms = $6, finished_at = app_now(), summary = $7 where id = $1', [step.id, status, ref, a.ok ? null : (a.code ?? 'error'), cost, Date.now() - from, summary]);
     measure.step(method === 'model.complete' ? 'model' : method === 'http.fetch' ? 'http' : TOOL_MAP.has(name) ? name : 'unknown', status);
     if (method !== 'model.complete') await this.event(r, 'step', { seq, name, status, summary });
     return a;
+  }
+
+  // ---- the server of the supplier ----
+  /** The server gets the words of the task or the data of one function. It never gets keys, tokens or the name of a buyer. */
+  private async server(r: Rc, step: any, p: any): Promise<{ a: Answer; summary: string }> {
+    const s = r.man.remote!; const t = s.tools?.find((x) => x.name === p?.tool); const summary = t ? `Used "${t.title || t.name}" on the server of the supplier` : 'Gave the task to the server of the supplier'; const no = (error: string, code: string) => ({ a: { ok: false as const, error, code }, summary });
+    if (p?.tool && !t) return no('The server has no such function', 'undeclared_tool'); if (!r.practice) await this.alive(r);
+    if (!t?.read) { const once = await this.once(r, step); if (once !== 'new') return once === 'unknown' ? no('The result of this request is not known, so it was not repeated', 'unknown_result') : { a: { ok: true, result: await this.content.get(r.region, r.owner, once) }, summary }; }
+    const left = Math.max(5, Math.min(110, r.man.limits.max_run_seconds - 2));
+    try {
+      const k = await this.servers.key(r.agent.id, s.url); const id = (x: string) => sha256(`${r.agent.id}:${x}`).slice(0, 24);
+      const out = t ? await this.servers.tool(s, k, t.name, p.args ?? {}, Math.min(60, left)) : await this.servers.ask(s, k, { task: String(p.task), settings: p.settings ?? {}, user: id(r.run.user_id), chat: id(r.run.chat_id ?? r.run.id) }, left);
+      const result = cleanText(out.slice(0, t ? MAX_RESULT : 200_000)); if (!t?.read) await this.db.s.q('update effects set result_ref = $2 where key = $1', [`${r.run.id}:${step.seq}`, await this.content.put(r.region, r.owner, 'run', result, { days: Math.max(1, r.days) })]); return { a: { ok: true, result }, summary };
+    } catch (e) { if (!(e instanceof ServiceError)) throw e; return no(e.message, e.kind === 'bad' ? 'server' : 'server_down'); }
   }
 
   // ---- models ----

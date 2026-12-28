@@ -20,6 +20,17 @@ function zip(b: Buffer): (name: string) => string | null {
   for (let i = 0; i < Math.min(n, 2000) && p + 46 <= b.length; i++) { if (b.readUInt32LE(p) !== 0x02014b50) break; const method = b.readUInt16LE(p + 10); const size = b.readUInt32LE(p + 20); const nl = b.readUInt16LE(p + 28); const at = b.readUInt32LE(p + 42); const name = b.toString('utf8', p + 46, p + 46 + nl); files.set(name, () => { const s = at + 30 + b.readUInt16LE(at + 26) + b.readUInt16LE(at + 28); const d = b.subarray(s, s + size); return (method === 8 ? inflateRawSync(d, { maxOutputLength: 50_000_000 }) : d).toString('utf8'); }); p += 46 + nl + b.readUInt16LE(p + 30) + b.readUInt16LE(p + 32); }
   return (name) => { try { return files.get(name)?.() ?? null; } catch { return null; } };
 }
+/** Texts of an archive with an agent: up to 200 files and 5 MB together, so a small archive can't grow without end. Other files come with an empty text. */
+export function unzip(b: Buffer): Map<string, string> | null {
+  const out = new Map<string, string>(); const end = b.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6])); if (end < 0) return null; let room = 5_000_000;
+  try {
+    const n = b.readUInt16LE(end + 10); let p = b.readUInt32LE(end + 16);
+    for (let i = 0; i < Math.min(n, 200); i++) {
+      if (b.readUInt32LE(p) !== 0x02014b50) return null; const method = b.readUInt16LE(p + 10); const size = b.readUInt32LE(p + 20); const nl = b.readUInt16LE(p + 28); const at = b.readUInt32LE(p + 42); const name = b.toString('utf8', p + 46, p + 46 + nl).replace(/\\/g, '/'); p += 46 + nl + b.readUInt16LE(p + 30) + b.readUInt16LE(p + 32); if (name.endsWith('/')) continue;
+      if (!/\.(md|txt|csv|json|ya?ml|tsv|xml|html?)$/i.test(name)) { out.set(name, ''); continue; } const s = at + 30 + b.readUInt16LE(at + 26) + b.readUInt16LE(at + 28); const d = b.subarray(s, s + size); const text = method === 8 ? inflateRawSync(d, { maxOutputLength: Math.max(1, room) }) : d; room -= text.length; if (room <= 0) return null; out.set(name, text.toString('utf8'));
+    }
+  } catch { return null; } return out;
+}
 const UNPDF = createRequire(import.meta.url).resolve('unpdf');
 /** Most PDF files keep letters in fonts of their own, so a real reader opens them: apart from the server, with a limit of time and memory. */
 const READER = `const { workerData: w, parentPort: p } = require('node:worker_threads'); const { extractText, getDocumentProxy } = require(w.lib);

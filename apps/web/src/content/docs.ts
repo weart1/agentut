@@ -150,8 +150,45 @@ Every example has code in TypeScript and Python, a manifest and tests.
 ${TEMPLATES.map((t: any) => `## ${t.name}\n${t.about ?? t.description ?? ''}\n\n${T}\nnpx agentut init my-agent --template ${t.id}\n${T}`).join('\n\n')}
 
 You can also start from an example [without code](/supplier/agents/new).` },
-  { slug: 'remote', title: 'Your own server', icon: 'server', about: 'Remote agents over MCP and A2A', body: `
-Choose \`format: remote\` if the agent has to work on your side.
+  { slug: 'remote', title: 'Connect a server', icon: 'server', about: 'n8n, Dify, Langflow, LangGraph, AWS or your own', body: `
+Your agent already works somewhere? Paste its address in [New agent](/supplier/agents/new?way=server). We look at the server, find out what it can do and fill in a draft.
+
+## What we understand
+
+${table(['Kind', 'What we do with it', 'Who has it'], [
+  ['MCP', 'Read the list of functions. One function can do the whole task, or a model at Agentut calls the ones you choose', 'n8n, Langflow, LangGraph, Zapier, Make, Amazon Bedrock AgentCore, your own server'],
+  ['A2A', 'Read the card of the agent, send the task, wait for the answer. Versions 0.3 and 1.0', 'LangGraph, AgentCore, agents made with an A2A library'],
+  ['Plain API', 'Send the JSON you describe and take the answer from the place you name. An answer in parts (SSE) works too', 'Dify, Flowise, n8n webhooks, anything with an address'],
+])}
+
+The address starts with \`https\`. The key can be a bearer token, a key in its own header or an OAuth client. It is encrypted, never shown again and goes only to that address.
+
+## What your server gets
+
+- **The whole agent on your server.** Only the words of the task, the settings and a random name of the buyer. Never an email, a password or a file you did not ask for.
+- **Functions for an agent.** A model at Agentut reads your instructions and calls your functions. It can also use the mail, files and other services the buyer allowed. Your server sees only what goes into its functions.
+
+The page of the agent says that a part of the work is done on your server and names its host.
+
+## A plain API
+
+${T}
+{ "inputs": {}, "query": "{{task}}", "user": "{{user}}", "response_mode": "streaming" }
+${T}
+
+We replace \`{{task}}\`, \`{{settings}}\`, \`{{chat}}\` and \`{{user}}\`. The place of the answer is a path through dots, for example \`choices.0.message.content\`.
+
+## When the server is silent
+
+- The buyer does not pay for a run that failed because of the server.
+- We look at every server each 10 minutes. After two failures you get a message. After an hour sales stop, and they open by themselves when the server is back.
+- If a function changes, we tell you. Buyers keep the version that was checked, so read the server again and send a new version.
+
+A run waits for the server up to two minutes. Agents on a server get the full manual check, up to 7 days.
+
+## With the Agentut SDK
+
+Use the SDK if your server has to ask the services of a buyer by itself.
 
 ${T}
 format: remote
@@ -177,6 +214,20 @@ ${T}
 The same function works in the sandbox and on your server.
 
 The kit takes the public keys of Agentut from \`GET /v1/platform-keys\` and asks again when they change. Without the kit, check the header \`x-agentut-signature\`: an Ed25519 signature of \`<x-agentut-timestamp>.<body>\`, not older than a minute.` },
+  { slug: 'import', title: 'Upload a file', icon: 'upload', about: 'A skill, instructions or an export of a workflow', body: `
+[New agent](/supplier/agents/new?way=file) reads a file and makes a draft. The agent then runs at Agentut, so you need no server.
+
+${table(['File', 'What we take'], [
+  ['\`SKILL.md\`, \`.skill\` or a \`.zip\` with it', 'Name, description, instructions and the text files next to it'],
+  ['Text, Word or PDF', 'The instructions of a GPT, a project or an assistant. Copy them into a file'],
+  ['Export of n8n, Langflow or Flowise (JSON)', 'The words for the model from every agent in the flow'],
+  ['Export of Dify (YAML)', 'Instructions, opening questions and knowledge written inside'],
+  ['\`agents.yaml\` of CrewAI', 'Role, goal and story of each agent'],
+])}
+
+- Code and steps of a workflow are not started and not copied. We list what stayed behind. To keep a workflow as it is, [connect its server](/docs/remote).
+- A file with a key inside is refused. Remove the key first.
+- Up to 5 MB and 200 files.` },
   { slug: 'mcp', clip: 'program', title: 'MCP and your own API', icon: 'plug', about: 'Your tools for an agent, and your agents in other programs', body: `
 ## Give an agent your own tools
 

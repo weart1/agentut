@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Clip } from './clip';
 import { useMe } from '@/lib/me';
 
-const FORMATS: [string, string, string][] = [['layers', 'Agent builder', 'No code: instructions, steps, tools and tests in the browser.'], ['code', 'Package', 'Your TypeScript or Python code. It runs in an isolated sandbox.'], ['server', 'Your server', 'Your agent stays with you and works through a signed connection.'], ['laptop', 'On the computer of the buyer', 'A signed module that sees only the chosen folder.']];
+const FORMATS: [string, string, string][] = [['layers', 'Agent builder', 'No code. Write instructions in the browser or upload a skill or a file.'], ['code', 'Package', 'Your TypeScript or Python code. It runs in an isolated sandbox.'], ['server', 'Your server', 'Already in n8n, Dify, Langflow or on AWS? Paste its address, and it stays with you.'], ['laptop', 'On the computer of the buyer', 'A signed module that sees only the chosen folder.']];
 /** What is left after the payment fee, runs and commission. An estimate, not a promise. */
 function income(price: number, sales: number, runCost: number) { const gross = price * sales; const fee = Math.round(gross * 0.029) + 30 * sales; const runs = Math.round(gross * runCost); const base = Math.max(0, gross - fee - runs); const { bps } = commissionFor(gross > 1_000_000 ? gross : 0); const cut = Math.round((base * bps) / 10_000); return { gross, fee, runs, cut, bps, net: base - cut }; }
 export function Sell() {

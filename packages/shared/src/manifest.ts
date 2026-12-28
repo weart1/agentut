@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { serverMode, serverProblem, serverSchema } from './server.js';
 import { SCOPE_MAP, SCOPES, type ActionKind } from './tools.js';
 
 const host = z.string().regex(/^(?!-)(?:[a-z0-9-]{1,63}\.)+[a-z]{2,63}$/i, 'Use a full host name such as api.example.com');
@@ -57,13 +58,17 @@ export const manifestSchema = z.object({
   }),
   data: z.object({ retention_days: z.number().int().min(0).max(30).default(30), stores: z.array(z.string().max(120)).default([]), shared_with: z.array(z.string().max(120)).default([]) }).default({ retention_days: 30, stores: [], shared_with: [] }),
   models: z.array(z.string().max(80)).max(5).default([]),
-  remote: z.object({ url: z.string().url().startsWith('https://'), protocol: z.enum(['mcp', 'a2a']), public_key: z.string().min(40).max(200) }).optional(),
+  remote: serverSchema.optional(),
   purpose: z.object({
     hiring: z.boolean().default(false), credit: z.boolean().default(false), education_scoring: z.boolean().default(false),
     essential_services: z.boolean().default(false), health: z.boolean().default(false), children: z.boolean().default(false),
   }).default({ hiring: false, credit: false, education_scoring: false, essential_services: false, health: false, children: false }),
 }).superRefine((m, ctx) => {
-  if (m.format === 'remote' && !m.remote) ctx.addIssue({ code: 'custom', path: ['remote'], message: 'A remote agent needs a server address and a public key' });
+  if (m.format === 'remote') {
+    const why = m.remote ? serverProblem(m.remote) : 'Connect your server first'; if (why) ctx.addIssue({ code: 'custom', path: ['remote'], message: why });
+    if (m.remote && serverMode(m.remote) === 'direct' && m.permissions.length) ctx.addIssue({ code: 'custom', path: ['permissions'], message: 'A server that answers by itself gets only the task. For access to mail and other services give its functions to an agent here, or use the SDK' });
+    if (m.remote && serverMode(m.remote) === 'tools' && !m.instructions) ctx.addIssue({ code: 'custom', path: ['instructions'], message: 'Write instructions: when to use which function of your server' });
+  }
   if (m.format === 'package' && (!m.runtime || !m.entry)) ctx.addIssue({ code: 'custom', path: ['entry'], message: 'A code package needs runtime and entry' });
   if (m.format === 'local') {
     if (!m.entry?.endsWith('.wasm')) ctx.addIssue({ code: 'custom', path: ['entry'], message: 'An agent for a computer is a WebAssembly module: write entry: agent.wasm' });

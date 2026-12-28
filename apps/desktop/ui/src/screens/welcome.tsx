@@ -16,7 +16,7 @@ export function Welcome({ why }: { why: string }) {
   }, [ask, x.signed_in]); // eslint-disable-line react-hooks/exhaustive-deps
   const locked = (k: string) => x.locked.includes(k);
   return <main className="flex h-dvh items-start justify-center overflow-y-auto bg-page p-8 [@media(min-height:48rem)]:items-center"><div className="flex w-full max-w-md flex-col gap-6">
-    <div className="flex items-center gap-4"><Mark size={56} /><div><h1 className="font-promo text-title">Agentut</h1><p className="text-sm text-muted">Version {x.version}. {x.publisher}</p></div></div>
+    <div className="flex items-center gap-4"><Mark size={56} /><div><h1 className="text-title font-medium tracking-tight">Agentut</h1><p className="text-sm text-muted">Version {x.version}. {x.publisher}</p></div></div>
     {(stop ?? why ?? '') !== '' && <Note tone="warning">{stop ?? why}</Note>}{error && <Note tone="danger">{error.message}</Note>}
     {x.signed_in ? <p className="flex items-center gap-2 font-medium text-success"><Icon name="ok" size={22} />You’re signed in</p>
       : !ask ? <div className="flex flex-col gap-2"><Button size="xl" icon="external" busy={busy === 'start'} onClick={start}>Sign in with browser</Button><p className="text-sm text-muted">Your browser opens Agentut: Google, GitHub, a passkey or your email. The password never comes to this app.</p></div>
