@@ -2,7 +2,7 @@ import { deflateSync } from 'node:zlib';
 import { hasForbiddenPromise, SCOPE_MAP } from '@agentut/shared';
 import { expect, it } from 'vitest';
 import { Vault } from '../src/core/vault.js';
-import { studio, studioInput } from '../src/demo/house.js';
+import { covers, studio, studioInput } from '../src/demo/house.js';
 import { STUDIO } from '../src/demo/studio.js';
 import { Connectors } from '../src/modules/connectors.js';
 import { extractText } from '../src/modules/extract.js';
@@ -50,4 +50,12 @@ it('every agent is ordered, connected and finishes both tasks from its page; on 
     for (const a of rows) { const d = STUDIO.find((x) => x.name === a.name)!; if (checked) { expect(a.risk, a.name).not.toBe('high'); expect(a.draft.version).toBe(d.changes ? '1.1.0' : '1.0.0'); expect(a.draft.manifest.permissions.length - a.manifest.permissions.length).toBe(d.changes?.length ?? 0); } else expect(a.manifest.permissions.length).toBe(d.reads.length + (d.changes?.length ?? 0)); }
     const p = await k.person(); for (const a of rows) { const plan = await k.db.s.one('select id from plans where agent_id = $1', [a.id]); const { order } = await k.buy(p, plan!.id); const id = order.installation.id; await k.ready(p, id); if (!checked) for (const [ask] of STUDIO.find((x) => x.name === a.name)!.ask) { const r = await k.run(p, id, ask); expect(['succeeded', 'waiting_approval'], `${a.name}: ${ask} ${JSON.stringify(r).slice(0, 300)}`).toContain(r.status); } }
   }
+});
+
+it('an update brings new pictures to agents that are there already and keeps the ones a person chose', async () => {
+  const s = { supplier: { id: (await k.db.s.one("select supplier_id from agents where name = 'Job Match' limit 1"))!.supplier_id } }; const app = (k as any).app; const url = async (name: string) => (await k.db.s.one('select cover_url from agents where supplier_id = $1 and name = $2', [s.supplier.id, name]))!.cover_url; const key = `studio_covers:${s.supplier.id}`;
+  const first = await url('Job Match'); expect(first).toMatch(/^\/api\/v1\/media\//); expect(await covers(app, s.supplier.id)).toBe(0);
+  await k.db.s.q("update settings set value = jsonb_set(jsonb_set(value, '{Job Match,print}', '\"old\"'), '{Rent Checker,print}', '\"old\"') where key = $1", [key]); await k.db.s.q("update agents set cover_url = '/api/v1/media/own' where supplier_id = $1 and name = 'Rent Checker'", [s.supplier.id]);
+  expect(await covers(app, s.supplier.id)).toBe(1); expect(await url('Job Match')).not.toBe(first); expect(await url('Rent Checker')).toBe('/api/v1/media/own');
+  await k.db.s.q('delete from settings where key = $1', [key]); await k.db.s.q("update agents set cover_url = '/api/v1/media/earlier' where supplier_id = $1", [s.supplier.id]); expect(await covers(app, s.supplier.id)).toBe(20);
 });

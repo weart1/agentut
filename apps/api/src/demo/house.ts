@@ -1,5 +1,6 @@
 import type { INestApplicationContext } from '@nestjs/common';
 import { riskLevel, storefrontBlocks } from '@agentut/shared';
+import { sha256 } from '../core/crypto.js';
 import { Db } from '../core/db.js';
 import { Catalog } from '../modules/catalog.js';
 import { slugify } from '../modules/common.js';
@@ -58,6 +59,15 @@ export function studioInput(d: StudioAgent, full: boolean) {
     manifest: { customization: 'advanced', languages: d.languages ?? ['English'], models: ['claude-haiku-5-5'], instructions: `You are ${d.name}.\n${d.job}\n\n${COMMON}`, permissions: rights.map((r) => ({ scope: r.replace('?', ''), reason: d.why[r.replace('?', '')], required: !r.endsWith('?') })), schedule: { allowed: true, min_interval: '1h' }, triggers: d.trigger ? [d.trigger] : [], settings: (d.settings ?? []).map((s) => ({ default: '', ...s })), limits: { max_run_seconds: 120, max_steps: 30, max_cost_per_run_usd: 0.1 } },
   };
 }
+/** Puts the pictures of this release on the agents of the studio. A picture that a person chose in the cabinet stays. */
+export async function covers(app: INestApplicationContext, supplierId: string): Promise<number> {
+  const db = app.get(Db); const media = app.get(Media); const key = `studio_covers:${supplierId}`; const was: Record<string, { print: string; url: string }> = (await db.s.one('select value from settings where key = $1 order by effective_at desc, created_at desc limit 1', [key]))?.value ?? {}; const now = { ...was }; let n = 0;
+  for (const a of await db.s.q('select id, name, cover_url from agents where supplier_id = $1 and name = any($2)', [supplierId, STUDIO.map((d) => d.name)])) {
+    const old = was[a.name]; if (old && a.cover_url !== old.url) continue; const picture = cover(a.name); const print = sha256(picture); if (old?.print === print) continue;
+    const url = await media.save(picture); await db.s.q('update agents set cover_url = $2 where id = $1', [a.id, url]); now[a.name] = { print, url }; n++;
+  }
+  if (n) await db.s.insert('settings', { key, value: JSON.stringify(now), reason: 'Pictures of the agents of Agentut' }); return n;
+}
 /**
  * Adds the agents of the studio that a supplier doesn't have yet. On an open platform ("checked") an agent starts with rights
  * that change nothing, and the version that writes to a calendar or files waits as a draft: two employees check it first.
@@ -66,9 +76,9 @@ export async function studio(app: INestApplicationContext, supplierId: string, o
   const db = app.get(Db); const make = new Factory(app); const media = app.get(Media); const made = new Map<string, string>(); const have = new Set((await db.s.q('select name from agents where supplier_id = $1', [supplierId])).map((x) => x.name));
   for (const d of STUDIO) {
     if (have.has(d.name)) continue; const slug = slugify(d.name); const taken = await db.s.one('select 1 from agents where slug = $1', [slug]); // another supplier may have an agent with this name
-    const a = await make.agent(supplierId, { ...studioInput(d, !o.checked), slug: taken ? `${slug}-by-agentut` : slug, cover_url: await media.save(cover(d.name)) }); made.set(d.name, a.id);
+    const a = await make.agent(supplierId, { ...studioInput(d, !o.checked), slug: taken ? `${slug}-by-agentut` : slug, cover_url: null }); made.set(d.name, a.id);
     for (const [ask, result] of [...d.ask, ...CHECKS(d)]) await db.s.insert('agent_tests', { agent_id: a.id, input: ask, expected: result, required: false }, '');
     if (o.checked && d.changes?.length) await db.s.q('update agents set draft = $2 where id = $1', [a.id, JSON.stringify({ manifest: make.manifest(d.name, { ...studioInput(d, true), version: '1.1.0' }), version: '1.1.0' })]);
   }
-  return made;
+  await covers(app, supplierId); return made;
 }
