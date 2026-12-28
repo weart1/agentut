@@ -96,7 +96,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with: { persist-credentials: false, fetch-tags: true }
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with: { path: files, merge-multiple: true }
       - name: Sign
         env: { AGENTUT_UPDATE_SECRET: "${{ secrets.AGENTUT_UPDATE_SECRET }}" }
