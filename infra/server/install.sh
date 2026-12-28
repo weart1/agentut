@@ -16,7 +16,7 @@ docker compose version >/dev/null 2>&1 || stop 'Docker with Compose is needed'
 if [ "${2:-}" = keys ]; then
   [ -f "$DIR/.env" ] || stop 'install the demo first'; cd "$DIR"; umask 077
   echo "Addresses for Google (Authorized redirect URIs):"; echo "  https://$DOMAIN/api/v1/auth/oauth/google/callback"; echo "  https://$DOMAIN/api/v1/connections/google/callback"
-  echo "Address for GitHub (Authorization callback URL):"; echo "  https://$DOMAIN/api/v1"; echo; echo 'Paste a key and press Enter. Secrets stay invisible. Enter alone keeps what is there.'
+  echo "Addresses for GitHub (Redirect URIs, without wildcard matching):"; echo "  https://$DOMAIN/api/v1/auth/oauth/github/callback"; echo "  https://$DOMAIN/api/v1/connections/github/callback"; echo; echo 'Paste a key and press Enter. Secrets stay invisible. Enter alone keeps what is there.'
   for name in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GITHUB_CLIENT_ID GITHUB_CLIENT_SECRET; do
     case $name in *SECRET) read -rsp "$name: " value; echo ;; *) read -rp "$name: " value ;; esac
     value=$(printf %s "$value" | tr -d '[:space:]'); [ -n "$value" ] || continue

@@ -69,7 +69,7 @@ export class Connectors implements OnModuleInit {
     if (!s.expires_at || s.expires_at > this.clock.ms() + MIN || !s.refresh_token) return s;
     const d = OAUTH[c.provider]; const cl = d.client();
     try {
-      const r = await this.http(d.token, { method: 'POST', hosts: [new URL(d.token).hostname], headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: s.refresh_token, client_id: cl.id ?? '', client_secret: cl.secret ?? '' }).toString() });
+      const r = await this.http(d.token, { method: 'POST', hosts: [new URL(d.token).hostname], headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: s.refresh_token, client_id: cl.id ?? '', client_secret: cl.secret ?? '' }).toString() });
       const n: Secret = { ...s, access_token: r.access_token, refresh_token: r.refresh_token ?? s.refresh_token, expires_at: this.clock.ms() + (r.expires_in ?? 3600) * 1000 };
       await this.vault.replace(c.secret_id, JSON.stringify(n)); return n;
     } catch (e) { if (e instanceof ServiceError && e.kind === 'retry') throw e; throw new ServiceError('The service asks to sign in again', 'gone'); }
