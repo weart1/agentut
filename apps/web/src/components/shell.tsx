@@ -1,7 +1,8 @@
 'use client';
 import { api, Avatar, ButtonLink, cn, Count, Icon, Menu } from '@agentut/ui';
-import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { Link } from '@agentut/ui';
+import { usePathname } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { signInUrl, useMe, type Me } from '@/lib/me';
 import { Search } from './search';

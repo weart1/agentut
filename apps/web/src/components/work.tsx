@@ -1,8 +1,9 @@
 'use client';
 import { fmtAgo, fmtDate, fmtDateTime } from '@agentut/shared';
 import { api, Avatar, Button, ButtonLink, cn, Count, Cover, Empty, Icon, IconButton, Load, Menu, Note, useAct, useApi, useConfirm } from '@agentut/ui';
-import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Link } from '@agentut/ui';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { useEffect, useState } from 'react';
 import { NeedMe, type Me } from '@/lib/me';
 import { useLive } from '@/lib/live';
@@ -72,7 +73,7 @@ function Frame({ me, items, now, side, start, menu, setMenu, children }: { me: M
     {!now && <div className="p-1 lg:hidden"><IconButton icon="menu" label="Agents and chats" aria-expanded={menu} onClick={() => setMenu(true)} /></div>}
     {menu && <button type="button" aria-label="Close the list" className="fixed inset-0 z-40 bg-ink/40 lg:hidden" onClick={() => setMenu(false)} />}
     <aside aria-label="Agents and chats" onClick={(e) => { if ((e.target as HTMLElement).closest('a,[data-go]')) setMenu(false); }} className={cn('w-72 shrink-0 flex-col border-r bg-side p-3 lg:flex', menu ? 'fixed inset-y-0 left-0 z-50 flex shadow-pop' : 'hidden')}>
-      <div className="mb-3 flex min-h-11 items-center justify-between px-1"><Logo /><IconButton icon="close" label="Close" className="lg:hidden" onClick={() => setMenu(false)} /></div>
+      <div className="mb-3 flex min-h-11 items-center justify-between px-1"><span className="flex min-w-0 flex-col"><Logo /><span className="-mt-1.5 pl-11 text-xs text-muted">Workspace</span></span><IconButton icon="close" label="Close" className="lg:hidden" onClick={() => setMenu(false)} /></div>
       <ul className="mb-4 flex flex-col">{start && <li><button type="button" data-go onClick={start} className={cn(ROW, 'hover:bg-accent')}><Icon name="plus" size={16} />New chat</button></li>}{MENU.map(([href, icon, label]) => <li key={href}><Link href={href} aria-current={path === href ? 'page' : undefined} className={cn(ROW, path === href ? 'bg-accent font-medium' : 'hover:bg-accent')}><Icon name={icon} size={16} />{label}{href === '/approvals' && me.approvals > 0 && <Count n={me.approvals} className="ml-auto" />}</Link></li>)}</ul>
       <div className="min-h-0 flex-1 overflow-y-auto"><nav aria-label="My agents"><h2 className="px-2 pb-1 text-xs font-medium text-muted">Agents</h2><ul className="flex flex-col gap-0.5">{items.map((x) => { const [t, c] = state(x); const quiet = c === 'text-muted' && x.status !== 'paused'; return <li key={x.id}><Link href={`/work/${x.id}`} aria-current={x.id === now ? 'page' : undefined} className={cn(ROW, 'py-1', x.id === now ? 'bg-accent font-medium' : 'hover:bg-accent')}><Cover icon={x.icon} tone={x.cover} size="row" /><span className="min-w-0 flex-1"><span className="block truncate">{x.name}</span>{!quiet && <span className={cn('block truncate text-xs font-normal', c)}>{t}</span>}</span>{x.waiting > 0 ? <Count n={x.waiting} /> : x.working > 0 && <Icon name="refresh" size={16} className="animate-spin text-brand" />}</Link></li>; })}</ul></nav>{side}</div>
       <ul className="mt-2 border-t pt-2"><li><Link href="/app/agents" className={cn(ROW, 'min-h-11 hover:bg-accent')}><Avatar name={me.name || me.email} src={me.photo_url ?? undefined} size={28} /><span className="truncate font-medium">{me.name || me.email}<span className="sr-only">, my account</span></span><Icon name="right" size={16} className="ml-auto text-muted" /></Link></li></ul></aside>

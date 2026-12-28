@@ -1,7 +1,7 @@
 'use client';
 import { fmtDate, PLAN_MAP, planPrice, priceLabel, usd, type PlanId } from '@agentut/shared';
 import { api, Button, ButtonLink, Card, Dialog, Input, Note, Radios, Status, useAct, useToast } from '@agentut/ui';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { useEffect, useRef, useState } from 'react';
 
 const RELOAD = ['/v1/subscriptions', '/billing', '/v1/supplier/profile', '/v1/me'];

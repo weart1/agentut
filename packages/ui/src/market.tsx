@@ -1,6 +1,6 @@
 'use client';
 import { priceLabel, usd, usdShort } from '@agentut/shared';
-import Link from 'next/link';
+import { Link } from './link';
 import type { ReactNode } from 'react';
 import { cn, Tag } from './base';
 import { Icon } from './icon';

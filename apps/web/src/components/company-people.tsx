@@ -1,7 +1,7 @@
 'use client';
 import { fmtDate, ORG_MATRIX, ORG_ROLE_NAMES, ORG_ROLES, SCOPE_MAP, usd } from '@agentut/shared';
 import { A, api, Avatar, Button, ButtonLink, Card, Check, Chip, cn, Cover, Dialog, Empty, Head, Icon, Input, Load, Menu, Meter, Money, Note, Radios, Risk, Section, Select, Status, Table, TabPanel, Tabs, Tag, TextArea, useAct, useApi, useConfirm } from '@agentut/ui';
-import Link from 'next/link';
+import { Link } from '@agentut/ui';
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { ApprovalList } from './approvals';

@@ -1,7 +1,7 @@
 'use client';
 import { fmtDate, fmtDateTime, usd } from '@agentut/shared';
 import { api, Bars, Button, ButtonLink, Card, Chart, Chip, Dialog, Empty, Facts, Head, Input, Load, Money, More, Note, query, Section, Select, Stat, Stats, Status, Table, TextArea, useAct, useApi, useList, useToast } from '@agentut/ui';
-import Link from 'next/link';
+import { Link } from '@agentut/ui';
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { change } from './supplier-home';

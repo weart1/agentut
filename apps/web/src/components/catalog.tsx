@@ -1,6 +1,7 @@
 'use client';
 import { Button, Check, Chip, cn, Dialog, Empty, Icon, query, Select, useApi } from '@agentut/ui';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { useEffect, useMemo, useState } from 'react';
 import { AgentGrid, Demand, Feed } from './agents';
 import { track } from './cookies';

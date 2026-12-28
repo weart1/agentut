@@ -24,6 +24,6 @@ const rules = [
 let bad = 0; const tell = (f, n, say, line) => { bad++; console.log(`${f}:${n}  ${say}\n    ${line.trim().slice(0, 140)}`); };
 for (const f of files) {
   const mine = rules.filter((r) => r.of(f)); if (!mine.length) continue; let text; try { text = readFileSync(root + f, 'utf8'); } catch { continue; }
-  text.split('\n').forEach((line, i) => { for (const r of mine) if (r.bad.test(line)) tell(f, i + 1, r.say, line.slice(Math.max(0, line.search(r.bad) - 40))); if (screen(f) && !/theme|cover|icon|status\/src\/page|device\.web|assets/.test(f)) for (const c of line.match(/#[0-9a-fA-F]{6}\b/g) ?? []) if (!known.has(c.toLowerCase())) tell(f, i + 1, `the colour ${c} is not in the design system`, line.slice(Math.max(0, line.indexOf(c) - 40))); });
+  text.split('\n').forEach((line, i) => { for (const r of mine) if (r.bad.test(line)) tell(f, i + 1, r.say, line.slice(Math.max(0, line.search(r.bad) - 40))); if (screen(f) && !/theme|cover|icon|mobile\/src\/ui\/logos|status\/src\/page|device\.web|assets/.test(f)) for (const c of line.match(/#[0-9a-fA-F]{6}\b/g) ?? []) if (!known.has(c.toLowerCase())) tell(f, i + 1, `the colour ${c} is not in the design system`, line.slice(Math.max(0, line.indexOf(c) - 40))); });
 }
 console.log(bad ? `${bad} places break the design rules` : 'The design rules hold'); process.exit(bad ? 1 : 0);

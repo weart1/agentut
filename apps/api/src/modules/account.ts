@@ -12,7 +12,7 @@ import { Db, type Tx } from '../core/db.js';
 import { bad, conflict, notFound } from '../core/errors.js';
 import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
-import { cookieNames, SessionReader } from '../core/session.js';
+import { dropCookies, SessionReader } from '../core/session.js';
 import { Vault } from '../core/vault.js';
 import { AuthService } from './auth.js';
 import { first } from './common.js';
@@ -105,7 +105,7 @@ export class AccountController {
   @Api({ m: 'DELETE', path: '/v1/me/sessions/:id', access: 'user', summary: 'End a session on another device' })
   async dropSession(@C() ctx: Ctx, @In() i: any) { first(await this.db.s.one('select 1 from sessions where id = $1 and user_id = $2', [i.params.id, ctx.userId]), 'This session'); await this.sessions.revoke(i.params.id, 'ended by the owner'); return { ok: true }; }
   @Api({ m: 'POST', path: '/v1/me/sign-out-everywhere', access: 'user', summary: 'End every session', body: z.strictObject({ keep_this: z.boolean().default(false) }) })
-  async everywhere(@C() ctx: Ctx, @In() i: any, @Res() res: Response) { const n = await this.sessions.revokeAll(ctx.userId, 'signed out everywhere', i.body.keep_this ? ctx.sessionId : null); if (!i.body.keep_this) for (const c of Object.values(cookieNames('app'))) res.clearCookie(c, { path: '/' }); res.json({ ended: n }); }
+  async everywhere(@C() ctx: Ctx, @In() i: any, @Res() res: Response) { const n = await this.sessions.revokeAll(ctx.userId, 'signed out everywhere', i.body.keep_this ? ctx.sessionId : null); if (!i.body.keep_this) dropCookies(res, 'app'); res.json({ ended: n }); }
   @Api({ m: 'POST', path: '/v1/me/push-tokens', access: 'user', summary: 'Receive push messages on this device', body: z.strictObject({ platform: z.enum(['ios', 'android', 'web', 'macos', 'windows']), token: z.string().min(8).max(2000) }) })
   async push(@C() ctx: Ctx, @In() i: any) { await this.db.s.q('delete from push_tokens where token = $1', [i.body.token]); await this.db.s.insert('push_tokens', { user_id: ctx.userId, session_id: ctx.sessionId, ...i.body }); return { ok: true }; }
 

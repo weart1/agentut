@@ -1,7 +1,7 @@
 'use client';
 import { fmtDate } from '@agentut/shared';
 import { Button, cn, Load, Markdown, Panel, Select, slug, useApi } from '@agentut/ui';
-import Link from 'next/link';
+import { Link } from '@agentut/ui';
 import { useState } from 'react';
 
 /** Lines that were added or removed between two versions. */

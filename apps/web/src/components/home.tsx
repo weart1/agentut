@@ -1,7 +1,8 @@
 'use client';
 import { Button, ButtonLink, Chip, cn, Icon, Input, query, Select } from '@agentut/ui';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { Link } from '@agentut/ui';
+import { useRouter } from '@/lib/router';
+import { QuickSignIn } from './quick-sign-in';
 import { useEffect, useRef, useState } from 'react';
 import { keepApply } from '@/lib/apply';
 import { useMe } from '@/lib/me';
@@ -65,6 +66,6 @@ function Apply() {
   if (me) return <ButtonLink look="white" href={me.suppliers[0] ? `/supplier?s=${me.suppliers[0].id}` : '/supplier/new'}>{me.suppliers[0] ? 'Open my shop' : 'Start selling'}</ButtonLink>;
   return <form aria-label="Request to sell on Agentut" className="flex w-full flex-col gap-3 rounded-card bg-page p-4 text-ink sm:p-5" onSubmit={(e) => { e.preventDefault(); keepApply({ email: email.trim(), name: name.trim() }); router.push('/sign-up?next=/supplier/new'); }}>
     <div className="grid gap-3 sm:grid-cols-2"><Input label="Your name or studio" required minLength={2} maxLength={60} autoComplete="organization" value={name} onChange={(e) => setName(e.target.value)} /><Input label="Email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-    <Button type="submit">Send a request</Button><p className="text-xs text-muted">Free. Next we send a code to your email. <Link href="/sell" className="text-brand underline">How selling works</Link></p></form>;
+    <Button type="submit">Send a request</Button><QuickSignIn short next="/supplier/new" /><p className="text-xs text-muted">Free. Next we send a code to your email. With Google or GitHub you confirm that you are 18 or older and accept the <Link href="/legal/terms" className="text-brand underline">Terms</Link>. <Link href="/sell" className="text-brand underline">How selling works</Link></p></form>;
 }
 const Art = () => <div aria-hidden className="absolute inset-y-0 right-0 w-1/2 max-sm:hidden"><span className="absolute right-20 top-10 size-40 rounded-hero bg-page/15" /><span className="absolute bottom-8 right-48 size-24 rounded-full bg-page/20" /><span className="absolute right-32 top-20 flex w-64 flex-col gap-3 rounded-card bg-page p-4 text-ink shadow-pop"><span className="flex items-center gap-2 text-sm font-semibold"><Icon name="mail" size={18} className="text-brand" />Inbox Brief</span><span className="rounded-ctl bg-warning-bg p-3 text-xs text-warning">Send the reply to Ann? The text is ready.</span><span className="grid grid-cols-2 gap-2 text-center text-xs font-semibold"><span className="rounded-ctl bg-accent py-2 text-brand-dark">Decline</span><span className="rounded-ctl bg-accent py-2 text-brand-dark">Approve</span></span></span></div>;

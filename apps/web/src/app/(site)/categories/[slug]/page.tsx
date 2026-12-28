@@ -1,5 +1,5 @@
 import { Icon, Note } from '@agentut/ui';
-import Link from 'next/link';
+import { Link } from '@agentut/ui';
 import { notFound } from 'next/navigation';
 import { BundleCard, CompareProvider } from '@/components/agents';
 import { Catalog } from '@/components/catalog';

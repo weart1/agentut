@@ -14,7 +14,7 @@ import { base32, digits, sha256, signedBy, token, totpOk } from '../core/crypto.
 import { Db } from '../core/db.js';
 import { bad, forbidden, tooMany, unauthorized } from '../core/errors.js';
 import { Notify } from '../core/notify.js';
-import { cookieNames, cookieOptions, SessionReader, type Audience, type Device, type IssuedTokens } from '../core/session.js';
+import { cookieNames, cookieOptions, DEVICE, dropCookies, SessionReader, sharedHost, siteCookie, type Audience, type Device, type IssuedTokens } from '../core/session.js';
 import { Vault } from '../core/vault.js';
 import { randomBytes } from 'node:crypto';
 
@@ -27,7 +27,7 @@ type DeviceIn = z.infer<typeof device>;
 export class AuthService {
   constructor(private readonly db: Db, private readonly sessions: SessionReader, private readonly notify: Notify, private readonly vault: Vault, private readonly clock: Clock, private readonly audit: Audit) {}
 
-  readonly rp = () => { const u = new URL(config.WEB_URL); return { id: u.hostname, origins: [config.WEB_URL, config.ADMIN_URL, ...(config.ANDROID_PASSKEY_ORIGIN ? [config.ANDROID_PASSKEY_ORIGIN] : [])] }; };
+  readonly rp = () => { const u = new URL(config.WEB_URL); return { id: u.hostname, origins: [config.WEB_URL, ...(config.WORK_URL ? [config.WORK_URL] : []), config.ADMIN_URL, ...(config.ANDROID_PASSKEY_ORIGIN ? [config.ANDROID_PASSKEY_ORIGIN] : [])] }; };
 
   /** After five failures the pause is 15 minutes and doubles every time. */
   async throttle(key: string) {
@@ -95,7 +95,7 @@ export class AuthService {
   respond(res: Response, a: Audience, t: IssuedTokens, platform: string, extra: Record<string, unknown> = {}) {
     const n = cookieNames(a);
     // A browser never sees the tokens; native apps keep them in the system key store.
-    if (platform === 'web') { res.cookie(n.at, t.access, cookieOptions(t.accessTtl)); res.cookie(n.rt, t.refresh, cookieOptions(t.refreshTtl, '/')); return { ok: true, ...extra }; }
+    if (platform === 'web') { const o = a === 'app' ? siteCookie : cookieOptions; res.cookie(n.at, t.access, o(t.accessTtl)); res.cookie(n.rt, t.refresh, o(t.refreshTtl)); if (a === 'app' && sharedHost()) res.cookie(DEVICE, t.deviceId, o(t.refreshTtl)); return { ok: true, ...extra }; }
     return { ok: true, access_token: t.access, refresh_token: t.refresh, expires_in: t.accessTtl / 1000, ...extra };
   }
   async challenge(kind: string, value: string, userId: string | null, data: Record<string, unknown> = {}, life = 10 * MIN) { return (await this.db.s.insert('auth_challenges', { kind, value, user_id: userId ?? undefined, data, expires_at: this.clock.in(life) })).id as string; }
@@ -125,10 +125,12 @@ export class AuthService {
   }
 }
 
-interface Provider { authorize: string; token: string; jwks: string; issuer: string[]; id?: string; secret?: string; scope: string }
+interface Provider { authorize: string; token: string; jwks: string; api?: string; issuer: string[]; id?: string; secret?: string; scope: string }
 export const socialProviders: Record<string, Provider> = {
   google: { authorize: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', jwks: 'https://www.googleapis.com/oauth2/v3/certs', issuer: ['https://accounts.google.com', 'accounts.google.com'], id: config.GOOGLE_CLIENT_ID, secret: config.GOOGLE_CLIENT_SECRET, scope: 'openid email profile' },
   apple: { authorize: 'https://appleid.apple.com/auth/authorize', token: 'https://appleid.apple.com/auth/token', jwks: 'https://appleid.apple.com/auth/keys', issuer: ['https://appleid.apple.com'], id: config.APPLE_CLIENT_ID, secret: config.APPLE_CLIENT_SECRET, scope: 'openid email' },
+  /** GitHub gives no signed answer about the person, so its API is asked. */
+  github: { authorize: 'https://github.com/login/oauth/authorize', token: 'https://github.com/login/oauth/access_token', api: 'https://api.github.com', jwks: '', issuer: [], id: config.GITHUB_CLIENT_ID, secret: config.GITHUB_CLIENT_SECRET, scope: 'read:user user:email' },
 };
 
 @Controller()
@@ -136,7 +138,7 @@ export class AuthController {
   constructor(private readonly auth: AuthService, private readonly db: Db, private readonly sessions: SessionReader, private readonly notify: Notify, private readonly clock: Clock, private readonly audit: Audit, private readonly vault: Vault) {}
 
   @Api({ m: 'GET', path: '/v1/auth/methods', access: 'public', summary: 'Ways to sign in that are switched on' })
-  methods() { const p = socialProviders; return { passkey: true, email: true, google: !!p.google.id, apple: !!p.apple.id, sso: true, dev: config.DEV_LOGIN }; }
+  methods() { const p = socialProviders; return { passkey: true, email: true, google: !!p.google.id, apple: !!p.apple.id, github: !!p.github.id, sso: true, dev: config.DEV_LOGIN }; }
 
   @Api({ m: 'POST', path: '/v1/auth/email/start', access: 'public', limit: 20, summary: 'Send a sign-in code. The answer is the same for known and unknown addresses', body: z.object({ email, audience: aud }) })
   async start(@In() i: { body: { email: string; audience: Audience } }) {
@@ -208,13 +210,13 @@ export class AuthController {
   async refresh(@In() i: any, @Req() req: any, @Res() res: Response) {
     const a: Audience = i.body.audience; const n = cookieNames(a); const native = !!i.body.refresh_token; const raw = i.body.refresh_token ?? req.cookies?.[n.rt];
     if (!raw) throw unauthorized();
-    try { const t = await this.sessions.rotate(raw, i.body.device_id, a); res.json(this.auth.respond(res, a, t, native ? 'native' : 'web')); }
-    catch (e) { res.clearCookie(n.at, { path: '/' }); res.clearCookie(n.rt, { path: '/' }); throw e; }
+    try { const t = await this.sessions.rotate(raw, (!native && a === 'app' && sharedHost() && req.cookies?.[DEVICE]) || i.body.device_id, a); res.json(this.auth.respond(res, a, t, native ? 'native' : 'web')); }
+    catch (e) { dropCookies(res, a); throw e; }
   }
   @Api({ m: 'POST', path: '/v1/auth/logout', access: 'public', summary: 'Sign out on this device', body: z.object({ audience: aud }) })
   async logout(@C() ctx: Ctx | null, @In() i: any, @Res() res: Response) {
     if (ctx?.sessionId) await this.sessions.revoke(ctx.sessionId, 'signed_out');
-    const n = cookieNames(i.body.audience); res.clearCookie(n.at, { path: '/' }); res.clearCookie(n.rt, { path: '/' }); res.json({ ok: true });
+    dropCookies(res, i.body.audience); res.json({ ok: true });
   }
 
   @Api({ m: 'POST', path: '/v1/auth/device-key', access: 'user', summary: 'Keep the public key of this device. The private key stays behind Face ID, a fingerprint or a code', body: z.strictObject({ public_key: z.string().regex(/^[A-Za-z0-9+/_-]{43}=?$/, 'An Ed25519 key in base64') }) })
@@ -322,11 +324,11 @@ export class AuthController {
     await this.done(await this.db.s.one('select * from users where id = $1', [r.user_id]), 'app', i.body.device, req, res, true, { recovered: true });
   }
 
-  @Api({ m: 'GET', path: '/v1/auth/oauth/:provider/start', access: 'public', summary: 'Go to Google or Apple to sign in', query: z.object({ device_id: z.string().min(8).max(100), next: z.string().max(300).optional() }), hidden: true })
-  async oauthStart(@In() i: any, @Res() res: Response) {
+  @Api({ m: 'GET', path: '/v1/auth/oauth/:provider/start', access: 'public', summary: 'Go to Google, GitHub or Apple to sign in', query: z.object({ device_id: z.string().min(8).max(100), next: z.string().max(300).optional(), country: z.string().length(2).optional(), timezone: z.string().max(60).optional(), ref: z.string().max(60).optional() }), hidden: true })
+  async oauthStart(@In() i: any, @Req() req: Request, @Res() res: Response) {
     const p = socialProviders[i.params.provider];
-    if (!p?.id) throw bad('not_available', 'This way to sign in is not switched on');
-    const nonce = token(16); const id = await this.auth.challenge('oauth_login', nonce, null, { provider: i.params.provider, device_id: i.query.device_id, next: safeNext(i.query.next) });
+    if (!p) throw bad('not_available', 'There is no such way to sign in'); if (!p.id) { res.redirect(`${config.WEB_URL}/sign-in?error=${encodeURIComponent('This way to sign in is not connected yet. Use your email')}`); return; }
+    const nonce = token(16); const id = await this.auth.challenge('oauth_login', nonce, null, { provider: i.params.provider, device_id: i.query.device_id, next: safeNext(i.query.next), who: { country: i.query.country ?? ipCountry(req) ?? undefined, timezone: i.query.timezone, referrer: i.query.ref } });
     res.cookie('agt_oauth', id, { ...cookieOptions(10 * MIN), sameSite: i.params.provider === 'apple' ? 'none' : 'lax', secure: isProd || i.params.provider === 'apple' });
     const u = new URL(p.authorize);
     for (const [k, v] of Object.entries({ client_id: p.id, redirect_uri: `${config.WEB_URL}/api/v1/auth/oauth/${i.params.provider}/callback`, response_type: 'code', scope: p.scope, state: id, nonce, ...(i.params.provider === 'apple' ? { response_mode: 'form_post' } : {}) })) u.searchParams.set(k, v);
@@ -336,22 +338,28 @@ export class AuthController {
   oauthBack(@In() i: any, @Req() req: any, @Res() res: Response) { return this.oauthFinish(i.params.provider, i.query, req, res); }
   @Api({ m: 'POST', path: '/v1/auth/oauth/:provider/callback', access: 'public', summary: 'Return from Apple', hidden: true, body: z.record(z.string(), z.any()) })
   oauthPost(@In() i: any, @Req() req: any, @Res() res: Response) { return this.oauthFinish(i.params.provider, i.body, req, res); }
+  /** Only the main address that GitHub has confirmed counts: anyone can add a foreign one to a profile. */
+  private async github(api: string, token: string) {
+    const get = async (path: string) => { const r = await fetch(api + path, { headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'Agentut' }, signal: AbortSignal.timeout(15_000) }); if (!r.ok) throw new Error(`GitHub answered ${r.status}`); return r.json() as Promise<any>; };
+    const [u, list] = await Promise.all([get('/user'), get('/user/emails')]); const main = (list as any[]).find((x) => x.primary && x.verified); return { sub: u.id ? String(u.id) : undefined, name: u.name || u.login, email: main?.email, email_verified: !!main };
+  }
   private async oauthFinish(name: string, q: any, req: any, res: Response) {
     const p = socialProviders[name]; const fail = (m: string) => res.redirect(`${config.WEB_URL}/sign-in?error=${encodeURIComponent(m)}`);
     if (!p?.id || !q.state || q.state !== req.cookies?.agt_oauth) return fail('This sign-in has expired. Start again');
     if (q.error || !q.code) return fail('Sign-in was cancelled');
     try {
       const c = await this.auth.take('oauth_login', { id: q.state });
-      const r = await fetch(p.token, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code: q.code, client_id: p.id, client_secret: p.secret!, redirect_uri: `${config.WEB_URL}/api/v1/auth/oauth/${name}/callback` }) });
+      const r = await fetch(p.token, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, signal: AbortSignal.timeout(15_000), body: new URLSearchParams({ grant_type: 'authorization_code', code: q.code, client_id: p.id, client_secret: p.secret!, redirect_uri: `${config.WEB_URL}/api/v1/auth/oauth/${name}/callback` }) });
       const t = await r.json() as any;
-      const { payload } = await jwtVerify(t.id_token, createRemoteJWKSet(new URL(p.jwks)), { issuer: p.issuer, audience: p.id });
-      if (payload.nonce !== c.value || !payload.email || payload.email_verified === false || payload.email_verified === 'false') return fail('We couldn’t confirm your email');
+      const payload: Record<string, any> = p.api ? { nonce: c.value, ...(await this.github(p.api, t.access_token)) } : (await jwtVerify(t.id_token, createRemoteJWKSet(new URL(p.jwks)), { issuer: p.issuer, audience: p.id })).payload;
+      if (c.data.provider !== name || payload.nonce !== c.value || !payload.sub || !payload.email || payload.email_verified === false || payload.email_verified === 'false') return fail('We couldn’t confirm your email');
       const linked = await this.db.s.one('select u.* from identities i join users u on u.id = i.user_id where i.provider = $1 and i.subject = $2', [name, payload.sub]);
-      const user = linked ?? (await this.auth.findOrCreate(String(payload.email).toLowerCase(), { name: payload.name as string })).user;
+      const { user, created } = linked ? { user: linked, created: false } : await this.auth.findOrCreate(String(payload.email).toLowerCase(), { ...c.data.who, name: (payload.name as string) || undefined });
+      if (created) await this.db.s.insert('consents', { user_id: user.id, kind: 'terms_and_age', granted: true, version: '1.0', meta: { adult: true, by: name } }); // the sentence next to the button
       if (!linked) await this.db.s.insert('identities', { user_id: user.id, provider: name, subject: payload.sub, email: payload.email });
       const out = await this.auth.finish(user, 'app', { id: c.data.device_id, name: String(req.header('user-agent') ?? 'Browser').slice(0, 60), platform: 'web' }, req, false);
       if ('mfa' in out) return res.redirect(`${config.WEB_URL}/sign-in?ticket=${out.mfa}`);
-      this.auth.respond(res, 'app', out, 'web'); res.redirect(`${config.WEB_URL}${c.data.next ?? '/app'}`);
+      this.auth.respond(res, 'app', out, 'web'); const to = c.data.next ?? '/app'; res.redirect(`${config.WEB_URL}${created && !to.startsWith('/supplier/') ? `/onboarding?next=${encodeURIComponent(to)}` : to}`);
     } catch { fail('We couldn’t sign you in. Try again'); }
   }
 }

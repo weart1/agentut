@@ -1,7 +1,7 @@
 'use client';
 import { ASKS, CONNECTOR_MAP, CONNECTORS, fmtAgo, fmtDate, fmtDateTime, usd } from '@agentut/shared';
 import { A, api, Button, ButtonLink, Card, Chip, Dialog, Empty, Head, Icon, IconButton, Input, Load, Menu, Note, Section, Select, Status, Switch, Tag, TextArea, toBase64, useAct, useApi, useConfirm } from '@agentut/ui';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { useState } from 'react';
 import { ConnectDialog, ConnectResult, ServiceIcon } from './connect';
 import { changed, Rights, scopeIcon, SettingsFields, valuesOf } from './install-parts';

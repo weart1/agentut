@@ -16,6 +16,7 @@ x-server: &server
     INLINE_WORKER: "false"
     RUN_WORKERS: "2"
     WEB_URL: https://${DOMAIN}
+    WORK_URL: https://app.${DOMAIN}
     ADMIN_URL: https://console.${DOMAIN}
     STATUS_URL: https://status.${DOMAIN}
     API_URL: https://${DOMAIN}
@@ -95,7 +96,7 @@ services:
   web:
     <<: *small
     image: agentut/web:server
-    environment: { WS_ORIGIN: "wss://${DOMAIN}", WEB_URL: "https://${DOMAIN}", API_URL: "http://api.agentut.internal:4000" }
+    environment: { WS_ORIGIN: "wss://${DOMAIN}", WEB_URL: "https://${DOMAIN}", WORK_URL: "https://app.${DOMAIN}", API_URL: "http://api.agentut.internal:4000" }
     mem_limit: 384m
     depends_on: { api: { condition: service_healthy } }
 

@@ -1,6 +1,6 @@
 import { Markdown, slug as id } from '@agentut/ui';
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import { Link } from '@agentut/ui';
 import { notFound } from 'next/navigation';
 import api from '../../../../../../../docs/api/openapi.json';
 import { DOCS } from '@/content/docs';

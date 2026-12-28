@@ -1,8 +1,9 @@
 'use client';
 import { CATEGORIES, fmtDate, usd } from '@agentut/shared';
 import { api, Bones, Button, ButtonLink, Card, Chart, Chip, Cover, Empty, Facts, Head, Icon, Input, Load, Note, Radios, Section, Select, Stat, Stats, Status, Table, useAct, useApi } from '@agentut/ui';
-import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { Link } from '@agentut/ui';
+import { useSearchParams } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { useState } from 'react';
 import { FirstSteps } from './supplier-start';
 import { useSupplier } from './supplier-shell';

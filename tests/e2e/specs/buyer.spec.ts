@@ -54,3 +54,10 @@ test('a person buys Pro, changes the card and the period, cancels and changes th
   await p.getByRole('button', { name: 'Change plan' }).click(); const d = p.getByRole('dialog'); await d.getByLabel(/^Yearly/).check(); await d.getByRole('button', { name: 'See what changes' }).click(); await expect(d.getByText(/After that \$90\.00 every year/)).toBeVisible(); await d.getByRole('button', { name: 'Change plan' }).click(); await expect(d).toHaveCount(0); await expect(p.getByText(/^From .+: Pro, \$90\/yr$/)).toBeVisible();
   await p.getByRole('button', { name: 'Cancel', exact: true }).click(); await d.getByRole('button', { name: 'Cancel plan' }).click(); await expect(p.getByText(/then ends\. No more charges/)).toBeVisible(); await p.getByRole('button', { name: 'Keep plan' }).click(); await expect(p.getByText(/^Next charge/)).toBeVisible(); await p.context().close();
 });
+
+test('Google and GitHub open the sign-in with one press, and a way that is not connected says so (ACC-1)', async ({ page, context }) => {
+  await quiet(context); await page.route('**/api/v1/auth/methods', (r) => r.fulfill({ json: { passkey: true, email: true, google: false, github: true, apple: false, sso: true, dev: true } })); const asked = page.waitForRequest(/oauth\/github\/start/); await page.route(/oauth\/github\/start/, (r) => r.fulfill({ contentType: 'text/html', body: '<title>GitHub</title>' }));
+  await page.goto('/sign-up?next=/supplier/new'); const git = page.getByRole('button', { name: 'Continue with GitHub' }); await expect(git).toHaveCSS('background-color', 'rgb(22, 22, 20)'); await expect(page.getByRole('button', { name: 'Continue with Apple' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Continue with Google' }).click(); await expect(page.getByText('Sign-in with Google is not connected on this server yet')).toBeVisible(); await page.getByLabel('Country').selectOption('DE'); await git.click();
+  const u = new URL((await asked).url()); expect([u.searchParams.get('next'), u.searchParams.get('country')]).toEqual(['/supplier/new', 'DE']);
+});

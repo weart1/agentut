@@ -1,5 +1,5 @@
 import { Icon } from '@agentut/ui';
-import Link from 'next/link';
+import { Link } from '@agentut/ui';
 import { DOCS } from '@/content/docs';
 
 export const metadata = { title: 'Developer docs', description: 'How to build, test and sell an agent on Agentut: quick start, manifest, SDK, webhooks and API.' };

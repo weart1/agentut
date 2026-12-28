@@ -1,8 +1,8 @@
 'use client';
 import { asksOffPlatformPayment, CHAT_LIMITS, findSecret, fmtAgo, fmtDate, fmtDateTime, fmtDuration, usd } from '@agentut/shared';
 import { A, api, Avatar, Button, ButtonLink, Card, Chip, cn, Dialog, Empty, Fail, Head, Icon, IconButton, Input, Load, Menu, Money, newKey, Note, query, Radios, Select, Status, statusName, Tag, TextArea, toBase64, useAct, useApi, useConfirm, useList, useToast } from '@agentut/ui';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { Link } from '@agentut/ui';
+import { useRouter } from '@/lib/router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSWRConfig } from 'swr';
 import { useLive } from '@/lib/live';

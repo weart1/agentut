@@ -1,7 +1,8 @@
 'use client';
 import { priceLabel, usd } from '@agentut/shared';
 import { AgentCard, Button, ButtonLink, cn, Cover, Empty, Load, Rating, Risk, Switch, useApi } from '@agentut/ui';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { useState, type ReactNode } from 'react';
 
 const SERVICE: Record<string, string> = { mail: 'Email', calendar: 'Calendar', files: 'Files', chat: 'Messenger', crm: 'CRM', shop: 'Online store', helpdesk: 'Help desk', sheets: 'Spreadsheets', accounting: 'Accounting', payments: 'Payments', web: 'Web', social: 'Social networks' };

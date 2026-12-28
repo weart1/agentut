@@ -2,10 +2,11 @@
 import { COUNTRIES } from '@agentut/shared';
 import { A, api, Button, Check, deviceId, deviceInfo, Icon, Input, Note, Select, useAct, useApi } from '@agentut/ui';
 import { startAuthentication } from '@simplewebauthn/browser';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { useEffect, useRef, useState } from 'react';
 import { readApply } from '@/lib/apply';
 import { safeNext } from '@/lib/me';
+import { goBy, isWay, Or, QuickSignIn } from './quick-sign-in';
 
 const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return 'America/New_York'; } };
 /** B-14. The page says the same for a known and an unknown address. */
@@ -19,22 +20,22 @@ export function SignIn({ next, ticket: given, error: from, fresh, referrer, emai
   const verify = () => act('verify', async () => enter(await api.post('/v1/auth/email/verify', { email, code: code.replace(/\D/g, ''), device: deviceInfo(), country, timezone: zone(), adult, ...(referrer ? { referrer } : {}) })), { quiet: true });
   const mfa = () => act('mfa', async () => enter(await api.post('/v1/auth/mfa', { ticket, code: code.trim() })), { quiet: true });
   const key = () => act('key', async () => { const o = await api.post('/v1/auth/passkey/options'); let response; try { response = await startAuthentication({ optionsJSON: o.options }); } catch { throw new Error('The passkey was not used. Try again or sign in with email'); } enter(await api.post('/v1/auth/passkey/verify', { id: o.id, response, device: deviceInfo() })); }, { quiet: true });
-  const go = (p: string) => location.assign(`/api/v1/auth/oauth/${p}/start?device_id=${deviceId()}&next=${encodeURIComponent(to)}`); const back = () => { setStep('email'); setError(null); setCode(''); }; const m = methods.data;
+  const who = fresh ? { country, referrer } : undefined; const back = () => { setStep('email'); setError(null); setCode(''); }; const m = methods.data;
   useEffect(() => { const a = fresh && !known && readApply().email; if (a) setEmail(a); }, [fresh, known]);
-  const started = useRef(false); useEffect(() => { if (started.current || from || !m || (by !== 'apple' && by !== 'google') || !m[by]) return; started.current = true; go(by); }, [m, by, from]); // eslint-disable-line react-hooks/exhaustive-deps
+  const started = useRef(false); useEffect(() => { if (started.current || from || !m || !isWay(by) || !m[by]) return; started.current = true; goBy(by, to); }, [m, by, from]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-5">
       <h1 className="text-title font-bold">{step === 'code' ? 'Check your email' : step === 'mfa' ? 'Second step' : step === 'sso' ? 'Sign in with your company' : fresh ? 'Create an account' : 'Sign in'}</h1>
       {from && step !== 'mfa' && <Note tone="danger">{from}</Note>}
       {step === 'email' && <>
-        {(m?.apple || m?.google) && <div className="flex flex-col gap-3">{m.apple && <Button look="quiet" onClick={() => go('apple')}>Continue with Apple</Button>}{m.google && <Button look="quiet" onClick={() => go('google')}>Continue with Google</Button>}</div>}
+        <QuickSignIn next={to} who={who} />{(m?.google || m?.github || m?.apple || m?.dev) && <Or />}
         <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
           <Input label="Email" type="email" required autoComplete="email webauthn" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} error={busy ? null : error?.fields.email ?? (error && error.code !== 'app' ? error.message : null)} />
           {fresh && <><Select label="Country" value={country} onChange={(e) => setCountry(e.target.value)} options={COUNTRIES.map((c) => ({ value: c.code, label: c.name }))} help="It decides where your data is stored and which tax you pay." /><Check required checked={adult} onChange={(e) => setAdult(e.target.checked)} label="I am 18 or older" /></>}
           <Button type="submit" busy={busy === 'send'}>Continue with email</Button></form>
         <Button look="quiet" icon="key" onClick={key} busy={busy === 'key'}>Use a passkey</Button>{error?.code === 'app' && <p role="alert" className="text-sm text-danger">{error.message}</p>}
         <div className="flex flex-wrap justify-between gap-x-4 text-sm"><button type="button" className="min-h-11 text-brand" onClick={() => { setStep('sso'); setError(null); }}>Company sign-in (SSO)</button><A className="flex min-h-11 items-center" href="/recovery">I can’t sign in</A></div>
-        <p className="text-xs text-muted">By continuing you accept the <A href="/legal/terms">Terms of service</A> and the <A href="/legal/privacy">Privacy policy</A>. {fresh ? <>Have an account? <A href={`/sign-in${next ? `?next=${encodeURIComponent(next)}` : ''}`}>Sign in</A></> : <>New here? <A href={`/sign-up${next ? `?next=${encodeURIComponent(next)}` : ''}`}>Create an account</A></>}</p></>}
+        <p className="text-xs text-muted">By continuing you confirm that you are 18 or older and accept the <A href="/legal/terms">Terms of service</A> and the <A href="/legal/privacy">Privacy policy</A>. {fresh ? <>Have an account? <A href={`/sign-in${next ? `?next=${encodeURIComponent(next)}` : ''}`}>Sign in</A></> : <>New here? <A href={`/sign-up${next ? `?next=${encodeURIComponent(next)}` : ''}`}>Create an account</A></>}</p></>}
       {step === 'code' && <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void verify(); }}>
         <p className="text-sm text-muted">If the address is right, a code is on its way to <b className="text-ink">{email}</b>. It works for 10 minutes.</p>
         <Input label="Code from the email" inputMode="numeric" autoComplete="one-time-code" autoFocus required maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className="num text-block tracking-widest" error={error?.message} help={dev ? `Development code: ${dev}` : undefined} />

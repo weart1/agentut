@@ -16,7 +16,7 @@ import { ApiError, bad, conflict, forbidden, notFound, tooMany } from '../core/e
 import { Jobs } from '../core/jobs.js';
 import { Notify } from '../core/notify.js';
 import { assertPublicUrl } from '../core/safe-fetch.js';
-import { cookieOptions } from '../core/session.js';
+import { sharedHost, siteCookie } from '../core/session.js';
 import { Vault } from '../core/vault.js';
 import { first, killReason, orgRight } from './common.js';
 import { ServiceError, basic, Connectors, OAUTH, scopesOf, type Secret } from './connectors.js';
@@ -329,7 +329,7 @@ export class ConnectionsController {
     if (c.auth === 'oauth2' && !(c.form && !OAUTH[c.id].client().id)) {
       const d = OAUTH[c.id]; const cl = d.client(); if (!cl.id) throw conflict('not_configured', `${c.name} is not set up on this server yet. Use the practice workspace to try the agent`); const verifier = token(48); const nonce = token(16); const state = token(24); const back = `${config.WEB_URL}/api/v1/connections/${c.id}/callback`;
       const sec = await this.vault.put(this.owner(ctx, b.org_id), 'oauth_state', JSON.stringify({ verifier, scopes, next: b.next, org: b.org_id ?? null, user: ctx.userId, replace: b.replace ?? null })); await this.db.s.q("insert into short_state (key, value) values ($1,$2)", [`oauth:${sha256(state)}`, JSON.stringify({ secret: sec, at: this.clock.ms() })]);
-      res.cookie('agt_connect', nonce, cookieOptions(10 * MIN)); const want = [...new Set([...d.base, ...scopes.flatMap((s: string) => d.scopes[s] ?? [])])]; const u = new URL(d.authorize);
+      res.cookie('agt_connect', nonce, siteCookie(10 * MIN)); const want = [...new Set([...d.base, ...scopes.flatMap((s: string) => d.scopes[s] ?? [])])]; const u = new URL(d.authorize);
       for (const [k, v] of Object.entries({ client_id: cl.id, redirect_uri: back, response_type: 'code', scope: want.join(c.id === 'slack' ? ',' : ' '), state, code_challenge: Buffer.from(sha256(verifier), 'hex').toString('base64url'), code_challenge_method: 'S256', ...d.extra })) u.searchParams.set(k, String(v)); return { redirect: u.toString() };
     }
     let secret: Secret = {}; let account = c.name;
@@ -374,7 +374,7 @@ export class ConnectionsController {
   async back(@C() ctx: Ctx, @In() i: any, @Req() req: Request, @Res() res: Response) {
     const name = i.params.provider; const d = OAUTH[name]; const go = (p: string, q: Record<string, string>) => res.redirect(`${config.WEB_URL}${p}${p.includes('?') ? '&' : '?'}${new URLSearchParams(q)}`);
     const row = i.query.state ? await this.db.s.one('delete from short_state where key = $1 returning value', [`oauth:${sha256(String(i.query.state))}`]) : null; if (!d || !row || !req.cookies?.agt_connect || this.clock.ms() - row.value.at > 10 * MIN) return go('/connections', { error: 'expired' });
-    const st = JSON.parse(await this.vault.get(row.value.secret)); await this.vault.remove(row.value.secret); res.clearCookie('agt_connect'); if (st.user !== ctx.userId) return go('/connections', { error: 'expired' }); if (i.query.error || !i.query.code) return go(st.next, { error: 'cancelled', provider: name });
+    const st = JSON.parse(await this.vault.get(row.value.secret)); await this.vault.remove(row.value.secret); res.clearCookie('agt_connect', { path: '/', ...(sharedHost() ? { domain: sharedHost()! } : {}) }); if (st.user !== ctx.userId) return go('/connections', { error: 'expired' }); if (i.query.error || !i.query.code) return go(st.next, { error: 'cancelled', provider: name });
     try {
       const cl = d.client(); const r = await this.connectors.http(d.token, { method: 'POST', hosts: [new URL(d.token).hostname], headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code: String(i.query.code), redirect_uri: `${config.WEB_URL}/api/v1/connections/${name}/callback`, client_id: cl.id!, client_secret: cl.secret ?? '', code_verifier: st.verifier }).toString() });
       if (!r.access_token) throw new Error('no token'); const got = String(r.scope ?? '').split(/[\s,]+/).filter(Boolean).map((s) => s.toLowerCase()); const ok = (st.scopes as string[]).filter((s) => !got.length || (d.scopes[s] ?? []).every((x) => got.some((g) => g === x.toLowerCase() || g.endsWith(`/${x.toLowerCase()}`)))); const missing = (st.scopes as string[]).filter((s) => !ok.includes(s));

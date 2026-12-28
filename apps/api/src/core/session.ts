@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { jwtVerify, SignJWT } from 'jose';
 import { randomUUID } from 'node:crypto';
 import { SUPPLIER_MATRIX, type Region, type StaffRole } from '@agentut/shared';
@@ -20,9 +20,17 @@ export const SESSION_RULES = {
   staff: { access: access(5), idle: 30 * MIN, total: 12 * HOUR },
 };
 export interface Device { id: string; name: string; platform: string; ip: string; country?: string | null }
-export interface IssuedTokens { access: string; refresh: string; accessTtl: number; refreshTtl: number; sessionId: string }
-export const cookieNames = (a: Audience) => (a === 'staff' ? { at: 'agt_staff_at', rt: 'agt_staff_rt' } : { at: 'agt_at', rt: 'agt_rt' });
+export interface IssuedTokens { access: string; refresh: string; accessTtl: number; refreshTtl: number; sessionId: string; deviceId: string }
+/** The host that the site and the workspace share, when the workspace has an address of its own. */
+export const sharedHost = () => { if (!config.WORK_URL) return null; const site = new URL(config.WEB_URL).hostname; if (!new URL(config.WORK_URL).hostname.endsWith(`.${site}`)) throw new Error('WORK_URL must be a subdomain of WEB_URL'); return site; };
+// Shared cookies have names of their own: a browser would send an old one of the same name next to the new one.
+export const cookieNames = (a: Audience) => (a === 'staff' ? { at: 'agt_staff_at', rt: 'agt_staff_rt' } : sharedHost() ? { at: 'agt_all_at', rt: 'agt_all_rt' } : { at: 'agt_at', rt: 'agt_rt' });
+/** The browser keeps an own number of the device for every host, so with two hosts the number travels here. */
+export const DEVICE = 'agt_all_device';
 export const cookieOptions = (maxAge: number, path = '/') => ({ httpOnly: true, secure: isProd, sameSite: 'lax' as const, path, maxAge });
+/** Cookies of a person. With two hosts both of them read these; cookies of the staff never leave the console. */
+export const siteCookie = (maxAge: number) => { const domain = sharedHost(); return { ...cookieOptions(maxAge), ...(domain ? { domain, secure: isProd || config.WEB_URL.startsWith('https:') } : {}) }; };
+export function dropCookies(res: Response, a: Audience) { const n = cookieNames(a); const domain = a === 'app' ? sharedHost() : null; for (const c of [n.at, n.rt]) res.clearCookie(c, { path: '/', ...(domain ? { domain } : {}) }); }
 
 @Injectable()
 export class SessionReader {
@@ -41,26 +49,27 @@ export class SessionReader {
   async issue(userId: string, aud: Audience, d: Device): Promise<IssuedTokens> {
     const r = await this.rules(userId, aud); const refresh = token(48); const now = this.clock.ms();
     const s = await this.db.s.insert('sessions', { user_id: userId, audience: aud, refresh_hash: sha256(refresh), device_id: d.id, device_name: d.name.slice(0, 100), platform: d.platform, ip: d.ip, country: d.country, reauth_at: new Date(now), idle_expires_at: new Date(now + r.idle), expires_at: new Date(now + r.total) });
-    return { access: await this.access(userId, s.id, aud, r.access), refresh, accessTtl: r.access, refreshTtl: r.idle, sessionId: s.id };
+    return { access: await this.access(userId, s.id, aud, r.access), refresh, accessTtl: r.access, refreshTtl: r.idle, sessionId: s.id, deviceId: s.device_id };
   }
   /** The refresh token works once. If an old one shows up, someone copied it: the whole chain is closed. */
-  async rotate(refresh: string, deviceId: string, aud: Audience): Promise<IssuedTokens> {
+  async rotate(refresh: string, deviceId: string, aud: Audience, retry = true): Promise<IssuedTokens> {
     const hash = sha256(refresh);
-    const s = await this.db.s.one('select * from sessions where refresh_hash = $1 or $1 = any(prev_hashes)', [hash]);
+    const s = await this.db.s.one('select * from sessions where refresh_hash = $1 or twin_hash = $1 or $1 = any(prev_hashes)', [hash]); const current = s?.refresh_hash === hash || s?.twin_hash === hash;
     if (!s || s.audience !== aud || s.revoked_at) throw unauthorized('Your session has ended. Sign in again');
     // The answer with the new token could be lost on the way. The same device may ask once more within 30 seconds, and only with the last token.
-    const again = s.refresh_hash !== hash && s.prev_hashes[0] === hash && s.device_id === deviceId && s.rotated_at && this.clock.ms() - s.rotated_at.getTime() < 30_000;
-    if ((s.refresh_hash !== hash && !again) || s.device_id !== deviceId) {
-      await this.revoke(s.id, s.refresh_hash !== hash ? 'refresh_reused' : 'device_changed');
+    const again = !current && s.prev_hashes[0] === hash && s.device_id === deviceId && s.rotated_at && this.clock.ms() - s.rotated_at.getTime() < 30_000;
+    if ((!current && !again) || s.device_id !== deviceId) {
+      await this.revoke(s.id, !current ? 'refresh_reused' : 'device_changed');
       await this.db.s.insert('security_events', { kind: 'refresh_reused', severity: 'high', user_id: s.user_id, details: { session: s.id }, action_taken: 'session closed' }, '');
       throw unauthorized('Your session has ended. Sign in again');
     }
     const now = this.clock.now();
     if (s.idle_expires_at < now || s.expires_at < now) { await this.revoke(s.id, 'expired'); throw unauthorized('Your session has ended. Sign in again'); }
     const r = await this.rules(s.user_id, aud); const next = token(48);
-    const n = await this.db.s.exec('update sessions set refresh_hash = $2, prev_hashes = (array_prepend(refresh_hash, prev_hashes))[1:50], rotated_at = case when $5 then rotated_at else app_now() end, idle_expires_at = least(expires_at, $3), last_seen_at = app_now() where id = $1 and refresh_hash = $4 and revoked_at is null', [s.id, sha256(next), new Date(now.getTime() + r.idle), s.refresh_hash, !!again]);
-    if (!n) throw unauthorized('Your session has ended. Sign in again');
-    return { access: await this.access(s.user_id, s.id, aud, r.access), refresh: next, accessTtl: r.access, refreshTtl: r.idle, sessionId: s.id };
+    const n = await this.db.s.exec('update sessions set refresh_hash = $2, twin_hash = case when $5 then refresh_hash end, prev_hashes = (case when $5 then prev_hashes || array_remove(array[twin_hash], null) else array_remove(array[$6, refresh_hash, twin_hash], null) || prev_hashes end)[1:50], rotated_at = case when $5 then rotated_at else app_now() end, idle_expires_at = least(expires_at, $3), last_seen_at = app_now() where id = $1 and refresh_hash = $4 and revoked_at is null', [s.id, sha256(next), new Date(now.getTime() + r.idle), s.refresh_hash, !!again, hash]);
+    // The site and the workspace can ask in the same moment. The second one asks again by the rule above.
+    if (!n) { if (retry) return this.rotate(refresh, deviceId, aud, false); throw unauthorized('Your session has ended. Sign in again'); }
+    return { access: await this.access(s.user_id, s.id, aud, r.access), refresh: next, accessTtl: r.access, refreshTtl: r.idle, sessionId: s.id, deviceId: s.device_id };
   }
   async revoke(id: string, reason: string) { await this.db.s.q('update sessions set revoked_at = app_now(), revoke_reason = $2 where id = $1 and revoked_at is null', [id, reason]); await this.db.s.q('delete from push_tokens where session_id = $1', [id]); }
   async revokeAll(userId: string, reason: string, except?: string | null) {

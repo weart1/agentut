@@ -1,7 +1,8 @@
 'use client';
 import { CATEGORIES, REVIEW_DAYS, SCOPE_MAP, SCOPES } from '@agentut/shared';
 import { A, api, Button, ButtonLink, Card, Check, cn, Facts, Head, Icon, IconButton, Input, Load, Note, Radios, Risk, Section, Select, Tag, TextArea, toBase64, useAct, useApi, useConfirm, useToast, type Fail } from '@agentut/ui';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { TestSet, TryIt } from './lab';
 import { FORMATS } from './supplier-home';

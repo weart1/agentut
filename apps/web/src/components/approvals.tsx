@@ -1,8 +1,8 @@
 'use client';
 import { fmtDateTime, usd } from '@agentut/shared';
 import { api, Avatar, Button, Card, Chip, cn, Cover, Empty, Head, Icon, Input, Load, More, Note, Status, TextArea, useAct, useList, useApi } from '@agentut/ui';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { Link } from '@agentut/ui';
+import { useRouter } from '@/lib/router';
 import { useEffect, useState } from 'react';
 import { useLive } from '@/lib/live';
 

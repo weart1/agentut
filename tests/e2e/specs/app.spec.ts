@@ -24,7 +24,7 @@ const clean = async (p: Page) => { const r = await new AxeBuilder({ page: p }).w
 
 test('the catalog is open without an account, and the app asks for nothing at the first start (P-01)', async ({ page: p }) => {
   await p.goto('/'); for (const t of ['Agents do the task', 'You control access', 'Stop anytime']) { await expect(p.getByRole('heading', { name: t })).toBeVisible(); await p.getByRole('button', { name: /^(Continue|Get started)$/ }).click(); }
-  await expect(p.getByRole('heading', { name: 'Sign in to Agentut' })).toBeVisible(); await p.goto('/explore');  await expect(p.getByRole('heading', { name: 'Hand off the routine.' })).toBeVisible(); await p.getByRole('textbox').first().fill('plan my day'); await p.keyboard.press('Enter'); await p.getByRole('link', { name: /Daybreak/ }).or(p.getByRole('button', { name: /Daybreak/ })).first().click(); await expect(p.getByText('What it can do and what it can’t')).toBeVisible(); await expect(p.getByText('Agentut needs access')).toHaveCount(0);
+  await expect(p.getByRole('heading', { name: 'Sign in to Agentut' })).toBeVisible(); await p.goto('/explore');  await expect(p.getByRole('heading', { name: 'Picks of our editors' })).toBeVisible(); await p.getByRole('textbox').first().fill('plan my day'); await p.keyboard.press('Enter'); await p.getByRole('link', { name: /Daybreak/ }).or(p.getByRole('button', { name: /Daybreak/ })).first().click(); await expect(p.getByText('What it can do and what it can’t')).toBeVisible(); await expect(p.getByText('Agentut needs access')).toHaveCount(0);
 });
 
 test('a trial starts in the app and the agent gives the first result (P-02)', async ({ browser }) => {

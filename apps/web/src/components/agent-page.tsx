@@ -1,7 +1,7 @@
 'use client';
 import { ASKS, buyLabel, fmtDate, fmtDuration, priceLabel, usd } from '@agentut/shared';
 import { A, Access, AgentCard, api, Avatar, Button, ButtonLink, Chip, cn, Cover, Facts, Icon, Markdown, More, Note, Price, Rating, Risk, Stars, TabPanel, Tabs, Tag, TextArea, useAct, useList, useToast } from '@agentut/ui';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { useEffect, useState } from 'react';
 import { signInUrl, useMe } from '@/lib/me';
 import { AgentGrid, useCompare, useSaved } from './agents';

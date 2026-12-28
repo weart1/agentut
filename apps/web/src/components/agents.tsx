@@ -1,7 +1,7 @@
 'use client';
 import { AgentCard, api, Button, ButtonLink, CardBones, cn, Dialog, Empty, ErrorBox, Icon, Input, Money, More, Select, TextArea, useAct, useApi, useList, type CardAgent } from '@agentut/ui';
 import { usd } from '@agentut/shared';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { signInUrl, useMe } from '@/lib/me';
 

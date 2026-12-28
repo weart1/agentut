@@ -1,7 +1,7 @@
 'use client';
 import { fmtDate, fmtDuration } from '@agentut/shared';
 import { api, Avatar, Button, Facts, Icon, Markdown, Note, Stars, Stat, Stats, Tag, useAct } from '@agentut/ui';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { useState } from 'react';
 import { signInUrl, useMe } from '@/lib/me';
 import { AgentGrid } from './agents';

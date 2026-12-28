@@ -1,8 +1,9 @@
 'use client';
 import { fmtDate, fmtDateTime, fmtDuration, usd } from '@agentut/shared';
 import { api, Button, ButtonLink, Card, cn, Cover, Dialog, Empty, Facts, Head, Input, Load, Menu, Meter, Note, Risk, Section, Select, Stat, Stats, Status, Tabs, TabPanel, Tag, TextArea, useAct, useApi, useConfirm } from '@agentut/ui';
-import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { Link } from '@agentut/ui';
+import { useSearchParams } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { useState } from 'react';
 import { appealHref } from './appeal';
 import { useSupplier } from './supplier-shell';

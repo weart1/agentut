@@ -30,7 +30,8 @@
 	header_up X-Forwarded-Proto https
 }
 
-http://{$DOMAIN}:8080 {
+# The workspace is the same program at its own address; it sends other pages back to the site itself.
+http://{$DOMAIN}:8080, http://app.{$DOMAIN}:8080 {
 	route {
 		import gate
 		@api path /v1/* /scim/*

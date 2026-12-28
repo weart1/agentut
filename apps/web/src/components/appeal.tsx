@@ -1,7 +1,7 @@
 'use client';
 import { fmtDate } from '@agentut/shared';
 import { api, Button, Card, Empty, Facts, Head, Load, Note, Status, TextArea, useAct, useApi, ButtonLink } from '@agentut/ui';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { useState } from 'react';
 
 export const appealHref = (about: 'review' | 'agent' | 'supplier' | 'content', id: string) => `/support/appeal?about=${about}&id=${id}`;

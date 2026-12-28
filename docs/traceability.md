@@ -165,7 +165,7 @@
 
 | Код | Требование | Код на сервере | Проверка |
 |---|---|---|---|
-| ACC-1 | Passkey, почта, Google, Apple | `auth.ts` | `ways-in.test.ts` |
+| ACC-1 | Passkey, почта, Google, GitHub, Apple | `auth.ts` | `ways-in.test.ts` |
 | ACC-2 | Один аккаунт для всех ролей | `account.ts` | `requirements.test.ts` |
 | ACC-3 | Устройства и удалённый выход | `account.ts` | `ways-in.test.ts` |
 | ACC-4 | Восстановление с задержкой | `auth.ts` | `ways-in.test.ts` |

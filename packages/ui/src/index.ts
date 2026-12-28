@@ -6,3 +6,4 @@ export * from './icon';
 export * from './markdown';
 export * from './market';
 export * from './overlay';
+export * from './link';

@@ -1,7 +1,7 @@
 'use client';
 import { COUNTRIES, fmtAgo, fmtDate, orgLevel, ORG_ROLE_NAMES, US_STATES, usd, type OrgLevel, type OrgRight } from '@agentut/shared';
 import { A, api, Avatar, Bars, Button, ButtonLink, Card, Chip, Dialog, Empty, Head, Icon, Input, Load, Menu, Meter, Note, Section, Select, Stat, Stats, useAct, useApi } from '@agentut/ui';
-import Link from 'next/link';
+import { Link } from '@agentut/ui';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { createContext, Suspense, useContext, useEffect, useState, type ReactNode } from 'react';
 import { NeedMe, useMe, type Me } from '@/lib/me';

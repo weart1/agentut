@@ -1,6 +1,7 @@
 'use client';
 import { api, Button, deviceInfo, ButtonLink, Fail, Icon, Input, Note, useAct, useApi } from '@agentut/ui';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { useEffect, useState } from 'react';
 
 const SYSTEM: Record<string, string> = { ios: 'iPhone or iPad', android: 'Android phone', macos: 'Mac', windows: 'Windows computer' };

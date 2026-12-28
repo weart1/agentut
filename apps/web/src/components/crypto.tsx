@@ -1,7 +1,7 @@
 'use client';
 import { usd } from '@agentut/shared';
 import { Button, ButtonLink, Card, Copy, Facts, Head, Icon, Load, Note, useApi } from '@agentut/ui';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { useEffect, useState } from 'react';
 
 /** Payment in a dollar stablecoin: one address, one exact sum, 15 minutes. */

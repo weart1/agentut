@@ -6,6 +6,8 @@ const schema = z.object({
   PORT: z.coerce.number().default(4000),
   ADMIN_PORT: z.coerce.number().default(4001),
   WEB_URL: z.string().url().default('http://localhost:3000'),
+  /** The workspace at an address of its own, a subdomain of the site. Empty: it stays on the site, under /work. */
+  WORK_URL: z.union([z.literal(''), z.url()]).default(''),
   ANDROID_PASSKEY_ORIGIN: z.string().default(''), // android:apk-key-hash:… of the signing key of the app
   ADMIN_URL: z.string().url().default('http://localhost:3003'),
   STATUS_URL: z.string().url().default('http://localhost:3002'),

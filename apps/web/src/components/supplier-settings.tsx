@@ -1,7 +1,7 @@
 'use client';
 import { PLAN_MAP, usd } from '@agentut/shared';
 import { A, api, Button, ButtonLink, Card, Head, Icon, Input, Load, Note, Section, Tabs, TabPanel, TextArea, useAct, useApi } from '@agentut/ui';
-import Link from 'next/link';
+import { Link } from '@agentut/ui';
 import { useEffect, useState } from 'react';
 import { useMe } from '@/lib/me';
 import { Messages, Project, Projects } from './chat';

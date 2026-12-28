@@ -1,6 +1,6 @@
 import { fmtDate } from '@agentut/shared';
 import { ErrorBox, Icon } from '@agentut/ui';
-import Link from 'next/link';
+import { Link } from '@agentut/ui';
 import { load } from '@/lib/server';
 
 export const metadata = { title: 'Documents' };

@@ -1,6 +1,7 @@
 'use client';
 import { cn, Cover, Icon, query, useApi } from '@agentut/ui';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { useEffect, useId, useRef, useState } from 'react';
 
 const RECENT = 'agt_recent';

@@ -2,6 +2,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch as NativeSwitch, Text, TextInput, View, type StyleProp, type TextInputProps, type TextProps, type ViewStyle } from 'react-native';
+import { SvgXml } from 'react-native-svg';
+import { LOGOS } from './logos';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Fail } from '../lib/client';
 import { Icon } from './icon';
@@ -20,13 +22,13 @@ export function Screen({ title, back, right, children, foot, refresh, plain, top
     {foot && <View style={[s.foot, { paddingBottom: Math.max(pad.bottom, 12) }]}>{foot}</View>}
   </KeyboardAvoidingView></SafeAreaView>;
 }
-type Look = 'main' | 'buy' | 'soft' | 'quiet' | 'danger' | 'text';
-const LOOK: Record<Look, [bg: string, fg: string, line?: string]> = { main: [C.brand, C.page], buy: [C.brand, C.page], soft: [C.accent, C.brandDark], quiet: [C.page, C.ink, C.control], danger: [C.page, C.danger, C.danger], text: ['transparent', C.brand] };
-export function Button({ title, onPress, look = 'main', icon, busy, disabled, wide, small, hint, style }: { title: string; onPress?: () => unknown; look?: Look; icon?: string; busy?: boolean; disabled?: boolean; wide?: boolean; small?: boolean; hint?: string; style?: StyleProp<ViewStyle> }) {
+type Look = 'main' | 'buy' | 'soft' | 'quiet' | 'danger' | 'text' | 'github';
+const LOOK: Record<Look, [bg: string, fg: string, line?: string]> = { main: [C.brand, C.page], buy: [C.brand, C.page], soft: [C.accent, C.brandDark], quiet: [C.page, C.ink, C.control], danger: [C.page, C.danger, C.danger], text: ['transparent', C.brand], github: [C.github, C.page] };
+export function Button({ title, onPress, look = 'main', icon, logo, busy, disabled, wide, small, hint, style }: { title: string; onPress?: () => unknown; look?: Look; icon?: string; logo?: keyof typeof LOGOS; busy?: boolean; disabled?: boolean; wide?: boolean; small?: boolean; hint?: string; style?: StyleProp<ViewStyle> }) {
   const [bg, fg, line] = LOOK[look]; const off = disabled || busy;
   return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityHint={hint} aria-disabled={!!off} aria-busy={!!busy} disabled={off} onPress={() => void onPress?.()} style={({ pressed }) => [s.btn, { minHeight: small ? TOUCH : 52, paddingHorizontal: small ? 16 : 20, backgroundColor: look === 'buy' ? 'transparent' : bg, borderWidth: line ? 1 : 0, borderColor: line, opacity: disabled ? 0.5 : pressed ? 0.8 : 1 }, wide && { alignSelf: 'stretch' }, look === 'text' && { paddingHorizontal: 4 }, style]}>
     {look === 'buy' && <LinearGradient colors={BUY} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={[StyleSheet.absoluteFill, { borderRadius: R.ctl }]} />}
-    {busy ? <ActivityIndicator color={fg} /> : icon ? <Icon name={icon} size={20} color={fg} /> : null}<Text style={[TYPE.strong, { color: fg, flexShrink: 1, textAlign: 'center' }]}>{title}</Text></Pressable>;
+    {busy ? <ActivityIndicator color={fg} /> : logo ? <SvgXml xml={LOGOS[logo]} width={20} height={20} /> : icon ? <Icon name={icon} size={20} color={fg} /> : null}<Text style={[TYPE.strong, { color: fg, flexShrink: 1, textAlign: 'center' }]}>{title}</Text></Pressable>;
 }
 export const IconButton = ({ icon, label, onPress, color = C.ink, disabled }: { icon: string; label: string; onPress: () => unknown; color?: string; disabled?: boolean }) => <Pressable accessibilityRole="button" accessibilityLabel={label} aria-disabled={disabled} disabled={disabled} onPress={() => void onPress()} style={({ pressed }) => [s.icon, { opacity: disabled ? 0.4 : pressed ? 0.6 : 1 }]}><Icon name={icon} color={color} /></Pressable>;
 export function Card({ children, onPress, label, tone = 'page', style }: { children: ReactNode; onPress?: () => unknown; label?: string; tone?: Color; style?: StyleProp<ViewStyle> }) { const box = [s.card, { backgroundColor: C[tone], borderWidth: tone === 'page' ? 1 : 0 }, style]; return onPress ? <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => void onPress()} style={({ pressed }) => [box, pressed && { opacity: 0.85 }]}>{children}</Pressable> : <View style={box}>{children}</View>; }

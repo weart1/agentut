@@ -1,7 +1,7 @@
 'use client';
 import { fmtAgo, fmtDate } from '@agentut/shared';
 import { api, Button, Copy, Dialog, Icon, IconButton, Input, Load, Menu, Note, Section, Select, Switch, useAct, useApi, useConfirm } from '@agentut/ui';
-import Link from 'next/link';
+import { Link } from '@agentut/ui';
 import { useState } from 'react';
 import { ConnectDialog, ServiceIcon } from './connect';
 

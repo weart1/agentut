@@ -1,8 +1,8 @@
 'use client';
 import { fmtDate, fmtDateTime, priceLabel, usd } from '@agentut/shared';
 import { A, Amount, api, Button, ButtonLink, Card, Chip, Cover, Dialog, Empty, Facts, Head, Icon, Load, Meter, Money, More, Note, Radios, Section, Select, Stat, Stats, Status, statusName, Table, TextArea, useAct, useApi, useList, Bars, Input } from '@agentut/ui';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { Link } from '@agentut/ui';
+import { useRouter } from '@/lib/router';
 import { useState } from 'react';
 import { useMe } from '@/lib/me';
 import { CardChanged, newCard, PlanCard, tryAgain } from './plan-card';

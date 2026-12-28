@@ -1,17 +1,19 @@
 'use client';
-import Link from 'next/link';
+import { Link } from './link';
 import { useId, type ButtonHTMLAttributes, type ComponentProps, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { Icon } from './icon';
 
 export const cn = (...a: (string | number | boolean | null | undefined)[]) => a.filter((x) => typeof x === 'string' && x).join(' ');
 
 // ---- buttons ----
-type Look = 'main' | 'buy' | 'soft' | 'quiet' | 'danger' | 'text' | 'white';
+type Look = 'main' | 'buy' | 'soft' | 'quiet' | 'danger' | 'text' | 'white' | 'google' | 'github';
 const LOOK: Record<Look, string> = {
   main: 'bg-brand text-page font-semibold shadow-[inset_0_-2px_0_var(--color-brand-dark)] hover:bg-brand-dark',
   buy: 'gradient-buy text-page font-semibold hover:brightness-90',
   soft: 'bg-accent text-brand-dark font-semibold hover:bg-tag-blue-bg',
   quiet: 'bg-panel text-ink font-medium hover:bg-line',
+  google: 'border border-control bg-page text-ink font-medium hover:bg-panel',
+  github: 'bg-github text-page font-medium hover:opacity-85',
   danger: 'border border-danger text-danger bg-page font-semibold hover:bg-panel',
   text: 'text-brand font-medium hover:text-brand-dark hover:underline',
   white: 'bg-page text-brand font-semibold hover:bg-accent',

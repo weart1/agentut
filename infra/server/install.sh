@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Puts the demo of Agentut on a server that already has other projects.
 #   bash install.sh agentut.site      first time, and again to update
+#   bash install.sh agentut.site keys asks for the keys of Google and GitHub, which open sign-in with one press
 # It writes only to /opt/agentut and to Docker, takes no port, and does not touch nginx, PM2 or other databases.
 set -euo pipefail
 DOMAIN=${1:-agentut.site}; DIR=${AGENTUT_DIR:-/opt/agentut}; REPO=weart1/agentut
@@ -12,6 +13,18 @@ say '1/5 Checking the server'
 [ "$(uname -m)" = x86_64 ] || stop 'an x86-64 server is needed'
 [[ $DOMAIN =~ ^[a-z0-9.-]+\.[a-z]+$ ]] || stop 'the domain looks wrong'
 docker compose version >/dev/null 2>&1 || stop 'Docker with Compose is needed'
+if [ "${2:-}" = keys ]; then
+  [ -f "$DIR/.env" ] || stop 'install the demo first'; cd "$DIR"; umask 077
+  echo "Addresses for Google (Authorized redirect URIs):"; echo "  https://$DOMAIN/api/v1/auth/oauth/google/callback"; echo "  https://$DOMAIN/api/v1/connections/google/callback"
+  echo "Address for GitHub (Authorization callback URL):"; echo "  https://$DOMAIN/api/v1"; echo; echo 'Paste a key and press Enter. Secrets stay invisible. Enter alone keeps what is there.'
+  for name in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GITHUB_CLIENT_ID GITHUB_CLIENT_SECRET; do
+    case $name in *SECRET) read -rsp "$name: " value; echo ;; *) read -rp "$name: " value ;; esac
+    value=$(printf %s "$value" | tr -d '[:space:]'); [ -n "$value" ] || continue
+    [[ $value =~ ^[A-Za-z0-9._-]{8,200}$ ]] || stop "$name does not look like a key, nothing of it was saved"
+    { grep -v "^$name=" .env || true; echo "$name=$value"; } > .env.new; mv .env.new .env
+  done
+  docker compose up -d --no-deps --wait api worker; say 'Done. Open the sign-in page and try the button'; exit 0
+fi
 if [ -z "$(docker ps -q --filter label=com.docker.compose.project=agentut)" ]; then
   if [ ! -d "$DIR" ] && docker volume inspect agentut_db >/dev/null 2>&1; then stop 'Docker already has a volume called agentut_db, and it is not ours'; fi
   free=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo); [ "$free" -ge 1700 ] || stop "only $free MB of memory is free, 1700 is needed so that the other projects keep theirs"
@@ -61,17 +74,19 @@ credentials-file: /etc/cloudflared/tunnel.json
 ingress:
   - hostname: $DOMAIN
     service: http://gate:8080
+  - hostname: app.$DOMAIN
+    service: http://gate:8080
   - hostname: console.$DOMAIN
     service: http://gate:8080
   - hostname: status.$DOMAIN
     service: http://gate:8080
   - service: http_status:404
 EOF
-for h in "$DOMAIN" "console.$DOMAIN" "status.$DOMAIN"; do cf route dns "$id" "$h" || echo "The record $h was not made. If it exists already, look at it in Cloudflare."; done
-docker compose --profile tunnel up -d
+for h in "$DOMAIN" "app.$DOMAIN" "console.$DOMAIN" "status.$DOMAIN"; do cf route dns "$id" "$h" || echo "The record $h was not made. If it exists already, look at it in Cloudflare."; done
+docker compose --profile tunnel up -d --force-recreate --no-deps tunnel # an update can bring a new address
 
 say '5/5 Done'
 . ./.env
-echo "Site:     https://$DOMAIN"; echo "Console:  https://console.$DOMAIN"; echo "Status:   https://status.$DOMAIN"
+echo "Site:     https://$DOMAIN"; echo "App:      https://app.$DOMAIN"; echo "Console:  https://console.$DOMAIN"; echo "Status:   https://status.$DOMAIN"
 echo "Name:     $GATE_USER"; echo "Password: $GATE_PASSWORD"
 echo; docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'; free -m | head -2

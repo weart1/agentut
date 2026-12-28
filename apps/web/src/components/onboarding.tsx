@@ -1,7 +1,7 @@
 'use client';
 import { api, Button, ButtonLink, cn, Cover, Icon, Input, Load, Price, Radios, Select, Steps, useAct, useApi } from '@agentut/ui';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { Link } from '@agentut/ui';
+import { useRouter } from '@/lib/router';
 import { useState } from 'react';
 import { NeedMe, safeNext, type Me } from '@/lib/me';
 

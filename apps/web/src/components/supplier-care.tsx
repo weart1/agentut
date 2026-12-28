@@ -1,7 +1,7 @@
 'use client';
 import { CATEGORIES, fmtDate, fmtDateTime, SEGMENTS, usd } from '@agentut/shared';
 import { A, api, Bars, Button, ButtonLink, Card, cn, Dialog, Empty, Facts, Head, Icon, Load, Money, More, Note, query, Radios, Section, Select, Stars, Stat, Stats, Status, statusName, Table, Tag, TextArea, useAct, useApi, useConfirm, useList } from '@agentut/ui';
-import { useRouter } from 'next/navigation';
+import { useRouter } from '@/lib/router';
 import { useState } from 'react';
 import { Allowed, useSupplier } from './supplier-shell';
 

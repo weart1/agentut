@@ -157,4 +157,4 @@ export class ErrorFilter implements ExceptionFilter {
     res.status(500).json({ error: { code: 'internal', message: 'Something went wrong on our side. Your data is safe', request_id: id } });
   }
 }
-export const allowedOrigins = () => new Set([config.WEB_URL, config.ADMIN_URL, 'tauri://localhost', 'https://tauri.localhost']);
+export const allowedOrigins = () => new Set([config.WEB_URL, ...(config.WORK_URL ? [config.WORK_URL] : []), config.ADMIN_URL, 'tauri://localhost', 'https://tauri.localhost']);
