@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts the demo of Agentut on a server that already has other projects.
 #   bash install.sh agentut.site      first time, and again to update
-#   bash install.sh agentut.site keys asks for the keys of Google and GitHub, which open sign-in with one press
+#   bash install.sh agentut.site keys asks for the key of the language model (agents think with it) and the keys of Google and GitHub
 # It writes only to /opt/agentut and to Docker, takes no port, and does not touch nginx, PM2 or other databases.
 set -euo pipefail
 DOMAIN=${1:-agentut.site}; DIR=${AGENTUT_DIR:-/opt/agentut}; REPO=weart1/agentut
@@ -16,14 +16,15 @@ docker compose version >/dev/null 2>&1 || stop 'Docker with Compose is needed'
 if [ "${2:-}" = keys ]; then
   [ -f "$DIR/.env" ] || stop 'install the demo first'; cd "$DIR"; umask 077
   echo "Addresses for Google (Authorized redirect URIs):"; echo "  https://$DOMAIN/api/v1/auth/oauth/google/callback"; echo "  https://$DOMAIN/api/v1/connections/google/callback"
-  echo "Addresses for GitHub (Redirect URIs, without wildcard matching):"; echo "  https://$DOMAIN/api/v1/auth/oauth/github/callback"; echo "  https://$DOMAIN/api/v1/connections/github/callback"; echo; echo 'Paste a key and press Enter. Secrets stay invisible. Enter alone keeps what is there.'
-  for name in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GITHUB_CLIENT_ID GITHUB_CLIENT_SECRET; do
-    case $name in *SECRET) read -rsp "$name: " value; echo ;; *) read -rp "$name: " value ;; esac
+  echo "Addresses for GitHub (Redirect URIs, without wildcard matching):"; echo "  https://$DOMAIN/api/v1/auth/oauth/github/callback"; echo "  https://$DOMAIN/api/v1/connections/github/callback"; echo; echo 'ANTHROPIC_API_KEY comes from console.anthropic.com. Without it agents answer in practice mode.'; echo 'Paste a key and press Enter. Secrets stay invisible. Enter alone keeps what is there.'
+  for name in ANTHROPIC_API_KEY GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GITHUB_CLIENT_ID GITHUB_CLIENT_SECRET; do
+    case $name in *SECRET|*KEY) read -rsp "$name: " value; echo ;; *) read -rp "$name: " value ;; esac
     value=$(printf %s "$value" | tr -d '[:space:]'); [ -n "$value" ] || continue
     [[ $value =~ ^[A-Za-z0-9._-]{8,200}$ ]] || stop "$name does not look like a key, nothing of it was saved"
     { grep -v "^$name=" .env || true; echo "$name=$value"; } > .env.new; mv .env.new .env
   done
-  docker compose up -d --no-deps --wait api worker; say 'Done. Open the sign-in page and try the button'; exit 0
+  docker compose up -d --no-deps --wait api worker; say 'Done. What the server has now:'
+  docker compose exec -T api node -e 'for (const k of ["ANTHROPIC_API_KEY","GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","GITHUB_CLIENT_ID","GITHUB_CLIENT_SECRET"]) console.log(k, process.env[k] ? "OK" : "NO")'; exit 0
 fi
 if [ -z "$(docker ps -q --filter label=com.docker.compose.project=agentut)" ]; then
   if [ ! -d "$DIR" ] && docker volume inspect agentut_db >/dev/null 2>&1; then stop 'Docker already has a volume called agentut_db, and it is not ours'; fi

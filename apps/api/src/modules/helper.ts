@@ -25,6 +25,8 @@ const TOPICS: [string, RegExp][] = [
   ['mail', /e-?mail|inbox|letter|newsletter/i], ['calendar', /calendar|meeting|appointment|booking|schedule a/i], ['chat', /\bchat|messag|channel/i], ['shop', /\bshop|store|order|product|stock/i], ['crm', /\bcrm|client|customer|lead|contact/i], ['files', /\bfiles?\b|document|folder|drive/i], ['code', /\bissue|ticket|repo|bug|project task/i], ['social', /\bpost\b|social|publish/i],
 ];
 const OWN = /\bapi\b|\bmcp\b|own system|our system|our site|website|database|airtable|trello|asana|zapier|make\.com|salesforce|monday|1c|webhook/i;
+/** Only a rule for the future is worth keeping, not every message to the helper. */
+const LASTING = /\b(always|never|only|prefer|avoid|every time|don[’']t|do not|must|make sure)\b/i;
 const OFTEN = /every (day|morning|evening|week|hour|month)|daily|weekly|each (day|morning|week)|by itself|automatically/i;
 
 const examples = (f: Facts): string[] => (f.x.examples ?? []).map((e: any) => e?.text).filter(Boolean).slice(0, 4);
@@ -80,9 +82,9 @@ ${JSON.stringify({ agent: f.x.name ?? f.x.agent_name, maker_examples: examples(f
     const steps: any[] = []; const add = (id: string, text: string) => { if (f.options.some((o) => o.id === id)) steps.push({ kind: 'connect', service: id, text }); }; const named = NAMES.filter(([, r]) => r.test(all)).map(([id]) => id); const missing: string[] = [];
     for (const id of named) { if (f.options.some((o) => o.id === id)) add(id, 'You named it'); else missing.push(CONNECTOR_MAP.get(id)!.name); }
     const covered = (s: string) => named.some((id) => f.options.some((o) => o.id === id) && CONNECTOR_MAP.get(id)!.services.includes(s)); const services = [...new Set<string>(f.grants.filter((g) => g.required || TOPICS.some(([s, r]) => s === g.service && r.test(all))).map((g) => g.service))];
-    for (const s of services) { if (covered(s)) continue; const o = f.options.filter((c) => CONNECTOR_MAP.get(c.id)!.services.includes(s)).sort((a, b) => Number(b.done) - Number(a.done) || Number(b.ready) - Number(a.ready))[0]; if (o) add(o.id, `For ${f.grants.filter((g) => g.service === s).map((g) => g.label.toLowerCase()).slice(0, 2).join(' and ')}`); }
+    for (const s of services) { if (covered(s)) continue; const o = f.options.filter((c) => CONNECTOR_MAP.get(c.id)!.services.includes(s)).sort((a, b) => Number(b.done) - Number(a.done) || Number(b.ready) - Number(a.ready))[0]; if (o) add(o.id, `To ${f.grants.filter((g) => g.service === s).map((g) => g.label.toLowerCase()).slice(0, 2).join(' and ')}`); }
     if (OWN.test(all) || missing.length) { if (/\bmcp\b/i.test(all)) add('mcp', 'For a program with an MCP address'); else { add('api', 'For your own program: its address and a key'); add('mcp', 'If the program has an MCP address, this is simpler'); } }
-    if (OFTEN.test(all)) steps.push({ kind: 'schedule', text: 'So it starts by itself' }); if (last.length > 15 && last.length <= 600) steps.push({ kind: 'remember', text: last }); const first = examples(f)[0]; if (first) steps.push({ kind: 'task', text: first });
+    if (OFTEN.test(all)) steps.push({ kind: 'schedule', text: 'So it starts by itself' }); if (LASTING.test(last) && last.length <= 600) steps.push({ kind: 'remember', text: last }); const first = examples(f)[0]; if (first) steps.push({ kind: 'task', text: first });
     const out = this.steps(f, steps); const links = out.filter((s) => s.kind === 'connect'); const name = f.x.name ?? f.x.agent_name;
     return { text: `${missing.length ? `${name} has no ready connection to ${missing.join(' and ')}. ` : ''}${links.length ? `For this ${name} needs ${links.length === 1 ? 'one connection' : `${links.length} connections`}. Press what fits, and skip the rest.` : 'You don’t need to connect anything for this. Try a first task.'}`, steps: out, by: 'rules' as const };
   }
