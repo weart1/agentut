@@ -34,7 +34,7 @@ jobs:
       AGENTUT_RELEASE_KEY: ${{ vars.AGENTUT_RELEASE_KEY }}
       AGENTUT_TEAM_ID: ${{ vars.AGENTUT_TEAM_ID }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - name: Every address and key is there
         run: |
@@ -94,7 +94,7 @@ jobs:
     permissions: { contents: read, id-token: write }
     env: { AWS_ROLE_ARN: "${{ vars.ROLE_DOWNLOADS }}", BUCKET: "${{ vars.DOWNLOADS_BUCKET }}", HOST: "${{ vars.DOWNLOADS_HOST }}", AWS_REGION: us-east-1 }
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with: { persist-credentials: false, fetch-tags: true }
       - uses: actions/download-artifact@v7
         with: { path: files, merge-multiple: true }

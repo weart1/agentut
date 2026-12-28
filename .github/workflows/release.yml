@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 60
     outputs: { version: "${{ steps.version.outputs.version }}" }
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - id: version
         run: echo "version=$(date -u +%Y.%-m.%-d)-$(git rev-parse --short=7 HEAD)-$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
@@ -58,7 +58,7 @@ jobs:
     strategy: { matrix: { stage: [TEST, PRODUCTION] } }
     env: { VERSION: "${{ needs.build.outputs.version }}", ROLLOUT: "${{ vars[format('ROLLOUT_{0}', matrix.stage)] }}", AWS_ROLE_ARN: "${{ vars[format('ROLE_BUILD_{0}', matrix.stage)] }}" }
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - uses: actions/download-artifact@v7
         with: { name: release, path: "${{ runner.temp }}/release" }
@@ -83,7 +83,7 @@ jobs:
     permissions: { contents: read, id-token: write }
     env: { VERSION: "${{ needs.build.outputs.version }}", ROLLOUT: "${{ vars.ROLLOUT }}", AWS_ROLE_ARN: "${{ vars.ROLE_ROLLOUT }}", ROLLOUT_WATCH: "0.1" }
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - uses: ./.github/actions/amazon
       - run: node scripts/rollout.mjs migrate "$VERSION" && node scripts/rollout.mjs workers "$VERSION"

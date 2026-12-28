@@ -13,7 +13,7 @@ jobs:
     permissions: { contents: read, security-events: write, actions: read }
     strategy: { fail-fast: false, matrix: { language: [javascript-typescript, python, rust, actions] } }
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - uses: github/codeql-action/init@v4
         with: { languages: "${{ matrix.language }}", build-mode: none, queries: security-extended }
