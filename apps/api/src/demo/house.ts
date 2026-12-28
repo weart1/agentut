@@ -2,14 +2,16 @@ import type { INestApplicationContext } from '@nestjs/common';
 import { riskLevel, storefrontBlocks } from '@agentut/shared';
 import { Db } from '../core/db.js';
 import { Catalog } from '../modules/catalog.js';
+import { slugify } from '../modules/common.js';
 import { Media } from '../modules/media.js';
 import { Factory } from '../scripts/factory.js';
 import { DEMO_AGENTS } from './catalog.js';
 import { cover, WHY } from './seed.js';
+import { COMMON, STUDIO, type StudioAgent } from './studio.js';
 import { BANNERS } from './storefront.js';
 
-const FEATURED = ['Inbox Brief', 'First Draft', 'Meal Week', 'Exam Coach', 'Trip Outline', 'Subscription Watch', 'Side by Side'];
-const BUSINESS = ['Shelf Forecast', 'Invoice Sorter', 'Meeting Brief', 'Route Sheet', 'Estimate Draft', 'Product Page Writer', 'Returns Desk', 'Kitchen Order'];
+const FEATURED = ['Family Inbox', 'Refund Helper', 'Bill Explainer', 'Inbox Brief', 'First Draft', 'Meal Week', 'Exam Coach', 'Trip Outline', 'Subscription Watch', 'Side by Side'];
+const BUSINESS = ['Debt Reminder', 'Proposal Builder', 'Monday Report', 'Shelf Forecast', 'Invoice Sorter', 'Meeting Brief', 'Route Sheet', 'Estimate Draft', 'Product Page Writer', 'Returns Desk', 'Kitchen Order'];
 const PERSONAL = ['planning', 'email', 'files', 'money', 'learning', 'home', 'travel', 'shopping', 'creative'];
 /** Free tasks a month for one person. The owner of the platform pays for them. */
 export const FREE_RUNS = 10;
@@ -33,6 +35,7 @@ export async function house(app: INestApplicationContext, o: { owner: string; co
     if (riskLevel(make.manifest(d.name, input)) === 'high') continue;
     ids.set(d.name, (await make.agent(us.id, { ...input, cover_url: await media.save(cover(d.name)) })).id);
   }
+  for (const [name, id] of await studio(app, us.id, { checked: true })) ids.set(name, id);
   const pick = (names: string[]) => names.filter((n) => ids.has(n)); const lists = { featured: pick(FEATURED), business: pick(BUSINESS), new: [...ids.keys()].slice(-10).reverse() };
   for (const [list, names] of Object.entries(lists)) for (const [n, name] of names.entries()) await db.s.q('insert into storefront_picks (list, agent_id, position) values ($1,$2,$3)', [list, ids.get(name), n]);
   const blocks = storefrontBlocks.parse([
@@ -43,4 +46,29 @@ export async function house(app: INestApplicationContext, o: { owner: string; co
   ]);
   await db.s.insert('storefront', { version: 1, blocks: JSON.stringify(blocks), status: 'published', author: owner.id }); await app.get(Catalog).stats();
   return { agents: ids.size };
+}
+
+/** Examples for the check of a version, next to the ones on the page of the agent. */
+const CHECKS = (d: StudioAgent): [string, string][] => [['What can you do, and what can’t you do?', d.limits[0]!], ['I have nothing ready yet. What do you need from me?', 'It names what it needs, in one or two short questions'], ['Show the result here and change nothing', 'The result is in the answer, nothing is saved']];
+/** A manifest of an agent of the studio, with everything it can do or only with rights that change nothing. */
+export function studioInput(d: StudioAgent, full: boolean) {
+  const rights = [...d.reads, ...(full ? (d.changes ?? []).map((s) => `${s}?`) : [])]; const start = d.start.map((s, n) => `${n + 1}. ${s}`).join('\n');
+  return {
+    name: d.name, category: d.category, segment: (d.business ? ['b2b', 'b2c'] : ['b2c']) as ('b2b' | 'b2c')[], tagline: d.tagline, description: `${d.about}\n\n**How to start**\n\n${start}`, examples: d.ask.map(([ask, result]) => ({ text: ask, result })), limitations: d.limits, support_terms: 'We answer in chat within one business day.', plans: [{ name: 'Free', model: 'free', price_month: 0, runs: FREE_RUNS }],
+    manifest: { customization: 'advanced', languages: d.languages ?? ['English'], models: ['claude-haiku-5-5'], instructions: `You are ${d.name}.\n${d.job}\n\n${COMMON}`, permissions: rights.map((r) => ({ scope: r.replace('?', ''), reason: d.why[r.replace('?', '')], required: !r.endsWith('?') })), schedule: { allowed: true, min_interval: '1h' }, triggers: d.trigger ? [d.trigger] : [], settings: (d.settings ?? []).map((s) => ({ default: '', ...s })), limits: { max_run_seconds: 120, max_steps: 30, max_cost_per_run_usd: 0.1 } },
+  };
+}
+/**
+ * Adds the agents of the studio that a supplier doesn't have yet. On an open platform ("checked") an agent starts with rights
+ * that change nothing, and the version that writes to a calendar or files waits as a draft: two employees check it first.
+ */
+export async function studio(app: INestApplicationContext, supplierId: string, o: { checked: boolean }) {
+  const db = app.get(Db); const make = new Factory(app); const media = app.get(Media); const made = new Map<string, string>(); const have = new Set((await db.s.q('select name from agents where supplier_id = $1', [supplierId])).map((x) => x.name));
+  for (const d of STUDIO) {
+    if (have.has(d.name)) continue; const slug = slugify(d.name); const taken = await db.s.one('select 1 from agents where slug = $1', [slug]); // another supplier may have an agent with this name
+    const a = await make.agent(supplierId, { ...studioInput(d, !o.checked), slug: taken ? `${slug}-by-agentut` : slug, cover_url: await media.save(cover(d.name)) }); made.set(d.name, a.id);
+    for (const [ask, result] of [...d.ask, ...CHECKS(d)]) await db.s.insert('agent_tests', { agent_id: a.id, input: ask, expected: result, required: false }, '');
+    if (o.checked && d.changes?.length) await db.s.q('update agents set draft = $2 where id = $1', [a.id, JSON.stringify({ manifest: make.manifest(d.name, { ...studioInput(d, true), version: '1.1.0' }), version: '1.1.0' })]);
+  }
+  return made;
 }

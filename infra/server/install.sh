@@ -110,6 +110,7 @@ live=$(sed -n 's/^SITE_GATE=//p' .env)
 if [ ! -f .filled ]; then docker compose run --rm -e SEED=1 prepare || stop 'the demo data was not written, see the lines above'; touch .filled; fi
 docker compose up -d --wait --wait-timeout 300 || { docker compose ps -a; stop 'not everything started, see: cd /opt/agentut && docker compose logs'; }
 [ -n "$live" ] || docker compose run --rm --no-deps prepare node dist/scripts/banners.js # new banners in a demo that was filled earlier
+docker compose run --rm --no-deps prepare node dist/scripts/studio.js || echo 'New agents were not added, everything else works' # agents that Agentut made since the last update
 docker compose up -d --force-recreate --no-deps --wait gate # an update can bring new rules of the gate
 
 say '4/5 Connecting the domain'

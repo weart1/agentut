@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module';
+import { Worker } from 'node:worker_threads';
 import { inflateRawSync, inflateSync } from 'node:zlib';
 
 const MAX_TEXT = 2_000_000;
@@ -8,7 +10,7 @@ export async function extractText(name: string, data: Buffer): Promise<{ text: s
   if (ext === 'html' || ext === 'htm') return { text: strip(data.toString('utf8')), mime: 'text/html' };
   if (ext === 'docx') { const f = zip(data); return { text: strip((f('word/document.xml') ?? '').replace(/<\/w:p>/g, '\n').replace(/<w:tab\/>/g, '\t')), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }; }
   if (ext === 'xlsx') { const f = zip(data); const strings = [...(f('xl/sharedStrings.xml') ?? '').matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => strip(m[1])); let out = ''; for (let n = 1; n <= 20; n++) { const s = f(`xl/worksheets/sheet${n}.xml`); if (!s) break; for (const row of s.matchAll(/<row[\s\S]*?<\/row>/g)) out += `${[...row[0].matchAll(/<c([^>]*)>([\s\S]*?)<\/c>/g)].map((c) => { const v = /<v>([\s\S]*?)<\/v>/.exec(c[2])?.[1] ?? strip(c[2]); return /t="s"/.test(c[1]) ? strings[Number(v)] ?? '' : v; }).join(',')}\n`; } return { text: out.slice(0, MAX_TEXT), mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }; }
-  if (ext === 'pdf') return { text: pdf(data), mime: 'application/pdf' };
+  if (ext === 'pdf') return { text: await pages(data) || pdf(data), mime: 'application/pdf' };
   return { text: '', mime: 'application/octet-stream' };
 }
 const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
@@ -18,7 +20,17 @@ function zip(b: Buffer): (name: string) => string | null {
   for (let i = 0; i < Math.min(n, 2000) && p + 46 <= b.length; i++) { if (b.readUInt32LE(p) !== 0x02014b50) break; const method = b.readUInt16LE(p + 10); const size = b.readUInt32LE(p + 20); const nl = b.readUInt16LE(p + 28); const at = b.readUInt32LE(p + 42); const name = b.toString('utf8', p + 46, p + 46 + nl); files.set(name, () => { const s = at + 30 + b.readUInt16LE(at + 26) + b.readUInt16LE(at + 28); const d = b.subarray(s, s + size); return (method === 8 ? inflateRawSync(d, { maxOutputLength: 50_000_000 }) : d).toString('utf8'); }); p += 46 + nl + b.readUInt16LE(p + 30) + b.readUInt16LE(p + 32); }
   return (name) => { try { return files.get(name)?.() ?? null; } catch { return null; } };
 }
-/** Text of simple PDF files. Scans and unusual fonts give no text, and the page says so. */
+const UNPDF = createRequire(import.meta.url).resolve('unpdf');
+/** Most PDF files keep letters in fonts of their own, so a real reader opens them: apart from the server, with a limit of time and memory. */
+const READER = `const { workerData: w, parentPort: p } = require('node:worker_threads'); const { extractText, getDocumentProxy } = require(w.lib);
+(async () => { const d = await getDocumentProxy(new Uint8Array(w.data), { isEvalSupported: false, verbosity: 0 }); const r = await extractText(d, { mergePages: false }); p.postMessage(r.text.slice(0, 200).join('\\n\\n')); })().catch(() => p.postMessage(''));`;
+function pages(data: Buffer): Promise<string> {
+  return new Promise((done) => {
+    const w = new Worker(READER, { eval: true, env: {}, workerData: { lib: UNPDF, data: Uint8Array.from(data) }, resourceLimits: { maxOldGenerationSizeMb: 256 }, stdout: true, stderr: true }); const end = (t: string) => { clearTimeout(late); void w.terminate(); done(t.trim().slice(0, MAX_TEXT)); };
+    const late = setTimeout(() => end(''), 20_000); w.once('message', end); w.once('error', () => end('')); w.once('exit', () => end(''));
+  });
+}
+/** Text of simple PDF files, when the reader found nothing. Scans and unusual fonts give no text, and the page says so. */
 function pdf(b: Buffer): string {
   const raw = b.toString('latin1'); let out = '';
   for (const m of raw.matchAll(/stream\r?\n/g)) {

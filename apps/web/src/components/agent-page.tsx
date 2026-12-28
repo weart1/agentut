@@ -7,6 +7,7 @@ import { signInUrl, useMe } from '@/lib/me';
 import { AgentGrid, useCompare, useSaved } from './agents';
 import { track } from './cookies';
 import { ReportButton } from './report';
+import { WorksWith } from './works-with';
 
 const TABS = [['overview', 'Overview'], ['access', 'Access'], ['reviews', 'Reviews'], ['versions', 'Versions'], ['terms', 'Terms']] as const;
 const DEVICE: Record<string, string> = { web: 'Web', ios: 'iPhone', android: 'Android', macos: 'Mac', windows: 'Windows' }; const LEVEL: Record<string, string> = { closed: 'Works as it is, without settings', parameters: 'You choose the settings below', advanced: 'You also add your own instructions and files', open_copy: 'You can make your own version and change everything in it' };
@@ -59,6 +60,7 @@ function Details({ a, tab, go, plan }: { a: any; tab: string; go: (t: string) =>
         <Markdown text={a.description} />
         {a.video_url && <A href={a.video_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2"><Icon name="play" size={18} />Watch the video</A>}
         {a.screenshots.length > 0 && <ul className="scroll-x flex gap-3">{a.screenshots.map((s: any, i: number) => <li key={i}><img src={s.url ?? s} alt={s.alt ?? `Screen ${i + 1} of ${a.name}`} className="h-56 rounded-card border" loading="lazy" /></li>)}</ul>}
+        <WorksWith permissions={a.permissions} />
         {a.examples.length > 0 && <section><h2 className="mb-3 text-block font-bold">What you can ask</h2><ul className="flex flex-col gap-3">{a.examples.map((e: any) => <li key={e.text} className="flex flex-col gap-2"><span className="self-end rounded-card bg-accent px-4 py-3 text-sm">{e.text}</span>{e.result && <span className="self-start rounded-card bg-panel px-4 py-3 text-sm">{e.result}</span>}</li>)}</ul></section>}
         <section><h2 className="mb-3 text-block font-bold">What it can’t do</h2><ul className="flex flex-col gap-2 text-sm">{a.limitations.map((l: string) => <li key={l} className="flex gap-2"><Icon name="close" size={18} className="mt-0.5 text-muted" />{l}</li>)}</ul></section>
         <Facts items={[['Languages', a.languages.join(', ')], ['Devices', a.platforms.map((p: string) => DEVICE[p] ?? p).join(', ')], ['Works', a.place], ['Age', `${a.age_min}+`], ['Settings', LEVEL[a.customization]]]} />
