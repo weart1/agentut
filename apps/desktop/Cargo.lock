@@ -49,7 +49,7 @@ dependencies = [
  "uuid",
  "wasmi",
  "wat",
- "windows 0.61.3",
+ "windows 0.62.2",
  "windows-core 0.61.2",
 ]
 
@@ -79,7 +79,7 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-single-instance",
  "tauri-winrt-notification",
- "windows 0.61.3",
+ "windows 0.62.2",
  "windows-future 0.2.1",
 ]
 
