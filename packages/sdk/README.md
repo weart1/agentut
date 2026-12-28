@@ -13,6 +13,7 @@ agent(async (ctx) => {
 | What | How |
 |-|-|
 | Task and settings | `ctx.task`, `ctx.settings`, `ctx.ownInstructions`, `ctx.history` |
+| Tools the user added from MCP servers | `ctx.mcpTools`, called with `ctx.tool` |
 | Services of the user | `ctx.tool('mail.send', { to, subject, body })` |
 | Language model | `ctx.ask(text)` or `ctx.model({ system, messages, tools })` |
 | Your own server | `ctx.fetch(url)`, only for hosts in `network.allow` |

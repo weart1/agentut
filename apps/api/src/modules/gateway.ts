@@ -1,5 +1,7 @@
+import { cleanText } from '../core/clean.js';
+import { asToolDef, type KeptTool } from './mcp-tools.js';
 import { Injectable } from '@nestjs/common';
-import { decideAction, hideSecrets, practiceTool, RUN_CAPS, SCOPE_MAP, TOOL_MAP, withMark, type Manifest, type ModelRequest, type Region } from '@agentut/shared';
+import { decideAction, practiceTool, RUN_CAPS, SCOPE_MAP, TOOL_MAP, type ToolDef, withMark, type Manifest, type ModelRequest, type Region } from '@agentut/shared';
 import { Audit } from '../core/audit.js';
 import { Clock, DAY } from '../core/clock.js';
 import { ContentStore } from '../core/content.js';
@@ -26,8 +28,6 @@ export interface Rc {
   practice: false | 'approve' | 'decline'; attack: boolean;
 }
 const MAX_RESULT = 60_000;
-/** Instructions hidden from people have no reason to reach the model. */
-export const cleanText = (v: any): any => (typeof v === 'string' ? hideSecrets(v.replace(/<!--[\s\S]*?-->/g, ' ').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')) : Array.isArray(v) ? v.map(cleanText) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cleanText(x)])) : v);
 const trim = (v: any): any => { const s = JSON.stringify(v ?? null); return s.length <= MAX_RESULT ? v : { truncated: true, text: s.slice(0, MAX_RESULT) }; };
 
 /**
@@ -113,12 +113,13 @@ export class Gateway {
   private async tool(r: Rc, step: any, name: string, raw: any, hash: string): Promise<{ a: Answer; status: string; summary: string }> {
     const no = (error: string, code: string, summary: string, status = 'blocked') => ({ a: { ok: false as const, error, code }, status, summary }); const db = this.db.s;
     // 2. The tool must be in the manifest and the person must have allowed it.
-    const tool = TOOL_MAP.get(name); const perm = tool && r.man.permissions.find((x) => x.scope === tool.scope);
+    const ext = name.startsWith('mcp.') && !r.practice ? await this.external(r, name) : null; if (ext === 'off') return no('The user has not given this tool to the agent', 'access_denied', 'Not allowed: a tool of an MCP server');
+    const tool = ext ? ext.tool : TOOL_MAP.get(name); const perm = ext ? { confirm: ext.ask ? 'always' : 'default' } : tool && r.man.permissions.find((x) => x.scope === tool.scope);
     if (!tool || !perm) { await this.audit.security('undeclared_tool', 'high', { user: r.practice ? null : r.run.user_id, agent: r.agent.id, version: r.ver.id, run: r.run.id, details: { tool: name.slice(0, 80) }, action: 'blocked' }); return no(`${name.slice(0, 80)} is not in the manifest of this agent`, 'undeclared_tool', `Blocked: ${name.slice(0, 80)}`); }
-    const info = SCOPE_MAP.get(tool.scope)!;
+    const info = ext ? { label: ext.server } : SCOPE_MAP.get(tool.scope)!;
     // 1. Term, version and emergency switches, checked again before every action.
     if (!r.practice) await this.alive(r);
-    const g = r.practice ? null : await db.one("select g.*, c.provider, c.status as c_status, c.secret_id, c.scopes as c_scopes, c.user_id as c_user, c.expires_at as c_expires from grants g left join connections c on c.id = g.connection_id where g.installation_id = $1 and g.scope = $2 and g.revoked_at is null and (g.expires_at is null or g.expires_at > app_now())", [r.inst?.id, tool.scope]);
+    const g = r.practice ? null : ext ? ext.grant : await db.one("select g.*, c.provider, c.status as c_status, c.secret_id, c.scopes as c_scopes, c.user_id as c_user, c.expires_at as c_expires from grants g left join connections c on c.id = g.connection_id where g.installation_id = $1 and g.scope = $2 and g.revoked_at is null and (g.expires_at is null or g.expires_at > app_now())", [r.inst?.id, tool.scope]);
     if (!r.practice && !g) return no(`The user has not allowed: ${info.label}`, 'access_denied', `Not allowed: ${info.label}`);
     // 3. Parameters.
     const parsed = tool.params.safeParse(raw); if (!parsed.success) return no(`Wrong parameters: ${parsed.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`, 'invalid_params', `Wrong parameters for ${name}`, 'failed');
@@ -126,7 +127,7 @@ export class Gateway {
     const recipient = tool.recipient?.(p) ?? null; const summary = tool.summary(p);
     // 4. Limits of one run and of the company.
     const cap = RUN_CAPS[tool.kind];
-    if (cap !== undefined && (await db.one("select count(*)::int as n from run_steps where run_id = $1 and status = 'done' and seq <> $2 and name = any($3)", [r.run.id, step.seq, [...TOOL_MAP.values()].filter((x) => x.kind === tool.kind).map((x) => x.name)]))!.n >= cap) return no('The agent reached the limit of such actions in one task', 'limit', `Limit reached: ${info.label}`);
+    if (cap !== undefined && (await db.one("select count(*)::int as n from run_steps where run_id = $1 and status = 'done' and seq <> $2 and (name = any($3) or ($4 and name like 'mcp.%'))", [r.run.id, step.seq, [...TOOL_MAP.values()].filter((x) => x.kind === tool.kind).map((x) => x.name), !!ext]))!.n >= cap) return no('The agent reached the limit of such actions in one task', 'limit', `Limit reached: ${info.label}`);
     if (r.policy?.blocked_data?.includes(tool.scope.split('.')[0])) return no('The company does not allow agents to use this data', 'org_policy', `Company policy: ${info.label}`);
     if (g?.provider && await killReason(db, { connector: g.provider })) return no('This service is switched off for a short time', 'connector_stopped', `Service is off: ${info.label}`);
     if (r.practice !== false) return this.practised(r, tool, perm.confirm === 'always', p, recipient, summary, no);
@@ -159,7 +160,8 @@ export class Gateway {
     const change = tool.kind !== 'read';
     if (change) { const o = await this.once(r, step); if (o === 'unknown') { await this.log(r, tool, summary, recipient, p, 'unknown', approvedBy, g!.provider); return no('The result of this action is not known, so it was not repeated', 'unknown_result', summary, 'failed'); } if (o !== 'new') return { a: { ok: true, result: await this.content.get(r.region, r.owner, o) }, status: 'done', summary }; }
     let out: { result: any; undo?: { tool: string; args: any } };
-    try { out = await this.connectors.call({ id: g!.connection_id, provider: g!.provider, secret_id: g!.secret_id, user_id: g!.c_user }, tool.name, p); } catch (e) {
+    const c = { id: g!.connection_id, provider: g!.provider, secret_id: g!.secret_id, user_id: g!.c_user };
+    try { out = ext ? { result: await this.connectors.mcpCall(c, ext.name, p, !change) } : await this.connectors.call(c, tool.name, p); } catch (e) {
       if (!(e instanceof ServiceError)) throw e;
       if (change && e.kind !== 'retry') await db.q('delete from effects where key = $1', [`${r.run.id}:${step.seq}`]);
       await this.log(r, tool, summary, recipient, p, 'failed', approvedBy, g!.provider);
@@ -173,6 +175,11 @@ export class Gateway {
     // 8. The log keeps what happened, not the content.
     await this.log(r, tool, summary, recipient, p, 'done', approvedBy, g!.provider, out.undo);
     return { a: { ok: true, result }, status: 'done', summary };
+  }
+  /** A tool of an MCP server that the buyer gave to this agent. It is not in the manifest: the buyer added it, and may take it back at any moment. */
+  private async external(r: Rc, name: string): Promise<'off' | { tool: ToolDef; ask: boolean; name: string; server: string; grant: any }> {
+    for (const m of await this.db.s.q("select m.tools, c.* from agent_mcp m join connections c on c.id = m.connection_id where m.installation_id = $1 and c.status <> 'revoked'", [r.inst?.id])) { const t = (m.tools as KeptTool[]).find((x) => x.wire === name); if (t) return t.on ? { tool: asToolDef(t, m.account), ask: t.ask || !t.read, name: t.name, server: m.account, grant: { id: null, connection_id: m.id, provider: m.provider, c_status: m.status, secret_id: m.secret_id, c_user: m.user_id } } : 'off'; }
+    return 'off';
   }
   private practised(r: Rc, tool: any, always: boolean, p: any, recipient: string | null, summary: string, no: (e: string, c: string, s: string, st?: string) => any) {
     const v = decideAction({ kind: tool.kind, b2b: false, always, knownRecipient: false, preapproved: false, approvedBefore: false, touchedPrivate: true });
@@ -240,7 +247,7 @@ export class Gateway {
     if (x!.hour < 100 || x!.hour < Number(x!.avg) * 5) return;
     await this.audit.security('mass_reading', 'high', { user: r.run.user_id, agent: r.agent.id, version: r.ver.id, run: r.run.id, details: { hour: x!.hour }, action: 'agent paused' });
     await this.db.s.q("update installations set status = 'paused', status_reason = 'unusual_reading' where id = $1", [r.inst?.id]);
-    await this.notify.user(r.run.user_id, 'security.incident', { title: `We paused ${r.agent.name}`, body: 'It read much more data than usual. Check the activity and turn it on again if this is expected', link: `/agents/my/${r.inst?.id}`, agentId: r.agent.id, dedupe: `mass:${r.run.id}` });
+    await this.notify.user(r.run.user_id, 'security.incident', { title: `We paused ${r.agent.name}`, body: 'It read much more data than usual. Check the activity and turn it on again if this is expected', link: `/work/${r.inst?.id}`, agentId: r.agent.id, dedupe: `mass:${r.run.id}` });
   }
 
   // ---- knowledge ----

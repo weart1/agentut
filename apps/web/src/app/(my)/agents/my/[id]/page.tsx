@@ -1,4 +1,4 @@
-import { MyAgent } from '@/components/my-agents';
+import { redirect } from 'next/navigation';
 
-export const metadata = { title: 'Agent' };
-export default async function Page({ params }: { params: Promise<{ id: string }> }) { return <MyAgent id={(await params).id} />; }
+/** Apps and letters keep this address. The agent itself lives in the workspace. */
+export default async function Page({ params }: { params: Promise<{ id: string }> }) { redirect(`/work/${(await params).id}`); }

@@ -20,7 +20,7 @@ export function AgentPage({ a }: { a: any }) {
   const buy = (trial?: boolean) => router.push(`/checkout?plan=${plan.id}&period=${per}${trial ? '&trial=1' : ''}`);
   const ask = () => (me ? act('ask', async () => { const c = await api.post('/v1/conversations', { kind: 'question', agent_id: a.id }); router.push(`/messages/${c.id}`); }) : router.push(signInUrl(`/agents/${a.slug}`)));
   const share = async () => { const url = `${location.origin}/agents/${a.slug}`; if (navigator.share) await navigator.share({ title: a.name, url }).catch(() => {}); else { await navigator.clipboard.writeText(url); toast({ text: 'The link is copied' }); } };
-  const main = owned?.installation_id ? <ButtonLink href={`/agents/my/${owned.installation_id}`} size="xl" wide>Open my agent</ButtonLink> : !ok ? null : free ? <Button wide size="xl" onClick={() => buy()}>Get for free</Button> : plan ? <Button look="buy" wide onClick={() => buy()}>{buyLabel(plan.model, cents, per)}</Button> : null;
+  const main = owned?.installation_id ? <ButtonLink href={`/work/${owned.installation_id}`} size="xl" wide>Open my agent</ButtonLink> : !ok ? null : free ? <Button wide size="xl" onClick={() => buy()}>Get for free</Button> : plan ? <Button look="buy" wide onClick={() => buy()}>{buyLabel(plan.model, cents, per)}</Button> : null;
   return (
     <div className="wrap pb-24 sm:pb-6">
       <nav aria-label="Breadcrumbs" className="mb-4 flex min-w-0 gap-1.5 text-sm text-muted"><a href="/explore" className="hover:text-ink">Explore</a><span>/</span><a href={`/categories/${a.category}`} className="hover:text-ink">{a.category_name}</a><span>/</span><span className="truncate text-ink">{a.name}</span></nav>

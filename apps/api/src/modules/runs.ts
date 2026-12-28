@@ -1,3 +1,4 @@
+import { asModelTools } from './mcp-tools.js';
 import { Controller, Injectable, type OnModuleInit } from '@nestjs/common';
 import { extractText } from './extract.js';
 import type { Request, Response } from 'express';
@@ -47,7 +48,7 @@ async function attach(list: { name: string; content_base64: string }[]): Promise
   return out;
 }
 
-export interface StartOptions { user: { id: string; region: Region }; installationId: string; task: string; trigger: string; key?: string | null; test?: boolean; useCredits?: boolean; data?: unknown; images?: Attached['images']; parent?: string; workflowRun?: string }
+export interface StartOptions { user: { id: string; region: Region }; installationId: string; task: string; trigger: string; key?: string | null; test?: boolean; useCredits?: boolean; data?: unknown; images?: Attached['images']; parent?: string; workflowRun?: string; /** A conversation, a new one, or the one that went on today. */ chat?: string | 'new' }
 
 @Injectable()
 export class Runs implements OnModuleInit {
@@ -72,7 +73,8 @@ export class Runs implements OnModuleInit {
       const lost = missing.filter((s) => !have.some((g) => g.scope === s && (withoutAccount(SCOPE_MAP.get(s)?.service ?? '') || g.status === 'active')));
       if (lost.length && !o.test) throw conflict('access_needed', `Allow access first: ${lost.map((s) => SCOPE_MAP.get(s)!.label).join(', ')}`, { scopes: lost });
       if ((await t.one("select count(*)::int as n from runs where installation_id = $1 and status in ('queued','running')", [i.id]))!.n >= 3) throw tooMany('This agent is already working on three tasks. Wait for one to finish');
-      const run = await t.insert('runs', { user_id: o.user.id, org_id: i.org_id, installation_id: i.id, agent_id: i.agent_id, version_id: i.version_id, license_id: l.id, trigger: o.trigger, idempotency_key: o.key ?? null, region: i.region, test_mode: !!o.test, max_cost_micros: Math.round(m.limits.max_cost_per_run_usd * 1e6), parent_run_id: o.parent, workflow_run_id: o.workflowRun, use_credits: !!o.useCredits, status: m.format === 'local' ? 'waiting_device' : 'queued', on_device: m.format === 'local' });
+      const chat = o.chat || o.trigger === 'chat' ? await this.chat(t, i, o) : null;
+      const run = await t.insert('runs', { chat_id: chat, user_id: o.user.id, org_id: i.org_id, installation_id: i.id, agent_id: i.agent_id, version_id: i.version_id, license_id: l.id, trigger: o.trigger, idempotency_key: o.key ?? null, region: i.region, test_mode: !!o.test, max_cost_micros: Math.round(m.limits.max_cost_per_run_usd * 1e6), parent_run_id: o.parent, workflow_run_id: o.workflowRun, use_credits: !!o.useCredits, status: m.format === 'local' ? 'waiting_device' : 'queued', on_device: m.format === 'local' });
       if (!o.test) await this.pay(t, run, l, i);
       const ref = await this.content.put(i.region, ownerOf(i), 'run', { task: o.task, data: o.data ?? null, ...(o.images?.length ? { images: o.images } : {}) }, { days: Math.max(1, this.days(m, i.retention_days)) });
       const r = (await t.one('update runs set input_ref = $2, input_hash = $3 where id = $1 returning *', [run.id, ref, sha256(o.task)]))!;
@@ -81,6 +83,11 @@ export class Runs implements OnModuleInit {
       return r;
     };
     return t ? go(t) : this.db.service(go);
+  }
+  private async chat(t: Tx, i: any, o: StartOptions): Promise<string> {
+    if (o.chat && o.chat !== 'new') return first(await t.one('update agent_chats set last_at = app_now() where id = $1 and installation_id = $2 and user_id = $3 returning id', [o.chat, i.id, o.user.id]), 'This chat').id;
+    const now = o.chat ? null : await t.one("update agent_chats set last_at = app_now() where id = (select id from agent_chats where installation_id = $1 and user_id = $2 and last_at > app_now() - interval '1 day' order by last_at desc limit 1) returning id", [i.id, o.user.id]);
+    return (now ?? await t.insert('agent_chats', { user_id: o.user.id, org_id: i.org_id, installation_id: i.id }))!.id;
   }
   /** Paid plans go first: their tasks pass the ones that came up to a minute earlier. */
   private async ahead(t: Tx, r: { user_id: string; org_id: string | null }) { return r.org_id || (await t.one('select plan from users where id = $1', [r.user_id]))?.plan !== 'free' ? 60 : 0; }
@@ -163,17 +170,17 @@ export class Runs implements OnModuleInit {
   }
   private async gather(r: Rc, input: any): Promise<AgentInput> {
     const history: AgentInput['history'] = [];
-    if (r.run.trigger === 'chat' && r.inst) for (const x of (await this.db.s.q("select input_ref, output_ref from runs where installation_id = $1 and user_id = $2 and trigger = 'chat' and status = 'succeeded' and not test_mode and queued_at < $3 and queued_at > $3 - interval '1 day' order by queued_at desc limit 4", [r.inst.id, r.run.user_id, r.run.queued_at])).reverse()) {
-      const [a, b] = await Promise.all([this.content.get(r.region, r.owner, x.input_ref), this.content.get(r.region, r.owner, x.output_ref)]); if (a?.task && b?.text) history.push({ role: 'user', content: a.task }, { role: 'assistant', content: b.text });
+    if (r.run.chat_id) for (const x of (await this.db.s.q("select input_ref, output_ref from runs where chat_id = $1 and user_id = $2 and status = 'succeeded' and not test_mode and queued_at < $3 order by queued_at desc limit 8", [r.run.chat_id, r.run.user_id, r.run.queued_at])).reverse()) {
+      const [a, b] = await Promise.all([this.content.get(r.region, r.owner, x.input_ref), this.content.get(r.region, r.owner, x.output_ref)]); if (a?.task && b?.text) history.push({ role: 'user', content: a.task.slice(0, 6000) }, { role: 'assistant', content: b.text.slice(0, 6000) });
     }
     const tz = (await this.db.s.one('select timezone from users where id = $1', [r.run.user_id]))?.timezone ?? 'UTC';
-    return { task: input.task, settings: r.settings, instructions: [r.man.instructions ?? '', ...(r.man.knowledge ?? []).map((k) => `<file name=${JSON.stringify(k.name)}>\n${k.text}\n</file>`)].join('\n\n'), own_instructions: takesInstructions(r.man.customization) ? r.inst?.own_instructions : '', now: r.run.started_at?.toISOString() ?? this.clock.now().toISOString(), timezone: tz, history, untrusted: input.data ? JSON.stringify(input.data).slice(0, 70_000) : undefined };
+    return { task: input.task, settings: r.settings, instructions: [r.man.instructions ?? '', ...(r.man.knowledge ?? []).map((k) => `<file name=${JSON.stringify(k.name)}>\n${k.text}\n</file>`)].join('\n\n'), own_instructions: takesInstructions(r.man.customization) ? r.inst?.own_instructions : '', now: r.run.started_at?.toISOString() ?? this.clock.now().toISOString(), timezone: tz, history, ...(r.practice || !r.inst ? {} : { mcp: asModelTools((await this.db.s.q("select m.tools, c.account as server from agent_mcp m join connections c on c.id = m.connection_id where m.installation_id = $1 and c.status = 'active' order by m.created_at", [r.inst.id])) as never) }), untrusted: input.data ? JSON.stringify(input.data).slice(0, 70_000) : undefined };
   }
   private async builder(r: Rc, input: any): Promise<string> {
     let seq = 0; const limit = this.clockOf(r);
     const call = async (m: string, p: any): Promise<Answer> => { limit(); return this.gateway.call(r, ++seq, m, p); };
     const granted = r.practice || r.run.test_mode ? undefined : (await this.db.s.q('select scope from grants where installation_id = $1 and revoked_at is null', [r.inst.id])).map((g) => g.scope);
-    return runBuilder({ model: async (req) => { const a = await call('model.complete', req); if (!a.ok) throw new RunStop('model', a.error, 'agent'); return a.result; }, tool: (name, params) => call('tools.call', { name, params }), progress: () => {} }, await this.input(r, input), toolsFor(r.man, granted));
+    const start = await this.input(r, input); return runBuilder({ model: async (req) => { const a = await call('model.complete', req); if (!a.ok) throw new RunStop('model', a.error, 'agent'); return a.result; }, tool: (name, params) => call('tools.call', { name, params }), progress: () => {} }, start, [...toolsFor(r.man, granted), ...(start.mcp ?? [])]);
   }
   private clockOf(r: Rc) { const end = Date.now() + r.man.limits.max_run_seconds * 1000; return () => { if (Date.now() > end) throw new RunStop('time', 'The agent ran out of time', 'agent'); }; }
 
@@ -211,7 +218,7 @@ export class Runs implements OnModuleInit {
   }
   /** The agent works on the supplier's server. Both sides sign every message; it is valid for one minute. */
   private async remote(r: Rc, input: any): Promise<string> {
-    const rm = r.man.remote!; const limit = this.clockOf(r); let payload: any = { type: 'start', ...(await this.input(r, input)), instructions: undefined, run: { id: r.run.id, trigger: r.run.trigger, test: r.run.test_mode }, tools: toolsFor(r.man) }; let seq = 0;
+    const rm = r.man.remote!; const limit = this.clockOf(r); const start = await this.input(r, input); let payload: any = { type: 'start', ...start, instructions: undefined, run: { id: r.run.id, trigger: r.run.trigger, test: r.run.test_mode }, tools: [...toolsFor(r.man), ...(start.mcp ?? [])] }; let seq = 0;
     for (let n = 1; n <= 60; n++) {
       limit(); const body = JSON.stringify(rm.protocol === 'mcp' ? { jsonrpc: '2.0', id: n, method: 'tools/call', params: { name: 'agentut.run', arguments: payload } } : { jsonrpc: '2.0', id: n, method: 'message/send', params: { message: { kind: 'message', messageId: `${r.run.id}-${n}`, role: 'user', parts: [{ kind: 'data', data: payload }] } } });
       const at = Math.floor(Date.now() / 1000); let x;
@@ -262,7 +269,7 @@ export class Runs implements OnModuleInit {
     const h = await t.one("select count(*) filter (where queued_at > app_now() - interval '1 hour')::int as hour, coalesce(sum(cost_micros) filter (where queued_at > app_now() - interval '1 hour'),0)::bigint as cost, coalesce(sum(cost_micros),0)::bigint / 168 as avg from runs where installation_id = $1 and queued_at > app_now() - interval '7 days'", [run.installation_id]);
     if (h!.hour > 10 && h!.avg > 0 && h!.cost > h!.avg * 3 && h!.cost > 2_000_000) { // 200% above the usual hour
       await this.audit.security('spend_growth', 'high', { user: run.user_id, agent: run.agent_id, run: run.id, details: { hour_micros: h!.cost, usual_micros: h!.avg }, action: 'agent paused' }, t); await t.q("update installations set status = 'paused', status_reason = 'spend_growth' where id = $1", [run.installation_id]);
-      await this.notify.user(run.user_id, 'limit.reached', { title: `We paused ${r.agent.name}`, body: 'It worked much more than usual in the last hour. Turn it on again if this is expected', link: `/agents/my/${run.installation_id}`, dedupe: `growth:${run.installation_id}:${this.clock.now().toISOString().slice(0, 13)}` }, t);
+      await this.notify.user(run.user_id, 'limit.reached', { title: `We paused ${r.agent.name}`, body: 'It worked much more than usual in the last hour. Turn it on again if this is expected', link: `/work/${run.installation_id}`, dedupe: `growth:${run.installation_id}:${this.clock.now().toISOString().slice(0, 13)}` }, t);
     }
   }
   private async tell(t: Tx, run: any, r: Rc, ok: boolean, f: { status: string; code?: string; text?: string }) {
@@ -296,7 +303,7 @@ export class Runs implements OnModuleInit {
   }
 }
 
-const runView = (r: any) => ({ id: r.id, installation_id: r.installation_id, agent_id: r.agent_id, agent: r.agent_name, slug: r.slug, icon: r.icon, cover: r.cover, trigger: r.trigger, status: r.status, error_code: r.error_code, error_text: r.error_text, fault: r.fault, version: r.version, test_mode: r.test_mode, steps: r.steps, charged: r.charged, cost_cents: r.credits_spent, seconds: r.seconds_used, rating: r.rating, model: r.model_used, queued_at: r.queued_at, started_at: r.started_at, finished_at: r.finished_at, ...(r.on_device ? { on_device: true, device_plan: r.device_plan, device_changes: r.device_changes } : {}) });
+const runView = (r: any) => ({ id: r.id, chat_id: r.chat_id, installation_id: r.installation_id, agent_id: r.agent_id, agent: r.agent_name, slug: r.slug, icon: r.icon, cover: r.cover, trigger: r.trigger, status: r.status, error_code: r.error_code, error_text: r.error_text, fault: r.fault, version: r.version, test_mode: r.test_mode, steps: r.steps, charged: r.charged, cost_cents: r.credits_spent, seconds: r.seconds_used, rating: r.rating, model: r.model_used, queued_at: r.queued_at, started_at: r.started_at, finished_at: r.finished_at, ...(r.on_device ? { on_device: true, device_plan: r.device_plan, device_changes: r.device_changes } : {}) });
 const RUN = 'select r.*, a.name as agent_name, a.slug, a.icon, a.cover, v.version from runs r join agents a on a.id = r.agent_id join agent_versions v on v.id = r.version_id';
 
 /** The filter of the log speaks in the words of people, the log keeps exact kinds. */
@@ -308,23 +315,41 @@ export class RunsController {
   /** A run is private to the person who started it. In a company a manager sees it only if the company said so. */
   private async own(ctx: Ctx, id: string) { return first(await this.db.tenant(ctx, (t) => t.one(`${RUN} where r.id = $1 and r.user_id = $2`, [id, ctx.userId])), 'This task'); }
 
-  @Api({ m: 'POST', path: '/v1/runs', access: 'user', idempotent: true, status: 201, limit: 60, summary: 'Start an agent', body: z.strictObject({ installation_id: uuid, task: z.string().trim().min(1, 'Write what the agent should do').max(20_000), test: z.boolean().default(false), use_credits: z.boolean().default(false), trigger: z.enum(['chat', 'button']).default('chat'), files: z.array(z.strictObject({ name: z.string().trim().min(1).max(200), content_base64: z.string().max(14_000_000) })).max(5).default([]) }) })
-  async start(@C() ctx: Ctx, @In() i: any, @Req() req: Request) {
-    const inst = first(await this.db.tenant(ctx, (t) => t.one('select id, user_id, org_id, license_id from installations where id = $1 and removed_at is null', [i.body.installation_id])), 'This agent');
-    if (inst.user_id !== ctx.userId && !(inst.org_id && await this.db.s.one('select 1 from license_seats where license_id = $1 and user_id = $2', [inst.license_id, ctx.userId]))) throw notFound('This agent');
-    const extra = i.body.files.length ? await attach(i.body.files) : null; if (extra && (await this.db.s.one('select a.format from installations i join agents a on a.id = i.agent_id where i.id = $1', [inst.id]))!.format === 'local') throw bad('local_agent', 'This agent works with folders of a computer, so files can’t be sent to it');
-    const r = await this.runs.start({ user: { id: ctx.userId, region: ctx.region }, installationId: inst.id, task: i.body.task, ...(extra ? { data: extra.files.length ? { files: extra.files } : undefined, images: extra.images } : {}), trigger: i.body.test ? 'setup' : i.body.trigger, test: i.body.test, useCredits: i.body.use_credits, key: req.header('idempotency-key') }); return runView(await this.own(ctx, r.id));
+  /** An agent of this person, or one of the company where the person has a seat. */
+  private async usable(ctx: Ctx, id: string) {
+    const x = first(await this.db.tenant(ctx, (t) => t.one('select id, user_id, org_id, license_id from installations where id = $1 and removed_at is null', [id])), 'This agent');
+    if (x.user_id !== ctx.userId && !(x.org_id && await this.db.s.one('select 1 from license_seats where license_id = $1 and user_id = $2', [x.license_id, ctx.userId]))) throw notFound('This agent'); return x;
   }
-  @Api({ m: 'GET', path: '/v1/runs', access: 'user', summary: 'My tasks', query: page.extend({ installation_id: uuid.optional(), status: z.enum(['queued', 'running', 'waiting_approval', 'waiting_device', 'succeeded', 'failed', 'cancelled', 'stopped']).optional(), text: z.enum(['1']).optional() }) })
+  @Api({ m: 'POST', path: '/v1/runs', access: 'user', idempotent: true, status: 201, limit: 60, summary: 'Start an agent', body: z.strictObject({ installation_id: uuid, task: z.string().trim().min(1, 'Write what the agent should do').max(20_000), test: z.boolean().default(false), use_credits: z.boolean().default(false), trigger: z.enum(['chat', 'button']).default('chat'), chat_id: z.union([uuid, z.literal('new')]).optional(), files: z.array(z.strictObject({ name: z.string().trim().min(1).max(200), content_base64: z.string().max(14_000_000) })).max(5).default([]) }) })
+  async start(@C() ctx: Ctx, @In() i: any, @Req() req: Request) {
+    const inst = await this.usable(ctx, i.body.installation_id);
+    const extra = i.body.files.length ? await attach(i.body.files) : null; if (extra && (await this.db.s.one('select a.format from installations i join agents a on a.id = i.agent_id where i.id = $1', [inst.id]))!.format === 'local') throw bad('local_agent', 'This agent works with folders of a computer, so files can’t be sent to it');
+    const r = await this.runs.start({ user: { id: ctx.userId, region: ctx.region }, installationId: inst.id, task: i.body.task, ...(extra ? { data: extra.files.length ? { files: extra.files } : undefined, images: extra.images } : {}), trigger: i.body.test ? 'setup' : i.body.trigger, chat: i.body.test ? undefined : i.body.chat_id, test: i.body.test, useCredits: i.body.use_credits, key: req.header('idempotency-key') }); return runView(await this.own(ctx, r.id));
+  }
+  @Api({ m: 'GET', path: '/v1/runs', access: 'user', summary: 'My tasks', query: page.extend({ installation_id: uuid.optional(), chat_id: z.union([uuid, z.literal('none')]).optional(), status: z.enum(['queued', 'running', 'waiting_approval', 'waiting_device', 'succeeded', 'failed', 'cancelled', 'stopped']).optional(), text: z.enum(['1']).optional() }) })
   async list(@C() ctx: Ctx, @In() i: any) {
-    const [at, id] = readCursor(i.query.cursor); const rows = await this.db.tenant(ctx, (t) => t.q(`select x.* from (${RUN}) x where x.user_id = $1 and x.trigger not in ('lab','test') and ($2::uuid is null or x.installation_id = $2) and ($3::text is null or x.status = $3) and ($4::timestamptz is null or (x.queued_at, x.id) < ($4, $5::uuid)) order by x.queued_at desc, x.id desc limit $6`, [ctx.userId, i.query.installation_id ?? null, i.query.status ?? null, at, id, i.query.limit]));
+    const [at, id] = readCursor(i.query.cursor); const rows = await this.db.tenant(ctx, (t) => t.q(`select x.* from (${RUN}) x where x.user_id = $1 and x.trigger not in ('lab','test') and ($2::uuid is null or x.installation_id = $2) and ($3::text is null or x.status = $3) and ($4::timestamptz is null or (x.queued_at, x.id) < ($4, $5::uuid)) and ($7::uuid is null or x.chat_id = $7) and (not $8 or (x.chat_id is null and x.trigger <> 'setup')) order by x.queued_at desc, x.id desc limit $6`, [ctx.userId, i.query.installation_id ?? null, i.query.status ?? null, at, id, i.query.limit, i.query.chat_id === 'none' ? null : i.query.chat_id ?? null, i.query.chat_id === 'none']));
     const items = await Promise.all(rows.map(async (r) => ({ ...runView(r), ...(i.query.text ? { task: (await this.content.get(r.region, ownerOf(r), r.input_ref))?.task ?? null, output: (await this.content.get(r.region, ownerOf(r), r.output_ref))?.text ?? null } : {}) })));
     return { items, next_cursor: rows.length === i.query.limit ? cursorOf({ created_at: rows.at(-1).queued_at, id: rows.at(-1).id }) : null };
+  }
+  @Api({ m: 'GET', path: '/v1/installations/:id/chats', access: 'user', summary: 'My conversations with an agent' })
+  async chats(@C() ctx: Ctx, @In() i: any) {
+    await this.usable(ctx, i.params.id);
+    const rows = await this.db.tenant(ctx, (t) => t.q("select c.id, c.last_at, f.input_ref, f.region, f.user_id, f.org_id, l.status, n.auto as n from agent_chats c join lateral (select input_ref, region, user_id, org_id from runs where chat_id = c.id order by queued_at limit 1) f on true join lateral (select status from runs where chat_id = c.id order by queued_at desc limit 1) l on true, lateral (select count(*)::int as auto from runs where chat_id = c.id) n where c.installation_id = $1 and c.user_id = $2 order by c.last_at desc limit 50", [i.params.id, ctx.userId]));
+    const auto = await this.db.tenant(ctx, (t) => t.one("select count(*)::int as n from runs where installation_id = $1 and user_id = $2 and chat_id is null and trigger not in ('lab','test','setup')", [i.params.id, ctx.userId]));
+    return { items: await Promise.all(rows.map(async (c) => ({ id: c.id, title: String((await this.content.get(c.region, ownerOf(c), c.input_ref))?.task ?? '').replace(/\s+/g, ' ').slice(0, 80) || null, status: c.status, tasks: c.n, last_at: c.last_at }))), automatic: auto!.n };
+  }
+  @Api({ m: 'DELETE', path: '/v1/chats/:id', access: 'user', summary: 'Delete a conversation with an agent and its texts' })
+  async forget(@C() ctx: Ctx, @In() i: any) {
+    const c = first(await this.db.tenant(ctx, (t) => t.one('select id from agent_chats where id = $1 and user_id = $2', [i.params.id, ctx.userId])), 'This chat'); const rs = await this.db.s.q('select id, region, user_id, org_id, status, input_ref, output_ref from runs where chat_id = $1', [c.id]); if (rs.some((r) => !FINAL.includes(r.status))) throw conflict('still_running', 'A task in this chat is still running. Stop it first');
+    const steps = await this.db.s.q('select r.region, r.user_id, r.org_id, s.params_ref, s.result_ref from run_steps s join runs r on r.id = s.run_id where r.chat_id = $1', [c.id]);
+    await this.db.service(async (t) => { await t.q("update run_steps s set params_ref = null, result_ref = null, summary = '' from runs r where r.id = s.run_id and r.chat_id = $1", [c.id]); await t.q('update runs set input_ref = null, output_ref = null where chat_id = $1', [c.id]); await t.q('delete from agent_chats where id = $1', [c.id]); });
+    for (const r of rs) await this.content.remove(r.region, ownerOf(r), [r.input_ref, r.output_ref]); for (const s of steps) await this.content.remove(s.region, ownerOf(s), [s.params_ref, s.result_ref]); return { ok: true };
   }
   @Api({ m: 'GET', path: '/v1/runs/:id', access: 'user', summary: 'One task with its result and steps' })
   async one(@C() ctx: Ctx, @In() i: any) {
     const r = await this.own(ctx, i.params.id); const o = ownerOf(r); const [input, output, steps, pending] = await Promise.all([this.content.get(r.region, o, r.input_ref), this.content.get(r.region, o, r.output_ref), this.db.s.q("select seq, kind, name, status, summary, ms, started_at from run_steps where run_id = $1 and kind <> 'model' order by seq", [r.id]), this.db.s.q("select id, summary, kind, recipient, expires_at from approvals where run_id = $1 and status = 'pending'", [r.id])]);
-    return { ...runView(r), task: input?.task ?? null, files: [...(input?.data?.files ?? []), ...(input?.images ?? [])].map((f: any) => f.name), output: output?.text ?? null, content_removed: !input, steps: steps.map((s) => ({ ...s, label: TOOL_MAP.get(s.name)?.scope ? SCOPE_MAP.get(TOOL_MAP.get(s.name)!.scope)!.label : s.name })), approvals: pending };
+    return { ...runView(r), task: input?.task ?? null, files: [...(input?.data?.files ?? []), ...(input?.images ?? [])].map((f: any) => f.name), output: output?.text ?? null, content_removed: !input, steps: steps.map((s) => ({ ...s, label: TOOL_MAP.get(s.name)?.scope ? SCOPE_MAP.get(TOOL_MAP.get(s.name)!.scope)!.label : s.name.startsWith('mcp.') ? 'A tool of your MCP server' : s.name })), approvals: pending };
   }
   @Api({ m: 'GET', path: '/v1/runs/:id/events', access: 'user', raw: true, summary: 'Progress as server-sent events' })
   async events(@C() ctx: Ctx, @In() i: any, @Req() req: Request, @Res() res: Response) {
@@ -343,7 +368,7 @@ export class RunsController {
   async retry(@C() ctx: Ctx, @In() i: any, @Req() req: Request) {
     const r = await this.own(ctx, i.params.id); if (!FINAL.includes(r.status)) throw conflict('still_running', 'This task is still running'); if (!r.installation_id) throw notFound('This agent');
     const input = await this.content.get(r.region, ownerOf(r), r.input_ref); if (!input) throw conflict('removed', 'The text of this task is no longer stored');
-    const n = await this.runs.start({ user: { id: ctx.userId, region: ctx.region }, installationId: r.installation_id, task: input.task, data: input.data, images: input.images, trigger: r.trigger === 'setup' ? 'setup' : 'button', test: r.test_mode, parent: r.id, key: req.header('idempotency-key') }); return runView(await this.own(ctx, n.id));
+    const n = await this.runs.start({ user: { id: ctx.userId, region: ctx.region }, installationId: r.installation_id, task: input.task, data: input.data, images: input.images, trigger: r.trigger === 'setup' ? 'setup' : 'button', chat: r.chat_id ?? undefined, test: r.test_mode, parent: r.id, key: req.header('idempotency-key') }); return runView(await this.own(ctx, n.id));
   }
   @Api({ m: 'POST', path: '/v1/runs/:id/rating', access: 'user', summary: 'Rate a result', body: z.strictObject({ rating: z.union([z.literal(1), z.literal(-1)]) }) })
   async rate(@C() ctx: Ctx, @In() i: any) { const r = await this.own(ctx, i.params.id); await this.db.s.q('update runs set rating = $2 where id = $1', [r.id, i.body.rating]); if (i.body.rating < 0) await this.db.s.q('update agent_versions set complaints = complaints + 1 where id = $1 and $2::int is distinct from -1', [r.version_id, r.rating]); return { ok: true }; }
@@ -366,7 +391,7 @@ export class RunsController {
     return { items: rows.map((a) => this.view(a)), next_cursor: null };
   }
   @Api({ m: 'GET', path: '/v1/approvals/:id', access: 'user', summary: 'What exactly the agent wants to do' })
-  async approvalOne(@C() ctx: Ctx, @In() i: any) { const a = await this.approval(ctx, i.params.id, this.db.s); const who = a.decided_by ? await this.db.s.one('select coalesce(name, email) as name from users where id = $1', [a.decided_by]) : null; return { ...this.view(a), decided_by: who ? { name: a.decided_by === ctx.userId ? 'You' : who.name, device: ({ ios: 'iPhone', android: 'Android phone', macos: 'Mac', windows: 'Windows computer', web: 'browser' } as Record<string, string>)[a.decided_from] ?? null } : null, can_decide: a.approvers.includes(ctx.userId) && a.status === 'pending' && a.expires_at > this.clock.now(), payload: await this.content.get(a.region, ownerOf(a), a.edited_ref ?? a.payload_ref), decline_reason: a.decline_reason, remember: ['send_one'].includes(a.kind) ? 'recipient' : a.kind === 'modify_record' ? 'tool' : null }; }
+  async approvalOne(@C() ctx: Ctx, @In() i: any) { const a = await this.approval(ctx, i.params.id, this.db.s); const who = a.decided_by ? await this.db.s.one('select coalesce(name, email) as name from users where id = $1', [a.decided_by]) : null; return { ...this.view(a), decided_by: who ? { name: a.decided_by === ctx.userId ? 'You' : who.name, device: ({ ios: 'iPhone', android: 'Android phone', macos: 'Mac', windows: 'Windows computer', web: 'browser' } as Record<string, string>)[a.decided_from] ?? null } : null, can_decide: a.approvers.includes(ctx.userId) && a.status === 'pending' && a.expires_at > this.clock.now(), payload: await this.content.get(a.region, ownerOf(a), a.edited_ref ?? a.payload_ref), decline_reason: a.decline_reason, remember: ['send_one'].includes(a.kind) ? 'recipient' : a.kind === 'modify_record' && !a.tool.startsWith('mcp.') ? 'tool' : null }; }
   @Api({ m: 'POST', path: '/v1/approvals/:id/decision', access: 'user', idempotent: true, summary: 'Approve, edit or decline an action', body: z.strictObject({ decision: z.enum(['approve', 'decline']), payload: z.record(z.string(), z.unknown()).optional(), reason: z.string().max(500).optional(), remember: z.boolean().default(false) }) })
   async decide(@C() ctx: Ctx, @In() i: any) {
     const b = i.body; const res = await this.db.service(async (t) => {
@@ -375,7 +400,7 @@ export class RunsController {
       if (b.decision === 'decline') { await t.q("update approvals set status = 'declined', decided_by = $2, decided_at = app_now(), decided_from = $3, decline_reason = $4 where id = $1", [a.id, ctx.userId, ctx.platform, b.reason ?? null]); await this.audit.log(ctx, { action: 'approval.decline', object: ['approval', a.id], org: a.org_id }, t); return { a, done: true, status: 'declined' }; }
       // In the apps every approval is signed on the device: a phone left on a table must not approve anything. One signature is one approval.
       const age = ctx.reauthAt ? this.clock.ms() - ctx.reauthAt : Infinity; if (i.body.decision === 'approve' && ctx.platform !== 'web' && age > 2 * MIN) throw reauth(); if (a.needs_reauth && age > 10 * MIN) throw reauth(); if (ctx.platform !== 'web' && ctx.sessionId) await t.q('update sessions set reauth_at = null where id = $1', [ctx.sessionId]);
-      let hash = a.payload_hash; let edited: string | null = a.edited_ref; let summary = a.summary; let recipient = a.recipient; const tool = TOOL_MAP.get(a.tool)!;
+      let hash = a.payload_hash; let edited: string | null = a.edited_ref; let summary = a.summary; let recipient = a.recipient; const outside = a.tool.startsWith('mcp.'); const tool = outside ? { params: z.record(z.string().max(200), z.unknown()), summary: () => a.summary, recipient: () => a.recipient } : TOOL_MAP.get(a.tool)!;
       if (b.payload) { // an edit changes the fingerprint, so exactly the edited text is executed
         const p = tool.params.safeParse(b.payload); if (!p.success) throw bad('invalid_input', p.error.issues[0].message, { fields: Object.fromEntries(p.error.issues.map((x) => [x.path.join('.'), x.message])) });
         hash = fingerprint(p.data); if (hash !== a.payload_hash) { edited = await this.content.put(a.region, ownerOf(a), 'approval', p.data, { days: 30 }); summary = tool.summary(p.data as never); recipient = tool.recipient?.(p.data as never) ?? null; }
@@ -383,7 +408,7 @@ export class RunsController {
       const votes = [...a.votes, { by: ctx.userId, step: a.chain_step, at: this.clock.now().toISOString() }]; const next = a.approver_roles[a.chain_step + 1]; await this.audit.log(ctx, { action: 'approval.approve', object: ['approval', a.id], org: a.org_id }, t);
       if (next) { const who = await this.gateway.approvers(t, a.org_id, next, a.user_id); await t.q('update approvals set chain_step = chain_step + 1, approvers = $2, votes = $3, payload_hash = $4, edited_ref = $5, summary = $6, recipient = $7, edited = $5::uuid is not null where id = $1', [a.id, who, JSON.stringify(votes), hash, edited, summary, recipient]); for (const u of who) await this.notify.user(u, 'approval.requested', { title: `${a.agent} needs your approval`, body: summary, link: `/approvals/${a.id}`, agentId: a.agent_id, dedupe: `approval:${a.id}:${u}` }, t); return { a, done: false, status: 'pending' }; }
       await t.q("update approvals set status = 'approved', decided_by = $2, decided_at = app_now(), decided_from = $3, votes = $4, payload_hash = $5, edited_ref = $6, summary = $7, recipient = $8, edited = $6::uuid is not null where id = $1", [a.id, ctx.userId, ctx.platform, JSON.stringify(votes), hash, edited, summary, recipient]);
-      if (b.remember && a.installation_id && a.user_id === ctx.userId && (a.kind === 'send_one' ? recipient : a.kind === 'modify_record')) await t.q('update installations set preapproved = preapproved || $2::jsonb where id = $1', [a.installation_id, JSON.stringify([{ tool: a.tool, ...(a.kind === 'send_one' ? { recipient } : {}), at: this.clock.now().toISOString() }])]);
+      if (b.remember && !outside && a.installation_id && a.user_id === ctx.userId && (a.kind === 'send_one' ? recipient : a.kind === 'modify_record')) await t.q('update installations set preapproved = preapproved || $2::jsonb where id = $1', [a.installation_id, JSON.stringify([{ tool: a.tool, ...(a.kind === 'send_one' ? { recipient } : {}), at: this.clock.now().toISOString() }])]);
       return { a, done: true, status: 'approved' };
     });
     if (res.done) await this.runs.resume(res.a.run_id); this.bus.publish(`user:${ctx.userId}`, { kind: 'approval', id: res.a.id }); return { id: res.a.id, status: res.status, run_id: res.a.run_id };

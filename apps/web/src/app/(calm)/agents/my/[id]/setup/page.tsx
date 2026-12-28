@@ -1,4 +1,4 @@
-import { Setup } from '@/components/setup';
+import { redirect } from 'next/navigation';
 
-export const metadata = { title: 'Set up an agent', robots: { index: false } };
-export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> }) { return <Setup id={(await params).id} q={await searchParams} />; }
+/** The setup is a part of the workspace. Apps on the phone and the computer open this address. */
+export default async function Page({ params }: { params: Promise<{ id: string }> }) { redirect(`/work/${(await params).id}?panel=apps`); }

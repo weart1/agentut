@@ -32,12 +32,12 @@
 | B-14 | Регистрация и вход | `(calm)/sign-in`, `(calm)/sign-up`, `(calm)/recovery` | ACC-1, ACC-4 |
 | B-15 | Первые шаги | `(calm)/onboarding` | `buyer.spec.ts` |
 | B-16 | Оплата | `(calm)/checkout`, `(calm)/pay/[session]` | BUY-2, BUY-4, PAY-1 |
-| B-17 | Доступы агента | `(calm)/agents/my/[id]/setup` | INS-1 |
-| B-18 | Подключение сервиса | `(calm)/agents/my/[id]/setup`, `(my)/connections` | SEC-2 |
-| B-19 | Настройка агента | `(calm)/agents/my/[id]/setup` | INS-2 |
-| B-19a | Агент готов | `(calm)/agents/my/[id]/setup`, последний шаг | `buyer.spec.ts` |
+| B-17 | Доступы агента | `work/[id]`, правая панель и первый вход | INS-1 |
+| B-18 | Подключение сервиса | `work/[id]`, `(my)/connections` | SEC-2, `mcp.test.ts` |
+| B-19 | Настройка агента | `work/[id]`, вкладка Settings | INS-2 |
+| B-19a | Агент готов | `work/[id]`, кнопка Start working | `buyer.spec.ts` |
 | B-20 | Мои агенты | `(my)/app/agents` | — |
-| B-21 | Экран агента | `(my)/agents/my/[id]` | RUN-1, RUN-3 |
+| B-21 | Рабочее место: агенты, чаты, разработчик | `work/[id]` | RUN-1, RUN-3, `work.test.ts` |
 | B-22 | Подтверждение | `(my)/approvals/[id]` | `approvals.spec.ts` |
 | B-23 | Журнал действий | `(my)/activity`, `(my)/runs/[id]` | RUN-3 |
 | B-24 | Расписания | `(my)/schedules` | RUN-1 |

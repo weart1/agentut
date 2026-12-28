@@ -9,7 +9,7 @@ export interface AgentIO {
   tool(name: string, params: unknown): Promise<{ ok: true; result: unknown } | { ok: false; error: string }>;
   progress(text: string): void;
 }
-export interface AgentInput { task: string; settings: Record<string, unknown>; instructions: string; own_instructions?: string; now: string; timezone: string; history?: { role: 'user' | 'assistant'; content: string }[]; untrusted?: string }
+export interface AgentInput { task: string; settings: Record<string, unknown>; instructions: string; own_instructions?: string; now: string; timezone: string; history?: { role: 'user' | 'assistant'; content: string }[]; untrusted?: string; /** Tools of MCP servers that the user gave to this agent. */ mcp?: ModelTool[] }
 
 export const wireSchema = (s: z.ZodType): any => { const j = z.toJSONSchema(s, { io: 'input', unrepresentable: 'any' }) as any; delete j.$schema; return j; };
 /** Only tools covered by the access in the manifest are shown to the model. The gateway checks again. */

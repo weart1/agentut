@@ -96,6 +96,11 @@ export class SessionReader {
     if (u.ip_rules && meta.ip && !(u.ip_rules as string[][]).every((l) => l.includes(meta.ip))) throw forbidden('Your company allows sign-in only from its own network');
     return { userId: u.id, email: u.email, name: u.name, country: u.country, region: u.region as Region, timezone: u.timezone, mfa: u.totp_enabled || u.has_passkey, sessionId: sid, audience: aud, platform: u.platform ?? 'web', deviceId: u.device_id, reauthAt: u.reauth_at ? u.reauth_at.getTime() : null, orgs: aud === 'staff' ? [] : u.orgs, suppliers: aud === 'staff' ? [] : u.suppliers, staff: u.staff_roles && aud === 'staff' ? { roles: u.staff_roles as StaffRole[] } : undefined, ...meta };
   }
+  /** A key of a person for other programs. It opens only the MCP address, never the rest of the API. */
+  async byMcpKey(raw: string, req: Request): Promise<{ id: string; ids: string[]; ctx: Ctx } | null> {
+    const k = await this.db.s.one('update mcp_keys set last_used_at = app_now() where key_hash = $1 and revoked_at is null and expires_at > app_now() returning *', [sha256(raw)]); if (!k) return null;
+    const ctx = await this.load(k.user_id, null, 'app', { ip: req.ip ?? '', requestId: (req as any).requestId }); return ctx ? { id: k.id, ids: k.installation_ids, ctx } : null;
+  }
   private async apiKey(raw: string, req: Request): Promise<Ctx | null> {
     const k = await this.db.s.one('update supplier_api_keys set last_used_at = app_now() where key_hash = $1 and revoked_at is null and expires_at > app_now() returning *', [sha256(raw)]);
     if (!k) return null;

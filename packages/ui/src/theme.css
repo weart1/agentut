@@ -1,6 +1,7 @@
 /* The only place with colors, sizes and shapes. Default Tailwind values are switched off, so a color outside this list can't be used. */
 @import 'tailwindcss';
 @import '@fontsource-variable/inter';
+@import '@fontsource-variable/geist';
 @import '@fontsource/unbounded/600.css';
 @source './**/*.tsx';
 
@@ -8,6 +9,7 @@
   --color-*: initial;
   --color-page: #ffffff;
   --color-panel: #f2f4f7;
+  --color-side: #fafafa;
   --color-accent: #e6f2ff;
   --color-line: #e1e3e8;
   --color-control: #7f899f;
@@ -72,6 +74,23 @@
   --animate-pulse: pulse 1.6s ease-in-out infinite;
   @keyframes pulse { 50% { opacity: 0.55; } }
 }
+
+/* The workspace is a tool for a whole day: one quiet typeface, neutral greys, thin lines. Blue stays for the main action.
+   The rules sit on body, so windows and menus that open above the page look the same. */
+body:has(.work) {
+  --font-sans: 'Geist Variable', 'Inter Variable', system-ui, sans-serif;
+  --color-panel: #f4f4f3;
+  --color-side: #fafafa;
+  --color-accent: #eeeeec;
+  --color-tag-blue-bg: #e5e5e2;
+  --color-line: #e7e7e4;
+  --color-control: #8a8a85;
+  --color-ink: #1f1f1e;
+  --color-muted: #64645f;
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+}
+body:has(.work) .shadow-pop { --tw-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 4px 16px rgb(0 0 0 / 0.05); }
 
 @layer base {
   * { border-color: var(--color-line); }

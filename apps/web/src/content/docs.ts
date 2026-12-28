@@ -121,7 +121,7 @@ def run(ctx):
 ${T}
 
 ## What is in ctx
-${table(['Need', 'Call'], [['The task and settings', '`ctx.task`, `ctx.settings`, `ctx.ownInstructions`, `ctx.history`'], ['A service of the buyer', '`ctx.tool(name, params)`'], ['A language model', '`ctx.ask(text)` or `ctx.model({ system, messages, tools })`'], ['Your server', '`ctx.fetch(url)`, only for `network.allow`'], ['A line about progress', '`ctx.progress(text)`'], ['Your own log', '`ctx.log(message)`. Never write data of the buyer there']])}
+${table(['Need', 'Call'], [['The task and settings', '`ctx.task`, `ctx.settings`, `ctx.ownInstructions`, `ctx.history`'], ['A service of the buyer', '`ctx.tool(name, params)`'], ['Tools the buyer added from MCP servers', '`ctx.mcpTools`, in Python `ctx.mcp_tools`. Call them with `ctx.tool`'], ['A language model', '`ctx.ask(text)` or `ctx.model({ system, messages, tools })`'], ['Your server', '`ctx.fetch(url)`, only for `network.allow`'], ['A line about progress', '`ctx.progress(text)`'], ['Your own log', '`ctx.log(message)`. Never write data of the buyer there']])}
 
 ## Approvals
 You don’t write anything for them. A call that needs an approval returns after the buyer answers. It can take up to 24 hours, so the run is stopped and later started again **from the beginning**. Finished calls return their saved results. Ask for the same things in the same order, and don’t use random values before a call.
@@ -176,6 +176,30 @@ ${T}
 The same function works in the sandbox and on your server.
 
 The kit takes the public keys of Agentut from \`GET /v1/platform-keys\` and asks again when they change. Without the kit, check the header \`x-agentut-signature\`: an Ed25519 signature of \`<x-agentut-timestamp>.<body>\`, not older than a minute.` },
+  { slug: 'mcp', title: 'MCP and your own API', icon: 'plug', about: 'Your tools for an agent, and your agents in other programs', body: `
+## Give an agent your own tools
+
+Open the agent in the workspace, choose **Apps**, then **Add an MCP server**. Enter the address and, if the server needs one, a key. The address must start with https and be open from the internet.
+
+- Tools that only read work at once. You can ask the agent to check with you first.
+- All other tools ask you every time.
+- If the server changes a tool, the tool turns off until you look at it again.
+- One agent can have up to 5 servers. Servers that only offer a sign-in page don't work yet.
+
+## Connect any API
+
+A service without MCP works by its API. Choose **Connect an API**, enter the address all requests start with, such as https://api.example.com/v1, and a key. The agent gets two tools: it looks things up at once, and asks you before it adds or changes anything. It can't leave the address you entered, and it never sees the key.
+
+Not sure what to connect? Tell the setup helper in the workspace what you want the agent to do.
+
+## Call your agents from another program
+
+Open **Connections**, then **Create a key**. Choose the agents and how long the key works. The key is shown once, together with a command for Claude Code and settings for Cursor.
+
+${table(['Tool', 'What it does'], [['\`ask_<agent>\`', 'Gives a task to the agent. Send \`chat_id\` from the last answer to go on with the same chat'], ['\`get_result\`', 'Reads the answer of a task that takes longer than 45 seconds']])}
+
+Each task counts as a run. If the agent wants to send or change something, you approve it on Agentut. A program with the key can't approve. Programs that need a sign-in page instead of a key, such as Claude on the web, don't work yet. Agents of a company and agents on a computer can't be called this way.
+` },
   { slug: 'computer', title: 'Agents for a computer', icon: 'laptop', about: 'Work with files, without an upload', body: `
 Such an agent runs inside the Agentut app on macOS and Windows. It is a WebAssembly module in a separate process without
 access to files, network and time. It sees names of files in the folders that the person chose, may read them, and returns

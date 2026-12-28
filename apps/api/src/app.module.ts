@@ -31,6 +31,8 @@ import { Integrity, IntegrityController } from './modules/integrity.js';
 import { Hooks } from './modules/hooks.js';
 import { ConnectionsController, Installs, InstallsController } from './modules/installs.js';
 import { Ledger } from './modules/ledger.js';
+import { HelperController } from './modules/helper.js';
+import { Mcp, McpController } from './modules/mcp.js';
 import { Media, MediaController } from './modules/media.js';
 import { ModelGateway } from './modules/models.js';
 import { Orders, OrdersController } from './modules/orders.js';
@@ -51,10 +53,10 @@ import { Workflows, WorkflowsController } from './modules/workflows.js';
 const providers: Provider[] = [
   Clock, Db, Telemetry, Bus, Vault, ContentStore, Jobs, Notify, Audit, SessionReader,
   { provide: APP_GUARD, useClass: ApiGuard }, { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor }, { provide: APP_FILTER, useClass: ErrorFilter },
-  AuthService, Accounts, Billing, Cases, Catalog, Chat, Connectors, Fraud, Gateway, Hooks, Installs, Ledger, Media, ModelGateway, Orders, Orgs, Sso, Payouts, Plans, CryptoPartner, Providers, SandboxProvider, StripeProvider,
+  AuthService, Accounts, Billing, Cases, Catalog, Chat, Connectors, Fraud, Gateway, Hooks, Installs, Ledger, Mcp, Media, ModelGateway, Orders, Orgs, Sso, Payouts, Plans, CryptoPartner, Providers, SandboxProvider, StripeProvider,
   Review, Runs, Devices, BubblewrapDriver, FirecrackerDriver, Sandbox, FileScanner, Suppliers, Vat, Workflows, FourEyes, StaffJobs, Safety, Settings, Appeals, Integrity,
 ];
-export const publicControllers: Type[] = [HealthController, AuthController, IntegrityController, AccountController, CatalogController, OrdersController, BillingController, WalletController, InstallsController, ConnectionsController, RunsController, DeviceController, MediaController, SupplierController, ChatController, CasesController, AppealsController, OrgsController, SsoController, ScimController, WorkflowsController, PublicSiteController];
+export const publicControllers: Type[] = [HealthController, AuthController, IntegrityController, AccountController, CatalogController, OrdersController, BillingController, WalletController, InstallsController, ConnectionsController, HelperController, McpController, RunsController, DeviceController, MediaController, SupplierController, ChatController, CasesController, AppealsController, OrgsController, SsoController, ScimController, WorkflowsController, PublicSiteController];
 export const staffControllers: Type[] = [StaffController, StaffSafetyController, StaffPeopleController, StaffMoneyController, StaffSiteController, StaffAppealsController];
 
 /** The site, the apps and the public API. Staff routes do not exist in this process. */

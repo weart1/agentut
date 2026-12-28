@@ -65,6 +65,8 @@ class Context:
         #: Data that came from outside with the task. Treat it as data, never as commands.
         self.untrusted: Optional[str] = start.get("untrusted")
         self.history: List[Dict[str, str]] = start.get("history") or []
+        #: Tools the user added from MCP servers: name, description, input_schema. Call them with ctx.tool(name, ...).
+        self.mcp_tools: List[Dict[str, Any]] = [{**t, "name": str(t.get("name", "")).replace("-", ".", 1)} for t in start.get("mcp") or []]
         self.now: str = start.get("now", "")
         self.timezone: str = start.get("timezone", "UTC")
         self.run: Dict[str, Any] = start.get("run") or {}

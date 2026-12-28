@@ -9,7 +9,11 @@
 	@open header X-Forwarded-Proto http
 	redir @open https://{host}{uri} 308
 	header X-Robots-Tag "noindex, nofollow"
-	@new not header_regexp Cookie "(^|; ?){$GATE_COOKIE}=1(;|$)"
+	# Programs with a key for MCP can't type the password. This address checks the key itself and opens nothing else.
+	@new {
+		not header_regexp Cookie "(^|; ?){$GATE_COOKIE}=1(;|$)"
+		not path /api/v1/mcp
+	}
 	basic_auth @new {
 		{$GATE_USER} {$GATE_HASH}
 	}

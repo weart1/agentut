@@ -43,7 +43,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
 }
 
 /** A small list that opens from a button. */
-export function Menu({ label, icon = 'more', items, button, align = 'right' }: { label: string; icon?: string; align?: 'left' | 'right'; button?: ReactNode; items: ({ label: string; icon?: string; danger?: boolean; href?: string; run?: () => void; disabled?: boolean } | false | null | undefined)[] }) {
+export function Menu({ label, icon = 'more', items, button, align = 'right', up }: { label: string; icon?: string; align?: 'left' | 'right'; /** Opens above the button. */ up?: boolean; button?: ReactNode; items: ({ label: string; icon?: string; danger?: boolean; href?: string; run?: () => void; disabled?: boolean } | false | null | undefined)[] }) {
   const [open, setOpen] = useState(false); const box = useRef<HTMLDivElement>(null); const list = items.filter(Boolean) as Exclude<(typeof items)[number], false | null | undefined>[];
   useEffect(() => { if (!open) return; const out = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); }; document.addEventListener('mousedown', out); (box.current?.querySelector('[role=menuitem]') as HTMLElement)?.focus(); return () => document.removeEventListener('mousedown', out); }, [open]);
   const move = (e: React.KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); (box.current?.querySelector('button') as HTMLElement)?.focus(); } const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (!d) return; e.preventDefault(); const all = [...(box.current?.querySelectorAll('[role=menuitem]') ?? [])] as HTMLElement[]; all[(all.indexOf(document.activeElement as HTMLElement) + d + all.length) % all.length]?.focus(); };
@@ -51,7 +51,7 @@ export function Menu({ label, icon = 'more', items, button, align = 'right' }: {
   return (
     <div ref={box} className="relative" onKeyDown={move}>
       {button ? <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} className="rounded-ctl"><span className="sr-only">{label}: </span>{button}</button> : <IconButton icon={icon} label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />}
-      {open && <div role="menu" aria-label={label} className={cn('absolute z-40 mt-2 w-60 rounded-card border bg-page p-2 shadow-pop', align === 'right' ? 'right-0' : 'left-0')}>{list.map((i) => (i.href ? <a key={i.label} role="menuitem" href={i.href} className={row(i.danger)}>{i.icon && <Icon name={i.icon} size={18} />}{i.label}</a> : <button key={i.label} role="menuitem" type="button" disabled={i.disabled} onClick={() => { setOpen(false); i.run?.(); }} className={row(i.danger)}>{i.icon && <Icon name={i.icon} size={18} />}{i.label}</button>))}</div>}
+      {open && <div role="menu" aria-label={label} className={cn('absolute z-40 w-60 rounded-card border bg-page p-2 shadow-pop', up ? 'bottom-full mb-2' : 'mt-2', align === 'right' ? 'right-0' : 'left-0')}>{list.map((i) => (i.href ? <a key={i.label} role="menuitem" href={i.href} className={row(i.danger)}>{i.icon && <Icon name={i.icon} size={18} />}{i.label}</a> : <button key={i.label} role="menuitem" type="button" disabled={i.disabled} onClick={() => { setOpen(false); i.run?.(); }} className={row(i.danger)}>{i.icon && <Icon name={i.icon} size={18} />}{i.label}</button>))}</div>}
     </div>
   );
 }

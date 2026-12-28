@@ -2673,6 +2673,40 @@
     }
    }
   },
+  "/v1/chats/{id}": {
+   "delete": {
+    "operationId": "deleteChatsId",
+    "tags": [
+     "General"
+    ],
+    "summary": "Delete a conversation with an agent and its texts",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/v1/checkout/card": {
    "post": {
     "operationId": "postCheckoutCard",
@@ -2931,6 +2965,10 @@
           "type": "string",
           "maxLength": 100
          },
+         "login": {
+          "type": "string",
+          "maxLength": 200
+         },
          "url": {
           "type": "string",
           "maxLength": 500,
@@ -3151,6 +3189,16 @@
      },
      {
       "name": "supplier_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "uuid",
+       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+     },
+     {
+      "name": "agent_id",
       "in": "query",
       "required": false,
       "schema": {
@@ -4380,6 +4428,40 @@
     }
    }
   },
+  "/v1/installations/{id}/chats": {
+   "get": {
+    "operationId": "getInstallationsIdChats",
+    "tags": [
+     "My agents"
+    ],
+    "summary": "My conversations with an agent",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/v1/installations/{id}/export": {
    "get": {
     "operationId": "getInstallationsIdExport",
@@ -4599,6 +4681,83 @@
     }
    }
   },
+  "/v1/installations/{id}/helper": {
+   "post": {
+    "operationId": "postInstallationsIdHelper",
+    "tags": [
+     "My agents"
+    ],
+    "summary": "Ask the helper what to connect to an agent. It only suggests, nothing changes",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "messages": {
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "role": {
+             "type": "string",
+             "enum": [
+              "user",
+              "helper"
+             ]
+            },
+            "text": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 2000
+            }
+           },
+           "required": [
+            "role",
+            "text"
+           ],
+           "additionalProperties": false
+          }
+         }
+        },
+        "required": [
+         "messages"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/v1/installations/{id}/history": {
    "get": {
     "operationId": "getInstallationsIdHistory",
@@ -4666,6 +4825,128 @@
       }
      }
     ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/installations/{id}/mcp/{connectionId}": {
+   "delete": {
+    "operationId": "deleteInstallationsIdMcpConnectionId",
+    "tags": [
+     "My agents"
+    ],
+    "summary": "Take an MCP server away from an agent",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "name": "connectionId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "put": {
+    "operationId": "putInstallationsIdMcpConnectionId",
+    "tags": [
+     "My agents"
+    ],
+    "summary": "Give an agent the tools of a connected MCP server, choose them or read the list again",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "name": "connectionId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "tools": {
+          "maxItems": 60,
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "name": {
+             "type": "string",
+             "maxLength": 200
+            },
+            "on": {
+             "type": "boolean"
+            },
+            "ask": {
+             "type": "boolean"
+            }
+           },
+           "required": [
+            "name",
+            "on",
+            "ask"
+           ],
+           "additionalProperties": false
+          }
+         }
+        },
+        "additionalProperties": false
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "description": "Success"
@@ -5375,6 +5656,122 @@
        "type": "string",
        "format": "uuid",
        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/mcp/keys": {
+   "get": {
+    "operationId": "getMcpKeys",
+    "tags": [
+     "General"
+    ],
+    "summary": "Keys that open my agents to other programs",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   },
+   "post": {
+    "operationId": "postMcpKeys",
+    "tags": [
+     "General"
+    ],
+    "summary": "Create a key for chosen agents. It is shown once",
+    "description": "Any signed-in person. Needs a fresh confirmation of the person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+         },
+         "installation_ids": {
+          "minItems": 1,
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+           "type": "string",
+           "format": "uuid",
+           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+         },
+         "days": {
+          "default": 90,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+         }
+        },
+        "required": [
+         "name",
+         "installation_ids"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/mcp/keys/{id}": {
+   "delete": {
+    "operationId": "deleteMcpKeysId",
+    "tags": [
+     "General"
+    ],
+    "summary": "Close a key at once",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
       }
      }
     ],
@@ -12687,6 +13084,24 @@
       }
      },
      {
+      "name": "chat_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string",
+         "format": "uuid",
+         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        {
+         "type": "string",
+         "const": "none"
+        }
+       ]
+      }
+     },
+     {
       "name": "status",
       "in": "query",
       "required": false,
@@ -12773,6 +13188,19 @@
           "enum": [
            "chat",
            "button"
+          ]
+         },
+         "chat_id": {
+          "anyOf": [
+           {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+           },
+           {
+            "type": "string",
+            "const": "new"
+           }
           ]
          },
          "files": {
