@@ -1,0 +1,27 @@
+# Builds the images of the demo server and puts them into the release called "server", where infra/server/install.sh takes them.
+# The server itself builds nothing, so its other projects do not lose memory.
+name: Demo server
+on:
+  workflow_dispatch: {}
+  push:
+    paths: ["infra/server/**", ".github/workflows/server-images.yml"]
+concurrency: { group: server-images, cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - run: for t in api worker web admin status; do docker build -q -f infra/docker/Dockerfile --target "$t" -t "agentut/$t:server" .; done
+      - name: Pack
+        run: |
+          mkdir out && docker save agentut/{api,worker,web,admin,status}:server | gzip -6 > out/images.tar.gz
+          cp infra/server/{compose.yml,Caddyfile,install.sh} out/ && cd out && sha256sum compose.yml Caddyfile images.tar.gz > SHA256SUMS && ls -la
+      - name: Publish
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+        run: |
+          gh release view server >/dev/null 2>&1 || gh release create server --prerelease --target "$GITHUB_SHA" --title "Demo server" --notes "Files for infra/server/install.sh. Made by a workflow, replaced with every change."
+          gh release upload server out/* --clobber

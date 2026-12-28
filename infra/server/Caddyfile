@@ -1,0 +1,59 @@
+# The gate of the demo. One password for everybody; after it a cookie, because browsers do not send a password with a live connection.
+{
+	admin off
+	auto_https off
+}
+
+(gate) {
+	header X-Robots-Tag "noindex, nofollow"
+	@new not header_regexp Cookie "(^|; ?){$GATE_COOKIE}=1(;|$)"
+	basic_auth @new {
+		{$GATE_USER} {$GATE_HASH}
+	}
+	# Below this line only people who know the password.
+	header @new +Set-Cookie "{$GATE_COOKIE}=1; Domain={$DOMAIN}; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Lax"
+	@basic header Authorization Basic*
+	request_header @basic -Authorization
+}
+
+(from) {
+	# Only the tunnel reaches the gate, and Cloudflare writes these two itself.
+	header_up X-Forwarded-For {http.request.header.CF-Connecting-IP}
+	header_up X-Client-Country {http.request.header.CF-IPCountry}
+	header_up X-Forwarded-Proto https
+}
+
+http://{$DOMAIN}:8080 {
+	route {
+		import gate
+		@api path /v1/* /scim/*
+		reverse_proxy @api api:4000 {
+			import from
+		}
+		reverse_proxy web:3000 {
+			import from
+		}
+	}
+}
+
+http://console.{$DOMAIN}:8080 {
+	route {
+		import gate
+		reverse_proxy admin:3003 {
+			import from
+		}
+	}
+}
+
+http://status.{$DOMAIN}:8080 {
+	route {
+		import gate
+		reverse_proxy status:3002 {
+			import from
+		}
+	}
+}
+
+http://:8081 {
+	respond "ok"
+}

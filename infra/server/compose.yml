@@ -1,0 +1,125 @@
+# The demo on one server, next to other projects. install.sh puts this file into /opt/agentut and starts it.
+# No port of the server is taken: people come through a Cloudflare Tunnel, then through the gate, which asks a password.
+# This is the practice mode: codes are shown on the page and payments are not real. Without the gate it must not be open.
+name: agentut
+x-limits: &small
+  restart: unless-stopped
+  # When the server runs out of memory, our parts stop first and the other projects stay.
+  oom_score_adj: 500
+  cpu_shares: 256
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+x-server: &server
+  <<: *small
+  environment: &env
+    NODE_ENV: development
+    DEV_LOGIN: "true"
+    INLINE_WORKER: "false"
+    RUN_WORKERS: "2"
+    WEB_URL: https://${DOMAIN}
+    ADMIN_URL: https://console.${DOMAIN}
+    STATUS_URL: https://status.${DOMAIN}
+    API_URL: https://${DOMAIN}
+    CONTENT_URL: https://${DOMAIN}
+    TRUST_PROXY: private
+    DATABASE_URL: postgres://agentut_app:${DB_PASSWORD}@db:5432/agentut
+    DATABASE_SERVICE_URL: postgres://agentut_service:${DB_PASSWORD}@db:5432/agentut
+    DATABASE_VAULT_URL: postgres://agentut_vault:${DB_PASSWORD}@db:5432/agentut
+    DATABASE_ADMIN_URL: postgres://postgres:${DB_PASSWORD}@db:5432/postgres
+    CONTENT_DB_US: postgres://agentut_service:${DB_PASSWORD}@db:5432/agentut_content_us
+    CONTENT_DB_EU: postgres://agentut_service:${DB_PASSWORD}@db:5432/agentut_content_eu
+    JWT_SECRET: ${JWT_SECRET}
+    KMS_LOCAL_KEY: ${KMS_LOCAL_KEY}
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  db:
+    <<: *small
+    image: postgres:16-alpine
+    command: ["postgres", "-c", "shared_buffers=96MB", "-c", "max_connections=100"]
+    environment: { POSTGRES_PASSWORD: "${DB_PASSWORD}" }
+    mem_limit: 400m
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], interval: 5s, timeout: 3s, retries: 30 }
+
+  prepare:
+    <<: *server
+    restart: "no"
+    image: agentut/worker:server
+    environment: { <<: *env, DEMO_DAYS: "40", SEED: "${SEED:-}" }
+    mem_limit: 640m
+    command: ["sh", "-c", "node dist/scripts/db.js migrate && if [ -n \"$$SEED\" ]; then node dist/scripts/seed.js; fi"]
+    depends_on: { db: { condition: service_healthy } }
+
+  api:
+    <<: *server
+    image: agentut/api:server
+    mem_limit: 384m
+    networks: { default: { aliases: [api.agentut.internal] } }
+    depends_on: { prepare: { condition: service_completed_successfully } }
+
+  console-api:
+    <<: *server
+    image: agentut/api:server
+    command: ["node", "dist/main-admin.js"]
+    environment: { <<: *env, HEALTH_PORT: "4001" }
+    mem_limit: 256m
+    networks: { default: { aliases: [console-api.agentut.internal] } }
+    depends_on: { api: { condition: service_healthy } }
+
+  # Runs the code of agents in a sandbox, which needs namespaces of its own. So this container has more rights than
+  # the others, and strangers must not be able to send code to it: keep the gate closed.
+  worker:
+    <<: *server
+    image: agentut/worker:server
+    mem_limit: 640m
+    pids_limit: 400
+    cap_add: [SYS_ADMIN, NET_ADMIN, SETUID, SETGID, SETPCAP, SYS_CHROOT]
+    security_opt: ["seccomp:unconfined", "apparmor:unconfined", "systempaths=unconfined"]
+    depends_on: { api: { condition: service_healthy } }
+
+  web:
+    <<: *small
+    image: agentut/web:server
+    environment: { WS_ORIGIN: "wss://${DOMAIN}", WEB_URL: "https://${DOMAIN}", API_URL: "http://api.agentut.internal:4000" }
+    mem_limit: 384m
+    depends_on: { api: { condition: service_healthy } }
+
+  admin:
+    <<: *small
+    image: agentut/admin:server
+    environment: { ADMIN_API_URL: "http://console-api.agentut.internal:4001" }
+    mem_limit: 256m
+    depends_on: { console-api: { condition: service_healthy } }
+
+  status:
+    <<: *small
+    image: agentut/status:server
+    environment: { API_URL: "http://api:4000", APP_URL: "https://${DOMAIN}", PROBE_WEB: "http://web:3000/robots.txt", STATUS_URL: "https://status.${DOMAIN}" }
+    mem_limit: 96m
+    depends_on: { api: { condition: service_healthy } }
+
+  gate:
+    <<: *small
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    environment: { DOMAIN: "${DOMAIN}", GATE_USER: "${GATE_USER}", GATE_HASH: "${GATE_HASH}", GATE_COOKIE: "${GATE_COOKIE}" }
+    mem_limit: 96m
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro"]
+    healthcheck: { test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8081/"], interval: 10s, timeout: 3s, retries: 10 }
+    depends_on: { web: { condition: service_healthy }, admin: { condition: service_healthy }, status: { condition: service_healthy } }
+
+  # Started by install.sh when the domain is connected.
+  tunnel:
+    <<: *small
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    profiles: [tunnel]
+    user: "0:0"
+    command: ["tunnel", "--no-autoupdate", "--config", "/etc/cloudflared/config.yml", "run"]
+    mem_limit: 128m
+    volumes: ["./cloudflared:/etc/cloudflared:ro"]
+    depends_on: { gate: { condition: service_healthy } }
+
+volumes: { db: {} }
