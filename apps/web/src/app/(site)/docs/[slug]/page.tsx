@@ -1,3 +1,4 @@
+import { Clip } from '@/components/clip';
 import { Markdown, slug as id } from '@agentut/ui';
 import type { Metadata } from 'next';
 import { Link } from '@agentut/ui';
@@ -17,6 +18,6 @@ function Methods() {
 export default async function Page({ params }: P) {
   const { slug } = await params; const n = DOCS.findIndex((x) => x.slug === slug); const d = DOCS[n]; if (!d) notFound(); const heads = [...d.body.matchAll(/^##\s+(.+)$/gm)].map((m) => m[1]!); const next = DOCS[n + 1];
   return <div className="wrap grid gap-8 lg:grid-cols-[14rem_minmax(0,1fr)]"><nav aria-label="Developer docs"><details className="rounded-ctl bg-panel lg:hidden"><summary className="flex min-h-12 cursor-pointer items-center px-4 font-medium">{d.title}</summary><Links now={slug} /></details><div className="sticky top-24 max-lg:hidden"><Links now={slug} /></div></nav>
-    <article className="min-w-0 max-w-3xl"><h1 className="text-title font-bold">{d.title}</h1><p className="mb-6 mt-1 text-muted">{d.about}</p>{heads.length > 3 && <ul className="mb-6 flex flex-wrap gap-x-4 gap-y-1 text-sm">{heads.map((h) => <li key={h}><a href={`#${id(h)}`} className="inline-block min-h-6 text-brand hover:underline">{h}</a></li>)}</ul>}{slug === 'api' ? <Methods /> : <Markdown text={d.body} />}{next && <p className="mt-10 border-t pt-4">Next: <Link href={`/docs/${next.slug}`} className="font-medium text-brand hover:underline">{next.title}</Link></p>}</article></div>;
+    <article className="min-w-0 max-w-3xl"><h1 className="text-title font-bold">{d.title}</h1><p className="mb-6 mt-1 text-muted">{d.about}</p>{heads.length > 3 && <ul className="mb-6 flex flex-wrap gap-x-4 gap-y-1 text-sm">{heads.map((h) => <li key={h}><a href={`#${id(h)}`} className="inline-block min-h-6 text-brand hover:underline">{h}</a></li>)}</ul>}{d.clip && <Clip id={d.clip} narrow className="mb-8" />}{slug === 'api' ? <Methods /> : <Markdown text={d.body} />}{next && <p className="mt-10 border-t pt-4">Next: <Link href={`/docs/${next.slug}`} className="font-medium text-brand hover:underline">{next.title}</Link></p>}</article></div>;
 }
 const Links = ({ now }: { now: string }) => <ul className="flex flex-col gap-0.5">{DOCS.map((d) => <li key={d.slug}><Link href={`/docs/${d.slug}`} aria-current={d.slug === now ? 'page' : undefined} className={`flex min-h-10 items-center rounded-ctl px-3 text-sm ${d.slug === now ? 'bg-accent font-semibold text-violet' : 'hover:bg-panel'}`}>{d.title}</Link></li>)}</ul>;

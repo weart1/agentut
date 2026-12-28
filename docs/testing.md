@@ -128,3 +128,7 @@ node tests/load/home.mjs https://test.<домен>/
 - [ ] Touch ID или Windows Hello при согласии. Окно закрывается через 15 минут покоя.
 - [ ] Обновление с прошлой версии. Изменённый файл обновления не ставится.
 - [ ] Крупный шрифт, клавиатура, VoiceOver и «Экранный диктор».
+
+## Обучающие ролики
+
+Короткие ролики рядом с инструкциями сняты с настоящих экранов: `tests/e2e/clips/clips.record.ts`. Если экран изменился, поднимите платформу с демо-данными и снимите заново: `cd tests/e2e && npx playwright test --project=clips --trace off`. Нужен `ffmpeg`. Чтобы кнопка Google в ролике была открыта, запустите API с любыми `GOOGLE_CLIENT_ID` и `GOOGLE_CLIENT_SECRET`. Файлы ложатся в `apps/web/public/clips`, шаги и время в `apps/web/src/content/clips.json`.

@@ -1,4 +1,5 @@
 'use client';
+import { ShowHow } from './clip';
 import { fmtDateTime, usd } from '@agentut/shared';
 import { api, Avatar, Button, Card, Chip, cn, Cover, Empty, Head, Icon, Input, Load, More, Note, Status, TextArea, useAct, useList, useApi } from '@agentut/ui';
 import { Link } from '@agentut/ui';
@@ -12,7 +13,7 @@ export function ApprovalList({ org, base = '/approvals' }: { org?: string; base?
   return <><div className="mb-4 flex gap-2"><Chip on={s === 'pending'} onClick={() => setS('pending')}>Waiting</Chip><Chip on={s === 'decided'} onClick={() => setS('decided')}>Decided</Chip></div>{l.error && <Note tone="danger">{l.error.message}</Note>}{!l.loading && !l.items.length && <Empty icon="hand" text={s === 'pending' ? 'Nothing waits for you' : 'No decisions yet'} about="Before an agent sends, pays, publishes or deletes, it asks here." />}
     <ul className="flex flex-col gap-3">{l.items.map((a: any) => <li key={a.id}><Link href={`${base}/${a.id}`} className="flex items-start gap-4 rounded-card border p-4 hover:bg-panel"><span className="w-12 shrink-0"><Cover icon={a.icon} tone={a.cover} size="icon" /></span><span className="min-w-0 flex-1"><b className="block text-sm">{a.agent}</b><span className="block">{a.summary}</span><span className="mt-1 block text-xs text-muted">{org ? `For ${a.requester}. ` : ''}{a.status === 'pending' ? left(a.expires_at) : fmtDateTime(a.decided_at ?? a.created_at)}</span></span><Status of={a.status} /></Link></li>)}</ul><More list={l} /></>;
 }
-export const Approvals = () => <><Head title="Approvals" about="No answer within the time means no." /><ApprovalList /></>;
+export const Approvals = () => <><Head title="Approvals" about="No answer within the time means no."><ShowHow id="approve" /></Head><ApprovalList /></>;
 const LABEL: Record<string, string> = { to: 'To', cc: 'Copy to', subject: 'Subject', body: 'Text', text: 'Text', amount_cents: 'Sum', title: 'Title', start: 'Starts', end: 'Ends', path: 'File', url: 'Address', channel: 'Channel', name: 'Name', price_cents: 'Price', recipient: 'Recipient', recipients: 'Recipients', file: 'File', message: 'Message' };
 const label = (k: string) => LABEL[k] ?? k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const show = (k: string, v: any): string => (v === null || v === undefined ? '' : k.endsWith('_cents') ? usd(v) : typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) ? fmtDateTime(v) : Array.isArray(v) ? v.map((x) => (typeof x === 'object' ? JSON.stringify(x) : x)).join(', ') : typeof v === 'object' ? JSON.stringify(v, null, 2) : String(v));

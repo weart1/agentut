@@ -1,4 +1,5 @@
 'use client';
+import { ShowHow } from './clip';
 import { COUNTRIES, fmtDate, fmtDateTime, usd } from '@agentut/shared';
 import { A, api, Avatar, Bars, Button, ButtonLink, Card, Chart, Check, Chip, cn, Copy, Dialog, Empty, Facts, Head, Icon, Input, Load, Meter, Money, More, Note, query, Section, Select, Stat, Stats, Status, Switch, Table, Tabs, TabPanel, Tag, TextArea, toBase64, useAct, useApi, useConfirm, useList } from '@agentut/ui';
 import { useEffect, useState } from 'react';
@@ -13,7 +14,7 @@ const day = (d: string) => fmtDate(`${d.slice(0, 10)}T12:00:00Z`);
 // ---- C-09 ----
 export function Spend() {
   const { u, can } = useCompany(); const q = useApi(u('/spend')); const [tab, setTab] = useState('departments'); const [f, setF] = useState<any>(null); const { act, busy, error } = useAct(); const edit = can('limits');
-  return <><Head title="Spending" about="This month, before the invoice comes"><Button size="md" look="quiet" icon="download" onClick={() => act('csv', () => api.file(u('/spend/export'), 'spending.csv'))}>Export CSV</Button>{edit && <Button size="md" onClick={() => setF({ target: 'company', name: 'the company', cents: q.data?.budget_cents ?? null })}>Set budget</Button>}</Head><Load q={q}>{(d) => { const rows = (tab === 'departments' ? d.departments : tab === 'agents' ? d.agents : d.people) as any[]; return <>
+  return <><Head title="Spending" about="This month, before the invoice comes"><ShowHow id="limits" /><Button size="md" look="quiet" icon="download" onClick={() => act('csv', () => api.file(u('/spend/export'), 'spending.csv'))}>Export CSV</Button>{edit && <Button size="md" onClick={() => setF({ target: 'company', name: 'the company', cents: q.data?.budget_cents ?? null })}>Set budget</Button>}</Head><Load q={q}>{(d) => { const rows = (tab === 'departments' ? d.departments : tab === 'agents' ? d.agents : d.people) as any[]; return <>
     <Stats><Stat label="Spent" value={usd(d.total_cents)} /><Stat label="Budget" value={d.budget_cents === null ? 'Not set' : usd(d.budget_cents)} /><Stat label="By the end of the month" value={usd(d.forecast_cents)} tone={d.budget_cents !== null && d.forecast_cents > d.budget_cents ? 'warning' : undefined} about="Forecast from the days that passed" /></Stats>
     {d.budget_cents !== null && <Card className="mb-6"><Meter label="Budget of the month" value={d.total_cents} max={d.budget_cents} about={`${usd(Math.max(0, d.budget_cents - d.total_cents))} left. Purchases and paid tasks stop when nothing is left.`} /></Card>}
     {d.spikes.length > 0 && <Note tone="warning" className="mb-6" title="Unusual growth">{d.spikes.map((s: any) => `${s.name ?? day(s.day)}: ${usd(s.cents)}`).join(', ')}</Note>}

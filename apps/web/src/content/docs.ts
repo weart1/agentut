@@ -1,11 +1,12 @@
+import type { Lesson } from '@/components/clip';
 import { COMMISSION_LADDER, CONFIRMATION, CONNECTORS, HOLD_DAYS, HOLD_DAYS_NEW, MIN_PAYOUT, SCOPES, TEMPLATES, TOOLS, usd } from '@agentut/shared';
 
 const T = '```'; const row = (...c: string[]) => `| ${c.map((x) => x.replace(/\|/g, '/')).join(' | ')} |`; const table = (head: string[], rows: string[][]) => [row(...head), row(...head.map(() => '-')), ...rows.map((r) => row(...r))].join('\n');
 const asks = (kind: string) => { const m = String((CONFIRMATION as any)[kind]?.b2c ?? ''); return m === 'never' ? 'No' : m === 'forbidden' ? 'Not possible' : m === 'always' ? 'Always' : 'By default'; };
 /** Developer documentation. Tables of access, tools and services come from the same code that checks agents. */
-export interface DocPage { slug: string; title: string; about: string; icon: string; body: string }
+export interface DocPage { slug: string; title: string; about: string; icon: string; body: string; /** A filmed lesson above the text. */ clip?: Lesson }
 export const DOCS: DocPage[] = [
-  { slug: 'quick-start', title: 'Quick start', icon: 'rocket', about: 'From nothing to an agent in the checks', body: `
+  { slug: 'quick-start', clip: 'sell', title: 'Quick start', icon: 'rocket', about: 'From nothing to an agent in the checks', body: `
 You need Node 22 or Python 3.9. An account of a supplier is needed only to upload.
 
 ## 1. Create a project
@@ -176,7 +177,7 @@ ${T}
 The same function works in the sandbox and on your server.
 
 The kit takes the public keys of Agentut from \`GET /v1/platform-keys\` and asks again when they change. Without the kit, check the header \`x-agentut-signature\`: an Ed25519 signature of \`<x-agentut-timestamp>.<body>\`, not older than a minute.` },
-  { slug: 'mcp', title: 'MCP and your own API', icon: 'plug', about: 'Your tools for an agent, and your agents in other programs', body: `
+  { slug: 'mcp', clip: 'program', title: 'MCP and your own API', icon: 'plug', about: 'Your tools for an agent, and your agents in other programs', body: `
 ## Give an agent your own tools
 
 Open the agent in the workspace, choose **Apps**, then **Add an MCP server**. Enter the address and, if the server needs one, a key. The address must start with https and be open from the internet.

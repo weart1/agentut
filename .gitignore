@@ -19,3 +19,4 @@ next-env.d.ts
 tests/e2e/results/
 tests/e2e/report/
 tests/e2e/.auth/
+tests/e2e/.clips/

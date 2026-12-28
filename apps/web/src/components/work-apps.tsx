@@ -1,4 +1,5 @@
 'use client';
+import { ShowHow } from './clip';
 import { ASKS, CONNECTOR_MAP, SCOPE_MAP, withoutAccount } from '@agentut/shared';
 import { api, Button, ButtonLink, cn, Cover, Icon, IconButton, Load, Note, Switch, Tabs, Tag, TextArea, useAct, useApi, useConfirm } from '@agentut/ui';
 import { useSearchParams } from 'next/navigation';
@@ -42,7 +43,7 @@ export function WorkSetup({ x, reload }: { x: any; reload: () => Promise<any> })
   const { act, busy } = useAct(); const missing = x.grants.filter((g: any) => g.required && !works(g)); const apps = x.grants.some((g: any) => !withoutAccount(g.service)); const accounts = missing.filter((g: any) => !withoutAccount(g.service));
   const count = (l: any[]) => new Set(l.filter((g) => g.required && !withoutAccount(g.service)).map((g) => g.service)).size; const total = count(x.grants); const left = count(missing);
   const practice = () => act('practice', async () => { const { connection } = await api.post('/v1/connections', { provider: 'practice' }); await api.put(`/v1/installations/${x.id}/grants`, { grants: accounts.map((g: any) => ({ scope: g.scope, allow: true, connection_id: connection.id })) }); await reload(); }, { done: 'Practice data is on' });
-  return <div className="min-h-0 flex-1 overflow-y-auto px-3 py-6 sm:px-5"><div className="mx-auto flex w-full max-w-2xl flex-col gap-6"><div className="flex flex-col gap-4"><Cover icon={x.icon} tone={x.cover} size="icon" /><div><h2 className="text-price font-semibold">{apps ? `Connect ${x.name} to your apps` : `${x.name} is yours`}</h2><p className="mt-1 text-muted">{apps ? 'You sign in once. You can take the access away at any time.' : 'Nothing to connect. It works with what you write and attach in the chat.'}</p></div>
+  return <div className="min-h-0 flex-1 overflow-y-auto px-3 py-6 sm:px-5"><div className="mx-auto flex w-full max-w-2xl flex-col gap-6"><div className="flex flex-col gap-4"><Cover icon={x.icon} tone={x.cover} size="icon" /><div><h2 className="text-price font-semibold">{apps ? `Connect ${x.name} to your apps` : `${x.name} is yours`}</h2><p className="mt-1 text-muted">{apps ? 'You sign in once. You can take the access away at any time.' : 'Nothing to connect. It works with what you write and attach in the chat.'}</p>{apps && <ShowHow id="connect" className="mt-1" />}</div>
       {total > 0 && <div className="flex items-center gap-3 text-sm"><span className="shrink-0 font-medium">{total - left} of {total} connected</span><span aria-hidden className="h-1.5 flex-1 overflow-hidden rounded-full bg-line"><span className="block h-full rounded-full bg-success transition-[width]" style={{ width: `${((total - left) / total) * 100}%` }} /></span></div>}</div>
     <Helper x={x} reload={reload} />
     <Services x={x} reload={reload} />

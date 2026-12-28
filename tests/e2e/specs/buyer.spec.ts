@@ -1,3 +1,4 @@
+import lessons from '../../../apps/web/src/content/clips.json' with { type: 'json' };
 import { expect, test } from '@playwright/test';
 import { call, fresh, open, quiet, saved } from '../lib';
 
@@ -60,4 +61,11 @@ test('Google and GitHub open the sign-in with one press, and a way that is not c
   await page.goto('/sign-up?next=/supplier/new'); const git = page.getByRole('button', { name: 'Continue with GitHub' }); await expect(git).toHaveCSS('background-color', 'rgb(22, 22, 20)'); await expect(page.getByRole('button', { name: 'Continue with Apple' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Continue with Google' }).click(); await expect(page.getByText('Sign-in with Google is not connected on this server yet')).toBeVisible(); await page.getByLabel('Country').selectOption('DE'); await git.click();
   const u = new URL((await asked).url()); expect([u.searchParams.get('next'), u.searchParams.get('country')]).toEqual(['/supplier/new', 'DE']);
+});
+
+test('a filmed lesson stands next to the instruction: it waits for people who asked for less motion, and a step leads to its moment', async ({ browser, page, request }) => {
+  await quiet(page.context()); await page.goto('/help'); await page.getByText('How do I stop an agent?').click(); const l = page.getByRole('figure', { name: 'Pause an agent or take back access' }).first(); const v = l.locator('video'); await expect(v).toBeVisible(); await page.waitForTimeout(800); expect(await v.evaluate((e: HTMLVideoElement) => e.paused)).toBe(true);
+  await l.getByRole('button', { name: /access, open Access/ }).click(); await expect.poll(() => v.evaluate((e: HTMLVideoElement) => e.currentTime)).toBeGreaterThan(2); await expect(l.getByRole('button', { name: /^Pause:/ })).toBeVisible(); await l.getByRole('button', { name: /^Pause:/ }).click(); await expect.poll(() => v.evaluate((e: HTMLVideoElement) => e.paused)).toBe(true);
+  for (const id of Object.keys(lessons)) for (const f of ['wide.mp4', 'tall.mp4', 'wide.webp', 'tall.webp']) expect((await request.head(`/clips/${id}-${f}`)).status(), `${id}-${f}`).toBe(200);
+  const p = await (await saved(browser, 'maya')).newPage(); await p.goto('/schedules'); await p.getByRole('button', { name: 'Show me how' }).click(); await expect(p.getByRole('dialog').getByRole('figure', { name: 'Let the agent start by itself' })).toBeVisible(); await p.context().close();
 });
