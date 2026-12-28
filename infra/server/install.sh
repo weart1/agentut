@@ -46,10 +46,12 @@ fi
 say '3/5 Starting (the first time takes a few minutes)'
 if [ ! -f .filled ]; then docker compose run --rm -e SEED=1 prepare || stop 'the demo data was not written, see the lines above'; touch .filled; fi
 docker compose up -d --wait --wait-timeout 300 || { docker compose ps -a; stop 'not everything started, see: cd /opt/agentut && docker compose logs'; }
+docker compose up -d --force-recreate --no-deps --wait gate # an update can bring new rules of the gate
 
 say '4/5 Connecting the domain'
 cf() { docker run --rm -i --user 0:0 -e HOME=/home -v "$DIR/cloudflared:/home/.cloudflared" cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4 tunnel "$@"; }
-if [ ! -f cloudflared/cert.pem ]; then echo "Open the link below, choose $DOMAIN and press Authorize. This window waits."; cf login; fi
+if [ ! -f cloudflared/cert.pem ]; then echo "Open the link below, choose $DOMAIN and press Authorize. This window waits."; cf login || true; fi
+[ -s cloudflared/cert.pem ] || stop 'Cloudflare was not connected. Run the same command again, everything else is ready'
 if [ ! -f cloudflared/tunnel.json ]; then cf create --credentials-file /home/.cloudflared/tunnel.json "agentut-$(openssl rand -hex 3)"; fi
 id=$(sed -n 's/.*"TunnelID":"\([0-9a-f-]*\)".*/\1/p' cloudflared/tunnel.json); [ -n "$id" ] || stop 'the tunnel was not made'
 cat > cloudflared/config.yml <<EOF

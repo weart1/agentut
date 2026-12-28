@@ -5,6 +5,9 @@
 }
 
 (gate) {
+	# The password never goes over an open connection.
+	@open header X-Forwarded-Proto http
+	redir @open https://{host}{uri} 308
 	header X-Robots-Tag "noindex, nofollow"
 	@new not header_regexp Cookie "(^|; ?){$GATE_COOKIE}=1(;|$)"
 	basic_auth @new {

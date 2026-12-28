@@ -29,6 +29,8 @@ Sign in as `maya@demo.agentut.example`. The code appears on the screen. Other de
 
 Without keys of outside services the platform works with a practice bank, a practice mailbox and a practice model. Production refuses to start with them.
 
+To show it to others on a server with a domain, next to other projects: `bash infra/server/install.sh your.domain`. It is closed with one password.
+
 ## What is where
 
 | Folder | Contents |
