@@ -138,7 +138,7 @@ export class AuthController {
   constructor(private readonly auth: AuthService, private readonly db: Db, private readonly sessions: SessionReader, private readonly notify: Notify, private readonly clock: Clock, private readonly audit: Audit, private readonly vault: Vault) {}
 
   @Api({ m: 'GET', path: '/v1/auth/methods', access: 'public', summary: 'Ways to sign in that are switched on' })
-  methods() { const p = socialProviders; return { passkey: true, email: true, google: !!p.google.id, apple: !!p.apple.id, github: !!p.github.id, sso: true, dev: config.DEV_LOGIN }; }
+  methods() { const p = socialProviders; return { passkey: true, email: true, google: !!p.google.id, apple: !!p.apple.id, github: !!p.github.id, sso: true, dev: config.DEV_LOGIN, payments: config.PAYMENT_MODE !== 'off' }; }
 
   @Api({ m: 'POST', path: '/v1/auth/email/start', access: 'public', limit: 20, summary: 'Send a sign-in code. The answer is the same for known and unknown addresses', body: z.object({ email, audience: aud }) })
   async start(@In() i: { body: { email: string; audience: Audience } }) {

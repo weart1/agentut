@@ -28,11 +28,16 @@ const schema = z.object({
   KMS_ENDPOINT: z.url().optional(),
   /** A bucket with object lock in the security account. The journal is copied there every minute. */
   AUDIT_BUCKET: z.string().optional(), AUDIT_REGION: z.string().default('us-east-1'),
+  /** One server without a second account: the journal stays only in the database. It has to be said aloud. */
+  AUDIT_LOCAL: bool.default(false),
+  /** Packages with code of suppliers. Off where the sandbox shares a server with other programs. */
+  SUPPLIER_CODE: bool.default(true),
   JWT_SECRET: z.string().min(32).default('dev-only-jwt-secret-dev-only-jwt-secret'),
   /** Two keys that sign versions of agents: the address of a KMS key or a private key as PEM in base64. The previous ones are public keys, separated by commas. */
   SIGNING_BUILD_KEY: z.string().optional(), SIGNING_BUILD_PREVIOUS: z.string().default(''),
   SIGNING_RELEASE_KEY: z.string().optional(), SIGNING_RELEASE_PREVIOUS: z.string().default(''),
-  PAYMENT_MODE: z.enum(['stripe', 'sandbox']).default('sandbox'),
+  /** 'off': free agents work, everything that costs money waits until Stripe is connected. */
+  PAYMENT_MODE: z.enum(['stripe', 'sandbox', 'off']).default('sandbox'),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().default('whsec_dev_only'),
   /** Events of the accounts of suppliers come through a second address in Stripe, which has a secret of its own. */
@@ -96,10 +101,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (c.DEV_LOGIN) bad.push('DEV_LOGIN'); if (c.DEV_ACCESS_MINUTES) bad.push('DEV_ACCESS_MINUTES');
     if (c.JWT_SECRET.startsWith('dev-only')) bad.push('JWT_SECRET');
     if (!c.KMS_KEY_ARN && !env.KMS_LOCAL_KEY) bad.push('KMS_KEY_ARN');
-    if (!c.AUDIT_BUCKET) bad.push('AUDIT_BUCKET');
+    if (!c.AUDIT_BUCKET && !c.AUDIT_LOCAL) bad.push('AUDIT_BUCKET');
     if (c.PAYMENT_MODE === 'sandbox') bad.push('PAYMENT_MODE');
     if (c.VAT_PROVIDER === 'offline') bad.push('VAT_PROVIDER');
-    if (c.STRIPE_WEBHOOK_SECRET === 'whsec_dev_only') bad.push('STRIPE_WEBHOOK_SECRET'); if (c.PAYMENT_MODE === 'stripe' && !c.STRIPE_CONNECT_WEBHOOK_SECRET) bad.push('STRIPE_CONNECT_WEBHOOK_SECRET');
+    if (c.PAYMENT_MODE === 'stripe' && c.STRIPE_WEBHOOK_SECRET === 'whsec_dev_only') bad.push('STRIPE_WEBHOOK_SECRET'); if (c.PAYMENT_MODE === 'stripe' && !c.STRIPE_CONNECT_WEBHOOK_SECRET) bad.push('STRIPE_CONNECT_WEBHOOK_SECRET');
     if (c.CRYPTO_ENABLED && c.CRYPTO_PARTNER_URL && c.CRYPTO_WEBHOOK_SECRET === 'crypto_dev_only') bad.push('CRYPTO_WEBHOOK_SECRET');
     if (!c.MAIL_API_URL || !c.MAIL_API_KEY) bad.push('MAIL_API_URL and MAIL_API_KEY'); // without them nobody gets a sign-in code
     if (!c.SIGNING_BUILD_KEY || !c.SIGNING_RELEASE_KEY) bad.push('SIGNING_*_KEY');

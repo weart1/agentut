@@ -1,6 +1,7 @@
 # The demo on one server, next to other projects. install.sh puts this file into /opt/agentut and starts it.
 # No port of the server is taken: people come through a Cloudflare Tunnel, then through the gate, which asks a password.
-# This is the practice mode: codes are shown on the page and payments are not real. Without the gate it must not be open.
+# Without more values in .env this is the practice mode: codes are shown on the page and payments are not real, so the gate stays closed.
+# `install.sh <domain> live` writes the values of the open platform. The API refuses to start in that mode with practice settings.
 name: agentut
 x-limits: &small
   restart: unless-stopped
@@ -11,8 +12,17 @@ x-limits: &small
 x-server: &server
   <<: *small
   environment: &env
-    NODE_ENV: development
-    DEV_LOGIN: "true"
+    NODE_ENV: ${NODE_ENV:-development}
+    DEV_LOGIN: ${DEV_LOGIN:-true}
+    PAYMENT_MODE: ${PAYMENT_MODE:-sandbox}
+    VAT_PROVIDER: ${VAT_PROVIDER:-offline}
+    AUDIT_LOCAL: ${AUDIT_LOCAL:-false}
+    SUPPLIER_CODE: ${SUPPLIER_CODE:-true}
+    SIGNING_BUILD_KEY: ${SIGNING_BUILD_KEY:-}
+    SIGNING_RELEASE_KEY: ${SIGNING_RELEASE_KEY:-}
+    MAIL_API_URL: ${MAIL_API_URL:-}
+    MAIL_API_KEY: ${MAIL_API_KEY:-}
+    MAIL_FROM: ${MAIL_FROM:-}
     INLINE_WORKER: "false"
     RUN_WORKERS: "2"
     WEB_URL: https://${DOMAIN}
@@ -22,12 +32,12 @@ x-server: &server
     API_URL: https://${DOMAIN}
     CONTENT_URL: https://${DOMAIN}
     TRUST_PROXY: private
-    DATABASE_URL: postgres://agentut_app:${DB_PASSWORD}@db:5432/agentut
-    DATABASE_SERVICE_URL: postgres://agentut_service:${DB_PASSWORD}@db:5432/agentut
-    DATABASE_VAULT_URL: postgres://agentut_vault:${DB_PASSWORD}@db:5432/agentut
+    DATABASE_URL: postgres://agentut_app:${DB_PASSWORD}@db:5432/${DB_NAME:-agentut}
+    DATABASE_SERVICE_URL: postgres://agentut_service:${DB_PASSWORD}@db:5432/${DB_NAME:-agentut}
+    DATABASE_VAULT_URL: postgres://agentut_vault:${DB_PASSWORD}@db:5432/${DB_NAME:-agentut}
     DATABASE_ADMIN_URL: postgres://postgres:${DB_PASSWORD}@db:5432/postgres
-    CONTENT_DB_US: postgres://agentut_service:${DB_PASSWORD}@db:5432/agentut_content_us
-    CONTENT_DB_EU: postgres://agentut_service:${DB_PASSWORD}@db:5432/agentut_content_eu
+    CONTENT_DB_US: postgres://agentut_service:${DB_PASSWORD}@db:5432/${DB_NAME:-agentut}_content_us
+    CONTENT_DB_EU: postgres://agentut_service:${DB_PASSWORD}@db:5432/${DB_NAME:-agentut}_content_eu
     JWT_SECRET: ${JWT_SECRET}
     KMS_LOCAL_KEY: ${KMS_LOCAL_KEY}
     ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
@@ -83,7 +93,7 @@ services:
     depends_on: { api: { condition: service_healthy } }
 
   # Runs the code of agents in a sandbox, which needs namespaces of its own. So this container has more rights than
-  # the others, and strangers must not be able to send code to it: keep the gate closed.
+  # the others, and strangers must not be able to send code to it: either the gate is closed, or SUPPLIER_CODE is false.
   worker:
     <<: *server
     image: agentut/worker:server
@@ -117,11 +127,32 @@ services:
   gate:
     <<: *small
     image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
-    environment: { DOMAIN: "${DOMAIN}", GATE_USER: "${GATE_USER}", GATE_HASH: "${GATE_HASH}", GATE_COOKIE: "${GATE_COOKIE}" }
+    environment: { SITE_GATE: "${SITE_GATE:-gate}", DOMAIN: "${DOMAIN}", GATE_USER: "${GATE_USER}", GATE_HASH: "${GATE_HASH}", GATE_COOKIE: "${GATE_COOKIE}" }
     mem_limit: 96m
     volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro"]
     healthcheck: { test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8081/"], interval: 10s, timeout: 3s, retries: 10 }
     depends_on: { web: { condition: service_healthy }, admin: { condition: service_healthy }, status: { condition: service_healthy } }
+
+  # A copy of the databases every night, for seven days, in /opt/agentut/backups. Only in the open platform.
+  # It is on the same server, so copy the folder somewhere else too.
+  backup:
+    <<: *small
+    image: postgres:16-alpine
+    profiles: [live]
+    environment: { PGHOST: db, PGUSER: postgres, PGPASSWORD: "${DB_PASSWORD}", NAME: "${DB_NAME:-agentut}" }
+    mem_limit: 128m
+    volumes: ["./backups:/backups"]
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        umask 077
+        while true; do
+          for n in "$$NAME" "$${NAME}_content_us" "$${NAME}_content_eu"; do
+            pg_dump -Fc "$$n" > /backups/new && mv /backups/new "/backups/$$n-$$(date +%u).dump" || echo "The copy of $$n failed"
+          done
+          sleep 86400
+        done
+    depends_on: { db: { condition: service_healthy } }
 
   # Started by install.sh when the domain is connected.
   tunnel:

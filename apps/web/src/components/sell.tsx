@@ -1,6 +1,6 @@
 'use client';
 import { COMMISSION_LADDER, commissionFor, usd, usdShort } from '@agentut/shared';
-import { ButtonLink, cn, Icon } from '@agentut/ui';
+import { ButtonLink, cn, Icon, Note, useApi } from '@agentut/ui';
 import { useState } from 'react';
 import { Clip } from './clip';
 import { useMe } from '@/lib/me';
@@ -9,11 +9,13 @@ const FORMATS: [string, string, string][] = [['layers', 'Agent builder', 'No cod
 /** What is left after the payment fee, runs and commission. An estimate, not a promise. */
 function income(price: number, sales: number, runCost: number) { const gross = price * sales; const fee = Math.round(gross * 0.029) + 30 * sales; const runs = Math.round(gross * runCost); const base = Math.max(0, gross - fee - runs); const { bps } = commissionFor(gross > 1_000_000 ? gross : 0); const cut = Math.round((base * bps) / 10_000); return { gross, fee, runs, cut, bps, net: base - cut }; }
 export function Sell() {
+  const ways = useApi('/v1/auth/methods');
   const { me } = useMe(); const [price, setPrice] = useState(24); const [sales, setSales] = useState(40); const r = income(price * 100, sales, 0.1); const mine = me?.suppliers[0]; const start = mine ? `/supplier?s=${mine.id}` : '/supplier/new';
   const range = (label: string, v: number, set: (n: number) => void, min: number, max: number, text: string) => <label className="flex flex-col gap-2 text-sm"><span className="flex justify-between font-medium"><span>{label}</span><span className="num">{text}</span></span><input type="range" min={min} max={max} value={v} onChange={(e) => set(Number(e.target.value))} className="h-6 w-full accent-brand" /></label>;
   return (
     <div className="wrap flex flex-col gap-14">
       <header className="flex flex-col items-start gap-5 rounded-hero gradient-hero p-6 text-page sm:p-12"><h1 className="max-w-3xl font-promo text-promo-sm font-semibold sm:text-promo">Make an agent once. Sell it to the world.</h1><p className="max-w-xl">We take payments, taxes, safe runs, updates and support tools. You keep 90% of your first $10,000 after fees and runs.</p><div className="flex flex-wrap gap-3"><ButtonLink look="white" href={start}>Start selling</ButtonLink><ButtonLink look="quiet" href="/docs">Read the docs</ButtonLink></div></header>
+      {ways.data?.payments === false && <Note title="Paid plans are not open yet">You can publish free agents now. Prices, sales and payouts on this page start when payments open.</Note>}
       <ol className="grid gap-4 sm:grid-cols-3">{[['Upload', 'Build the agent in the browser or upload a package. Practice services let you test without real accounts.'], ['Pass the check', 'Automatic tests take minutes. A person looks at agents that can change data. You see every note.'], ['Get paid', 'Money becomes available 14 days after a sale, 30 days for new suppliers. Payouts go out every week.']].map(([t, d], i) => <li key={t} className="rounded-card bg-panel p-6"><span className="flex size-9 items-center justify-center rounded-full bg-brand font-semibold text-page">{i + 1}</span><h2 className="mt-3 font-semibold">{t}</h2><p className="mt-1 text-sm text-muted">{d}</p></li>)}</ol>
       <Clip id="sell" />
       <section><h2 className="mb-4 text-block font-bold sm:text-title">Four ways to make an agent</h2><ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{FORMATS.map(([i, t, d]) => <li key={t} className="rounded-card border p-5"><Icon name={i} size={28} className="text-brand" /><h3 className="mt-3 font-semibold">{t}</h3><p className="mt-1 text-sm text-muted">{d}</p></li>)}</ul></section>

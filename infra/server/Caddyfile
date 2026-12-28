@@ -1,4 +1,5 @@
 # The gate of the demo. One password for everybody; after it a cookie, because browsers do not send a password with a live connection.
+# In the open platform the site and the status page use `open` (SITE_GATE), and the console of employees keeps the password.
 {
 	admin off
 	auto_https off
@@ -23,6 +24,12 @@
 	request_header @basic -Authorization
 }
 
+(open) {
+	@open header X-Forwarded-Proto http
+	redir @open https://{host}{uri} 308
+	header Strict-Transport-Security "max-age=31536000"
+}
+
 (from) {
 	# Only the tunnel reaches the gate, and Cloudflare writes these two itself.
 	header_up X-Forwarded-For {http.request.header.CF-Connecting-IP}
@@ -33,7 +40,7 @@
 # The workspace is the same program at its own address; it sends other pages back to the site itself.
 http://{$DOMAIN}:8080, http://app.{$DOMAIN}:8080 {
 	route {
-		import gate
+		import {$SITE_GATE:gate}
 		@api path /v1/* /scim/*
 		reverse_proxy @api api:4000 {
 			import from
@@ -55,7 +62,7 @@ http://console.{$DOMAIN}:8080 {
 
 http://status.{$DOMAIN}:8080 {
 	route {
-		import gate
+		import {$SITE_GATE:gate}
 		reverse_proxy status:3002 {
 			import from
 		}

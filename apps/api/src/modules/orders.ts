@@ -19,7 +19,7 @@ import { Fraud } from './fraud.js';
 import { Hooks } from './hooks.js';
 import { Ledger } from './ledger.js';
 import { Plans } from './plans.js';
-import { Providers, type State } from './providers.js';
+import { paymentsClosed, Providers, type State } from './providers.js';
 import { Vat } from './tax.js';
 
 export const orderBody = z.strictObject({
@@ -189,6 +189,7 @@ export class Orders implements OnModuleInit {
         if (used) throw conflict('trial_used', 'You already tried this agent');
       }
       if (q.withdrawal_right && q.needs_payment && !i.start_now && !i.trial) throw bad('start_now_required', 'Agree to start now, or the agent can begin only after 14 days', { fields: { start_now: 'Needed to start before the 14 days end' } });
+      if (config.PAYMENT_MODE === 'off' && (i.trial || q.needs_payment)) throw paymentsClosed();
       const free = i.trial || !q.needs_payment; const v = i.trial ? { ...q, list_cents: 0, discount_cents: 0, net_cents: 0, tax_cents: 0, total_cents: 0 } : q;
       const o = await t.insert('orders', {
         number: `AG-${(await t.one("select nextval('order_numbers') as n"))!.n}`, user_id: ctx.userId, org_id: i.org_id, supplier_id: it?.agent.supplier_id, agent_id: it?.agent.id, plan_id: it?.plan.id, kind: upgrade?.type === 'runs' ? 'overage' : i.kind, title: v.title, period: v.period, months: v.months, seats: v.seats,

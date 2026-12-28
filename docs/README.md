@@ -16,6 +16,7 @@
 | [compliance.md](compliance.md) | Стандарты и правила ЕС: что закрыто кодом, что нет |
 | [legal/README.md](legal/README.md) | Черновики договоров и вопросы юристу |
 | [runbooks/launch.md](runbooks/launch.md) | Первый запуск в облаке |
+| [runbooks/server.md](runbooks/server.md) | Открыть платформу на одном сервере |
 | [runbooks/keys.md](runbooks/keys.md) | Все ключи: где лежат и как меняются |
 | [runbooks/restore.md](runbooks/restore.md) | Восстановление из копии и учебная авария |
 | [runbooks/sandbox.md](runbooks/sandbox.md) | Машины, на которых работают агенты |

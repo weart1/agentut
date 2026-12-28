@@ -18,7 +18,7 @@ import { needMfa, setting } from './common.js';
 import { Hooks } from './hooks.js';
 import { Integrity } from './integrity.js';
 import { Ledger } from './ledger.js';
-import { Providers } from './providers.js';
+import { paymentsClosed, Providers } from './providers.js';
 
 @Injectable()
 export class Payouts implements OnModuleInit {
@@ -69,6 +69,7 @@ export class Payouts implements OnModuleInit {
   }
   private async send(id: string) {
     const p = await this.db.s.one("select p.*, s.connect_account_id from payouts p join suppliers s on s.id = p.supplier_id where p.id = $1 and p.status in ('in_batch','queued')", [id]); if (!p) return;
+    if (config.PAYMENT_MODE === 'off') throw paymentsClosed();
     const ext = config.PAYMENT_MODE === 'stripe' ? await this.providers.stripe.transfer({ account: p.connect_account_id, amountCents: p.amount_cents, payoutId: p.id }) : `po_test_${sha256(p.id).slice(0, 20)}`;
     await this.db.service(async (t) => { await t.q("update payouts set status = 'sent', external_id = $2, sent_at = app_now() where id = $1", [id, ext]); await this.hooks.emit({ supplier: p.supplier_id }, 'payout.sent', { payout_id: id, amount_cents: p.amount_cents, currency: 'USD' }, t); });
     // The test provider confirms by the same event Stripe would send. A bank ending in 0000 refuses.
@@ -101,6 +102,7 @@ export class Payouts implements OnModuleInit {
   }
   /** Every payment, fee and refund of the day is matched with our books. An unexplained difference stops related payouts (PAY-10). */
   async reconcile(day: string) {
+    if (config.PAYMENT_MODE === 'off') return;
     const prov = this.providers.main; const lines = await prov.report(day); const ours = new Map((await this.db.s.q("select charge_id, external_id, amount_cents, fee_cents from payments where provider = $1 and succeeded_at >= $2::date and succeeded_at < $2::date + 1", [prov.id, day])).map((p) => [p.charge_id, p]));
     return this.db.service(async (t) => {
       const run = await t.insert('recon_runs', { day, provider: prov.id }); let matched = 0; let bad = 0;

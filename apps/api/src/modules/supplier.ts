@@ -19,7 +19,7 @@ import { Vault } from '../core/vault.js';
 import { first, needMfa, slugify, switchedOn } from './common.js';
 import { HOOK_EVENTS, Hooks } from './hooks.js';
 import { ownRunPrice } from './ledger.js';
-import { StripeProvider } from './providers.js';
+import { paymentsClosed, StripeProvider } from './providers.js';
 import { extractText } from './extract.js';
 import { Plans } from './plans.js';
 import { Review } from './review.js';
@@ -43,6 +43,8 @@ export class Suppliers {
   view(a: any) { return { id: a.id, slug: a.slug, name: a.name, tagline: a.tagline, category: a.category, category_name: CATEGORY_MAP.get(a.category)?.name, segment: a.segment, format: a.format, status: a.status, status_reason: a.status_reason, icon: a.icon, cover: a.cover, cover_url: a.cover_url, risk: a.risk, version: a.version ?? null, installs: a.installs, rating: a.rating, reviews_count: a.reviews_count, sales_30d: a.sales_30d, runs_total: a.runs_total, runs_ok: a.runs_ok, wizard_step: a.wizard_step, errors: a.errors ?? 0, updated_at: a.updated_at, created_at: a.created_at }; }
   gaps(t: Tx, a: any) { return this.review.missing(t, a); }
 }
+
+const needCode = () => { if (!config.SUPPLIER_CODE) throw conflict('not_open', 'Agents with their own code are not open yet. Use the builder or an agent on your own server'); };
 
 @Controller()
 export class SupplierController {
@@ -75,6 +77,7 @@ export class SupplierController {
   @Api({ m: 'POST', path: '/v1/supplier/verification', access: 'supplier:team', reauth: true, summary: 'Start the identity check at the partner' })
   async verify(@C() ctx: Ctx) {
     const s = (await this.db.s.one('select s.*, c.open_payouts from suppliers s left join countries c on c.code = s.country where s.id = $1', [ctx.supplier!.id]))!; if (!s.open_payouts) throw conflict('country', 'Payouts are not available in your country yet. You can publish free agents'); const back = `${config.WEB_URL}/supplier/onboarding`;
+    if (config.PAYMENT_MODE === 'off') throw paymentsClosed();
     if (this.stripe) { let acc = s.connect_account_id; if (!acc) { acc = await this.stripe.createAccount({ email: s.contact_email, country: s.country, kind: s.kind }); await this.db.s.q('update suppliers set connect_account_id = $2 where id = $1', [s.id, acc]); } await this.db.s.q("update suppliers set verification = 'in_review' where id = $1 and verification in ('not_started')", [s.id]); return { url: await this.stripe.onboardingLink(acc, back) }; }
     await this.db.s.q("update suppliers set connect_account_id = coalesce(connect_account_id, 'sandbox_' || id), verification = 'in_review' where id = $1", [s.id]); return { url: `${config.WEB_URL}/pay/identity/${s.id}` };
   }
@@ -88,6 +91,7 @@ export class SupplierController {
   async list(@C() ctx: Ctx, @In() i: any) { return { items: (await this.db.tenant(ctx, (t) => t.q("select a.*, v.version, (select coalesce(sum(count),0)::int from agent_errors e where e.agent_id = a.id and e.status = 'open') as errors from agents a left join agent_versions v on v.id = a.live_version_id where a.supplier_id = $1 and ($2::text is null or a.status = $2) and ($3::text is null or a.format = $3) and ($4::text is null or a.category = $4) order by a.updated_at desc limit 200", [ctx.supplier!.id, i.query.status ?? null, i.query.format ?? null, i.query.category ?? null]))).map((a) => this.sup.view(a)) }; }
   @Api({ m: 'POST', path: '/v1/supplier/agents', access: 'supplier:code', status: 201, idempotent: true, summary: 'Create an agent', body: z.strictObject({ name: z.string().trim().min(3).max(60), format: z.enum(['builder', 'package', 'remote', 'local']).default('builder'), category: z.string().max(40).optional(), template: z.string().max(30).optional(), copy_of: uuid.optional(), from_installation: uuid.optional(), from_request: uuid.optional() }) })
   async createAgent(@C() ctx: Ctx, @In() i: any) {
+    if (['package', 'local'].includes(i.body.format)) needCode();
     this.sup.checkName(i.body.name); if (i.body.format === 'remote' && !(await switchedOn(this.db.s, 'remote_agents', ctx.supplier!.id))) throw conflict('not_open', 'Agents on your own server are switched off right now. Use a package or the builder'); return this.db.service(async (t) => {
       const b = i.body; const tpl = b.template ? TEMPLATE_MAP.get(b.template) : null; if (b.template && !tpl) throw notFound('This template'); const bought = b.from_installation ? await this.original(ctx, b.from_installation, t) : null; const src = bought ?? (b.copy_of ? await this.sup.agent(ctx, b.copy_of, t) : null); const asked = b.from_request ? await t.one('select * from demand_requests where id = $1', [b.from_request]) : null; if (await t.one("select 1 from agents where lower(name) = lower($1) and status <> 'archived'", [b.name])) throw conflict('name_taken', 'An agent with this name already exists'); const cat = b.category ?? tpl?.category ?? src?.category ?? asked?.category ?? 'planning'; const c = CATEGORY_MAP.get(cat); if (!c) throw bad('invalid_input', 'Choose a category from the list');
       const manifest = tpl?.manifest ?? src?.draft?.manifest ?? { platforms: ['web', 'ios', 'android'], customization: 'parameters', languages: ['English'], permissions: [], network: { allow: [] }, settings: [], limits: { max_run_seconds: 90, max_steps: 20, max_cost_per_run_usd: 0.1 }, data: { retention_days: 30 }, instructions: '' };
@@ -121,7 +125,7 @@ export class SupplierController {
     });
   }
   private async setPackage(ctx: Ctx, id: string, tgz: Buffer, name: string) {
-    if (tgz.length > 25_000_000) throw bad('too_large', 'A package can be up to 25 MB'); let files; try { files = readTgz(tgz); } catch (e) { throw bad('bad_archive', (e as Error).message); } const r = scanFiles(files); const hash = sha256(tgz);
+    needCode(); if (tgz.length > 25_000_000) throw bad('too_large', 'A package can be up to 25 MB'); let files; try { files = readTgz(tgz); } catch (e) { throw bad('bad_archive', (e as Error).message); } const r = scanFiles(files); const hash = sha256(tgz);
     return this.db.service(async (t) => {
       const a = await this.sup.agent(ctx, id, t); if (!['package', 'local'].includes(a.format)) throw conflict('format', 'This agent does not use a package'); const blob = await this.content.put('us', 'platform', 'package', tgz);
       const m = r.manifest ? { ...r.manifest } : a.draft.manifest; const draft = { ...a.draft, manifest: m, ...(r.manifest ? { version: r.manifest.version } : {}), package: { blob, hash, size: tgz.length, name, files: [...files.keys()].slice(0, 300), findings: r.findings, at: this.clock.now() } }; await t.q('update agents set draft = $2, updated_at = app_now() where id = $1', [a.id, JSON.stringify(draft)]); await t.q('update agent_tests set last_result = null where agent_id = $1', [a.id]);

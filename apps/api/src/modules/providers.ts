@@ -7,7 +7,7 @@ import { config } from '../core/config.js';
 import { googleToken } from '../core/google.js';
 import { hmac, safeEqual, sha256 } from '../core/crypto.js';
 import { Db } from '../core/db.js';
-import { bad } from '../core/errors.js';
+import { bad, conflict } from '../core/errors.js';
 
 export interface CreateInput { paymentId: string; orderNumber: string; title: string; supplier: string | null; totalCents: number; taxCents: number; method: 'card' | 'stablecoin' | 'invoice'; recurring: 'month' | 'year' | null; email: string; idempotencyKey: string; successUrl: string; cancelUrl: string }
 export interface Created { externalId: string; url: string; expiresAt: Date | null; details?: Record<string, unknown> }
@@ -159,11 +159,14 @@ export async function verifyGooglePurchase(packageName: string, token: string): 
   return { store: 'google', externalId: p.latestOrderId, originalId: token, productId: line?.productId, expiresAt: line?.expiryTime ? new Date(line.expiryTime) : null, revoked: ['SUBSCRIPTION_STATE_EXPIRED', 'SUBSCRIPTION_STATE_ON_HOLD'].includes(p.subscriptionState), priceCents: price ? Number(price.units ?? 0) * 100 + Math.round((price.nanos ?? 0) / 1e7) : null, currency: price?.currencyCode ?? null, accountToken: p.externalAccountIdentifiers?.obfuscatedExternalAccountId ?? null, sandbox: !!p.testPurchase };
 }
 
+/** Until the bank is connected nobody can pay, and nothing pretends to be a payment. */
+export const paymentsClosed = () => conflict('payments_closed', 'Paid plans are not open yet. Free agents work now');
+
 @Injectable()
 export class Providers {
   readonly stripe = new StripeProvider(); readonly sandbox: SandboxProvider; readonly crypto = new CryptoPartner();
   constructor(db: Db) { this.sandbox = new SandboxProvider(db); }
   /** Provider for new card payments. */
-  get main(): PaymentProvider { return config.PAYMENT_MODE === 'stripe' ? this.stripe : this.sandbox; }
+  get main(): PaymentProvider { if (config.PAYMENT_MODE === 'off') throw paymentsClosed(); return config.PAYMENT_MODE === 'stripe' ? this.stripe : this.sandbox; }
   byId(id: string): PaymentProvider { if (id === 'stripe') return this.stripe; if (id === 'sandbox') return this.sandbox; throw new Error(`Unknown provider ${id}`); }
 }
