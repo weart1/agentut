@@ -255,26 +255,15 @@ export function create({ THREE: T, RoundedBoxGeometry, RoomEnvironment, canvas, 
     return m;
   }
 
-  const logoTexture = textureCanvas(512, 512, (c, w, h) => {
-    c.scale(w / 200, h / 200);
-    const g = c.createLinearGradient(8, 5, 190, 196);
-    g.addColorStop(0, "#008eff");
-    g.addColorStop(.38, blue);
-    g.addColorStop(1, violet);
-    rounded(c, 0, 0, 200, 200, 46);
-    c.fillStyle = g;
-    c.fill();
-    c.translate(100, 100);
-    c.strokeStyle = white;
-    c.lineWidth = 17;
-    c.lineJoin = c.lineCap = "round";
-    c.beginPath();
-    c.moveTo(-36, 40); c.lineTo(0, -40); c.lineTo(36, 40);
-    c.moveTo(-22, 16); c.lineTo(24, 16);
-    c.stroke();
+  // The sign of Agentut, the same path as SIGN in packages/ui/src/mark.tsx: white on the dark glass, ink on the white studio.
+  const sign = (color) => textureCanvas(512, 512, (c, w) => {
+    c.scale(w / 100, w / 100);
+    c.fillStyle = color;
+    c.fill(new Path2D("M4 88L42 12H96V24H72V88H60V65H29.5L18 88ZM35.5 53H60V24H50Z"), "evenodd");
   }).texture;
-  function mark(parent, size, x, y, z) {
-    return image(parent, logoTexture, size, size, x, y, z, 13);
+  const lightSign = sign(white), darkSign = sign(ink);
+  function mark(parent, size, x, y, z, texture = lightSign) {
+    return image(parent, texture, size, size, x, y, z, 13);
   }
 
   const vertex = `
@@ -659,7 +648,7 @@ export function create({ THREE: T, RoundedBoxGeometry, RoomEnvironment, canvas, 
 
   const finish = group();
   const lockup = group(finish, 0, .97, 0);
-  mark(lockup, 1.39, -2.44, 0, .04);
+  mark(lockup, 1.39, -2.44, 0, .04, darkSign);
   label(lockup, "Agentut", 1.29, .78, .015, .04, {
     color: ink, weight: 600, width: 4.69
   });

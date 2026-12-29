@@ -135,7 +135,7 @@ node tests/load/home.mjs https://test.<домен>/
 
 ## Рисованные ролики лендингов
 
-Ролики на `/foragent` нарисованы кодом: `apps/web/film/film.js` рисует кадр по времени, `launch.js` это трёхмерная сцена на Three.js для ролика на первом экране, `sound.mjs` создаёт звук, `render.mjs` собирает файлы в `apps/web/public/film`. Чужой музыки и картинок в них нет. Собрать заново: `node apps/web/film/render.mjs`, один ролик: `node apps/web/film/render.mjs main`. Нужен `ffmpeg`.
+Ролики на `/foragent` нарисованы кодом: `apps/web/film/film.js` рисует кадр по времени, Знак Agentut (A и T с общей ножкой) хранится в `packages/ui/src/mark.tsx`: после его правки перерисуйте иконки (`node scripts/icons.mjs` в `apps/desktop` и в `apps/mobile`), `apps/web/src/app/icon.svg` и ролики. `launch.js` это трёхмерная сцена на Three.js для ролика на первом экране, `sound.mjs` создаёт звук, `render.mjs` собирает файлы в `apps/web/public/film`. Чужой музыки и картинок в них нет. Собрать заново: `node apps/web/film/render.mjs`, один ролик: `node apps/web/film/render.mjs main`. Нужен `ffmpeg`.
 
 ## Что считает лендинг
 

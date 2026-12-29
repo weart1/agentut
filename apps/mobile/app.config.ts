@@ -31,7 +31,7 @@ const config: ExpoConfig = {
     },
   },
   android: {
-    package: id, allowBackup: false, adaptiveIcon: { foregroundImage: './assets/adaptive.png', monochromeImage: './assets/mono.png', backgroundColor: '#1453ff' },
+    package: id, allowBackup: false, adaptiveIcon: { foregroundImage: './assets/adaptive.png', monochromeImage: './assets/mono.png', backgroundColor: '#0b1230' },
     intentFilters: [{ action: 'VIEW', autoVerify: true, data: LINKS.map((pathPrefix) => ({ scheme: 'https', host, pathPrefix })), category: ['BROWSABLE', 'DEFAULT'] }],
     // Location, calls, SMS, all files, accessibility and the wide list of apps are blocked, even if a library asks for them.
     blockedPermissions: ['ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'ACCESS_BACKGROUND_LOCATION', 'ACCESS_MEDIA_LOCATION', 'READ_CALL_LOG', 'CALL_PHONE', 'READ_PHONE_STATE', 'READ_SMS', 'RECEIVE_SMS', 'SEND_SMS', 'MANAGE_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'QUERY_ALL_PACKAGES', 'BIND_ACCESSIBILITY_SERVICE', 'SYSTEM_ALERT_WINDOW', 'READ_MEDIA_AUDIO', 'WRITE_CALENDAR'].map((p) => `android.permission.${p}`),

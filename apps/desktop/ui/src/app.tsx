@@ -1,4 +1,4 @@
-import { Button, cn, Count, Cover, Dialog, Icon, Note, Status, useAct, useApi, useConfirm, useToast } from '@agentut/ui';
+import { Button, cn, Count, Cover, Dialog, Icon, Mark, Note, Status, useAct, useApi, useConfirm, useToast } from '@agentut/ui';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { host, onHost } from './bridge';
 import { files, LiveProvider, useAppState, useHost, useOffline } from './data';
@@ -18,7 +18,6 @@ import { Undo } from './screens/undo';
 import { MustUpdate, UpdateScreen } from './screens/update';
 import { Welcome } from './screens/welcome';
 
-export const Mark = ({ size = 36 }: { size?: number }) => <span aria-hidden style={{ width: size, height: size }} className="flex shrink-0 items-center justify-center rounded-ctl gradient-hero"><svg width={size * 0.55} height={size * 0.55} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" className="text-page"><path d="M3.5 17 10 2.8 16.5 17M6 12.4h8" /></svg></span>;
 
 export function App() {
   const s = useAppState(); const { screen } = useRoute(); const [why, setWhy] = useState(''); useTouch(s.data?.signed_in ? s.data.settings.lock_minutes : 0, () => void s.mutate());

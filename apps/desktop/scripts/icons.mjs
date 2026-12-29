@@ -1,0 +1,9 @@
+// Draws the icon of the program and of the tray from the sign of Agentut (SIGN_BOLD in packages/ui/src/mark.tsx). Run after a change of the sign:
+// node scripts/icons.mjs && pnpm tauri icon src-tauri/icons/source.png
+import { createRequire } from 'node:module'; import { readFileSync } from 'node:fs'; import { fileURLToPath } from 'node:url';
+const { chromium } = createRequire(import.meta.url)('playwright'); const at = (p) => fileURLToPath(new URL(p, import.meta.url)); const out = at('../src-tauri/icons/');
+const d = /SIGN_BOLD = '([^']+)'/.exec(readFileSync(at('../../../packages/ui/src/mark.tsx'), 'utf8'))[1]; const INK = '#0b1230';
+const sign = (c, k, x = (32 - 100 * k) / 2, y = x) => `<path transform="translate(${x} ${y}) scale(${k})" d="${d}" fill="${c}" fill-rule="evenodd"/>`;
+const tile = (r) => `<rect width="32" height="32" rx="${r}" fill="${INK}"/>`; const mask = '<mask id="m"><rect width="32" height="32" fill="#fff"/><circle cx="25" cy="7" r="8.5" fill="#000"/></mask>';
+const LIST = [['source', 1024, tile(0) + sign('#fff', 0.18)], ['tray', 64, tile(7) + sign('#fff', 0.22)], ['tray-dot', 64, `${tile(7)}${sign('#fff', 0.22)}<circle cx="25" cy="7" r="7" fill="#d7143a" stroke="#fff" stroke-width="2"/>`], ['tray-mac', 44, sign('#000', 0.28)], ['tray-mac-dot', 44, `${mask}<g mask="url(#m)">${sign('#000', 0.28)}</g><circle cx="25" cy="7" r="6"/>`]];
+const b = await chromium.launch(); for (const [name, size, body] of LIST) { const p = await b.newPage({ viewport: { width: size, height: size } }); await p.setContent(`<style>*{margin:0}svg{display:block}</style><svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32">${body}</svg>`); await p.screenshot({ path: `${out}${name}.png`, omitBackground: name !== 'source' }); await p.close(); } await b.close();

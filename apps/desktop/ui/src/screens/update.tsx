@@ -3,7 +3,7 @@ import { Button, Empty, Facts, Head, Icon, Note, useAct } from '@agentut/ui';
 import { host } from '../bridge';
 import { size, useAppState } from '../data';
 import { openSite } from '../link';
-import { Mark } from '../app';
+import { Mark } from '@agentut/ui';
 
 function Offer({ o, u, must }: { o: any; u: any; must?: boolean }) {
   const { act, busy, error } = useAct(); const s = useAppState();

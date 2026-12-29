@@ -1,6 +1,6 @@
 import { Button, Copy, Fail, Icon, Note, Switch, useAct } from '@agentut/ui';
 import { useEffect, useState } from 'react';
-import { Mark } from '../app';
+import { Mark } from '@agentut/ui';
 import { host } from '../bridge';
 import { useAppState } from '../data';
 import { Shortcut } from './settings';

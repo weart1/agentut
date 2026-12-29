@@ -1,6 +1,6 @@
 import { Button, Note, useAct } from '@agentut/ui';
 import { useEffect, useRef, useState } from 'react';
-import { Mark } from '../app';
+import { Mark } from '@agentut/ui';
 import { host } from '../bridge';
 import { ConfirmByEmail } from '../data';
 

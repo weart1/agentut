@@ -1,5 +1,5 @@
 'use client';
-import { api, Avatar, ButtonLink, cn, Count, Icon, Menu } from '@agentut/ui';
+import { api, Avatar, ButtonLink, cn, Count, Icon, Mark, Menu } from '@agentut/ui';
 import { Link } from '@agentut/ui';
 import { usePathname } from 'next/navigation';
 import { useRouter } from '@/lib/router';
@@ -7,7 +7,7 @@ import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { signInUrl, useMe, type Me } from '@/lib/me';
 import { Search } from './search';
 
-export const Logo = () => <Link href="/" aria-label="Agentut, home page" className="flex min-h-11 shrink-0 items-center gap-2"><span aria-hidden className="flex size-9 items-center justify-center rounded-ctl gradient-hero"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" className="text-page"><path d="M3.5 17 10 2.8 16.5 17M6 12.4h8" /></svg></span><span className="text-xl font-medium tracking-tight max-lg:hidden">Agentut</span></Link>;
+export const Logo = () => <Link href="/" aria-label="Agentut, home page" className="flex min-h-11 shrink-0 items-center gap-2"><span className="flex size-9 items-center justify-center"><Mark size={30} /></span><span className="text-xl font-medium tracking-tight max-lg:hidden">Agentut</span></Link>;
 export async function signOut() { await api.post('/v1/auth/logout').catch(() => {}); localStorage.removeItem('agt_refreshed'); location.href = '/'; }
 const Item = ({ href, icon, label, count, on }: { href: string; icon: string; label: string; count?: number; on?: boolean }) => <Link href={href} aria-current={on ? 'page' : undefined} className={cn('relative flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-ctl px-2.5 text-sm font-medium hover:bg-line', on && 'text-brand')}><Icon name={icon} size={22} /><span className="max-xl:sr-only">{label}</span>{!!count && <Count n={count} className="absolute right-0 top-0" />}</Link>;
 function Profile({ me }: { me: Me }) {

@@ -1,6 +1,6 @@
 'use client';
 import { CONNECTOR_MAP, SCOPE_MAP } from '@agentut/shared';
-import { api, Button, Copy, Dialog, Icon, Input, Note, useAct, useApi } from '@agentut/ui';
+import { api, Button, Copy, Dialog, Icon, Input, Mark, Note, useAct, useApi } from '@agentut/ui';
 import { useState } from 'react';
 
 const ICON: Record<string, string> = { api: 'code', practice: 'layers', flowise: 'flow', agentcore: 'database', openai: 'code', a2a: 'share', own: 'server' };
@@ -19,7 +19,7 @@ function Inside({ provider, scopes, next, replace, org, onClose, onDone }: { pro
   const go = () => act('go', async () => { const r = await api.post('/v1/connections', { provider, scopes: want.map((s) => s.scope), next: next ?? location.pathname, ...(replace ? { replace } : {}), ...(org ? { org_id: org } : {}), ...(f.token ? { token: f.token.trim() } : {}), ...(f.shop ? { shop: f.shop.trim() } : {}), ...(f.login ? { login: f.login.trim() } : {}), ...(f.url ? { url: f.url.trim() } : {}) }); if (r.redirect) { location.assign(r.redirect); await new Promise(() => {}); } else if (r.signing_secret) setSecret({ s: r.signing_secret, c: r.connection }); else onDone(r.connection); }, { quiet: true });
   if (secret) return <div className="flex flex-col gap-4"><p className="text-sm">Every message is signed with this secret. Save it now: we don’t show it again.</p><p className="flex items-center gap-2 break-all rounded-ctl bg-panel p-3 font-mono text-sm">{secret.s}<Copy text={secret.s} /></p><Button onClick={() => onDone(secret.c)}>I saved it</Button></div>;
   return <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void go(); }}>
-    <div className="flex items-center justify-center gap-3" aria-hidden><span className="inline-flex size-12 items-center justify-center rounded-ctl gradient-hero text-block font-bold text-page">A</span><Icon name="link" className="text-muted" /><ServiceIcon id={provider} size={48} /></div>
+    <div className="flex items-center justify-center gap-3" aria-hidden><span className="inline-flex size-12 items-center justify-center rounded-ctl border"><Mark size={30} /></span><Icon name="link" className="text-muted" /><ServiceIcon id={provider} size={48} /></div>
     {want.length > 0 && <div><p className="mb-2 text-sm font-medium">Agentut will be able to</p><ul className="flex flex-col gap-1.5 text-sm">{want.map((s) => <li key={s.scope} className="flex gap-2"><Icon name={s.kind === 'read' ? 'eye' : 'edit'} size={16} className="mt-0.5 text-brand" />{s.label}</li>)}</ul></div>}
     {auth === 'oauth2' && <p className="flex gap-2 text-sm text-muted"><Icon name="lock" size={16} className="mt-0.5" />The official page of {c.name} opens next. You sign in there, and we never see your password.</p>}
     {c.auth === 'none' && <p className="text-sm text-muted">Made-up letters, files and clients. Nothing real is read or changed, so it is a safe way to try an agent.</p>}
