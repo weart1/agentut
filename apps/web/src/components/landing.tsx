@@ -1,5 +1,6 @@
 'use client';
 import { cn, Icon } from '@agentut/ui';
+import { Glass } from './glass';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -22,9 +23,9 @@ export function Film({ name, about, size, tall, voice, className }: { name: stri
   useEffect(() => { const q = matchMedia('(max-width: 640px)'); const fit = () => setPhone(q.matches); fit(); q.addEventListener('change', fit); return () => q.removeEventListener('change', fit); }, []);
   useEffect(() => { const e = v.current; if (!e) return; const see = new IntersectionObserver(([x]) => { if (!x?.isIntersecting) return e.pause(); if (stopped.current || calm() || saves()) return; setLoad(true); requestAnimationFrame(() => void e.play().catch(() => {})); }, { threshold: 0.35 }); see.observe(e); return () => see.disconnect(); }, [phone]);
   const src = `/film/${tall ? `${name}-${phone ? 'tall' : 'wide'}` : name}`; const [w, h] = tall && phone ? tall : size; const play = () => { stopped.current = false; setLoad(true); requestAnimationFrame(() => void v.current?.play().catch(() => {})); };
-  const button = 'flex min-h-11 items-center justify-center gap-2 rounded-full bg-page text-sm font-medium text-ink shadow-pop hover:bg-panel';
+  const button = 'flex min-h-11 items-center justify-center gap-2 rounded-full text-sm font-medium text-ink hover:bg-page/50';
   return <figure aria-label={about} className={cn('relative overflow-hidden', className)}><video ref={v} key={src} width={w} height={h} poster={`${src}.webp`} src={load ? `${src}.mp4` : undefined} muted={!loud} loop playsInline preload="none" tabIndex={-1} aria-hidden className="block h-auto w-full" onPlay={() => setOn(true)} onPause={() => setOn(false)} />
-    <div className={`absolute right-3 flex gap-2 sm:bottom-5 sm:right-5 ${voice ? 'max-sm:top-3' : 'max-sm:bottom-3'}`}>{voice && <button type="button" aria-pressed={loud} className={cn(button, 'px-4')} onClick={() => { const e = v.current; if (!loud) { if (e?.readyState) e.currentTime = 0; play(); } setLoud(!loud); }}><Icon name={loud ? 'mute' : 'play'} size={18} />{loud ? 'Sound off' : 'Play with sound'}</button>}<button type="button" aria-label={`${on ? 'Pause' : 'Play'} the film`} className={cn(button, 'w-11')} onClick={() => { if (on) { stopped.current = true; v.current?.pause(); } else play(); }}><Icon name={on ? 'pause' : 'play'} size={18} /></button></div></figure>;
+    <div className={`absolute right-3 flex gap-2 sm:bottom-5 sm:right-5 ${voice ? 'max-sm:top-3' : 'max-sm:bottom-3'}`}>{voice && <Glass><button type="button" aria-pressed={loud} className={cn(button, 'px-4')} onClick={() => { const e = v.current; if (!loud) { if (e?.readyState) e.currentTime = 0; play(); } setLoud(!loud); }}><Icon name={loud ? 'mute' : 'play'} size={18} />{loud ? 'Sound off' : 'Play with sound'}</button></Glass>}<Glass><button type="button" aria-label={`${on ? 'Pause' : 'Play'} the film`} className={cn(button, 'w-11')} onClick={() => { if (on) { stopped.current = true; v.current?.pause(); } else play(); }}><Icon name={on ? 'pause' : 'play'} size={18} /></button></Glass></div></figure>;
 }
 /** A number that runs to its new value. */
 export function Running({ value, show }: { value: number; show: (n: number) => string }) {
