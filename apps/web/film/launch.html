@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>The launch film</title>
+<style>@font-face{font-family:'Agentut Sans';src:url(/packages/ui/src/fonts/agentut-sans.woff2);font-weight:400 900}@font-face{font-family:'Agentut Sans';src:url(/packages/ui/src/fonts/agentut-sans-g.woff2);font-weight:400 900;size-adjust:104%;unicode-range:U+67}body{margin:0;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script><body></body>
+<script type="module">
+import * as THREE from 'three'; import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'; import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'; import { create } from './launch.js';
+window.start = async (W, H) => { await Promise.all([400, 500, 600, 700].flatMap((w) => ['Ag', 'gy'].map((s) => document.fonts.load(`${w} 40px "Agentut Sans"`, s)))); const canvas = document.createElement('canvas'); document.body.append(canvas); const draw = create({ THREE, RoundedBoxGeometry, RoomEnvironment, canvas, W, H }); window.draw = draw;
+  // Fast turns get the blur of a real camera: four moments of one frame are laid over each other.
+  const sum = document.createElement('canvas'); sum.width = W; sum.height = H; const g = sum.getContext('2d'); const fast = [[0, 0.7], [1.75, 2.5], [4.9, 5.7], [5.95, 6.5], [6.65, 7.1], [7.9, 8.6], [10.5, 11.4], [13.1, 13.8]];
+  window.shot = (t) => { const n = fast.some(([a, b]) => t >= a && t <= b) ? 4 : 1; for (let i = 0; i < n; i++) { draw(t + (i / n) * (0.6 / 30)); g.globalAlpha = 1 / (i + 1); g.drawImage(canvas, 0, 0); } return sum.toDataURL('image/jpeg', 0.97).split(',')[1]; };
+  return window.LONG; };
+window.ready = true;
+</script></html>
