@@ -110,6 +110,15 @@ export class SessionReader {
     const k = await this.db.s.one('update mcp_keys set last_used_at = app_now() where key_hash = $1 and revoked_at is null and expires_at > app_now() returning *', [sha256(raw)]); if (!k) return null;
     const ctx = await this.load(k.user_id, null, 'app', { ip: req.ip ?? '', requestId: (req as any).requestId }); return ctx ? { id: k.id, ids: k.installation_ids, ctx } : null;
   }
+  /** A program the person let in on the sign-in page. Its token works only at the address it was given for. */
+  async byProgram(raw: string, kind: 'agents' | 'studio', req: Request): Promise<{ id: string; ids: string[] | null; ctx: Ctx } | null> {
+    const p = await this.db.s.one("select p.* from mcp_tokens k join mcp_programs p on p.id = k.program_id where k.hash = $1 and k.kind = 'access' and k.expires_at > app_now() and p.revoked_at is null and p.kind = $2", [sha256(raw), kind]); if (!p) return null;
+    const ctx = await this.load(p.user_id, null, 'app', { ip: req.ip ?? '', requestId: (req as any).requestId }); if (!ctx) return null; const m = kind === 'studio' ? ctx.suppliers.find((s) => s.id === p.supplier_id) : undefined; if (kind === 'studio' && !m) return null;
+    await this.db.s.q("update mcp_programs set last_used_at = app_now() where id = $1 and (last_used_at is null or last_used_at < app_now() - interval '1 minute')", [p.id]);
+    return { id: p.id, ids: p.all_agents ? null : p.installation_ids, ctx: m ? { ...ctx, orgs: [], suppliers: [m], supplier: m, apiKey: { id: p.id, scopes: p.scopes } } : ctx };
+  }
+  /** A key of a supplier opens the workshop too, for computers without a browser. */
+  async bySupplierKey(raw: string, req: Request): Promise<{ id: string; ids: null; ctx: Ctx } | null> { const ctx = await this.apiKey(raw, req); return ctx ? { id: ctx.apiKey!.id, ids: null, ctx: { ...ctx, supplier: ctx.suppliers[0] } } : null; }
   private async apiKey(raw: string, req: Request): Promise<Ctx | null> {
     const k = await this.db.s.one('update supplier_api_keys set last_used_at = app_now() where key_hash = $1 and revoked_at is null and expires_at > app_now() returning *', [sha256(raw)]);
     if (!k) return null;

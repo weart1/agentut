@@ -9,4 +9,4 @@ export function proxy(req: NextRequest) {
   const headers = new Headers(req.headers); headers.set('x-nonce', nonce); headers.set('x-path', req.nextUrl.pathname + req.nextUrl.search); headers.set('content-security-policy', csp);
   const res = NextResponse.next({ request: { headers } }); res.headers.set('content-security-policy', csp); return res;
 }
-export const config = { matcher: [{ source: '/((?!api|pay|_next/static|_next/image|favicon|icon|robots.txt|sitemap.xml).*)' }] };
+export const config = { matcher: [{ source: '/((?!api|\\.well-known|pay|_next/static|_next/image|favicon|icon|robots.txt|sitemap.xml).*)' }] };

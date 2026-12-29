@@ -33,7 +33,7 @@
 | B-15 | Первые шаги | `(calm)/onboarding` | `buyer.spec.ts` |
 | B-16 | Оплата | `(calm)/checkout`, `(calm)/pay/[session]` | BUY-2, BUY-4, PAY-1 |
 | B-17 | Доступы агента | `work/[id]`, правая панель и первый вход | INS-1 |
-| B-18 | Подключение сервиса | `work/[id]`, `(my)/connections` | SEC-2, `mcp.test.ts` |
+| B-18 | Подключение сервиса | `work/[id]`, `(my)/connections`, `(calm)/connect`, `supplier/(cabinet)/claude` | SEC-2, `mcp.test.ts`, `programs.test.ts`, `programs.spec.ts` |
 | B-19 | Настройка агента | `work/[id]`, вкладка Settings | INS-2 |
 | B-19a | Агент готов | `work/[id]`, кнопка Start working | `buyer.spec.ts` |
 | B-20 | Мои агенты | `(my)/app/agents` | — |

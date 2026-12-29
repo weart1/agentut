@@ -1,0 +1,69 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { resetRateLimits } from '../src/core/api.js';
+import { config } from '../src/core/config.js';
+import { DAY, HOUR } from '../src/core/clock.js';
+import { type Person, useKit } from './kit.js';
+
+const k = useKit(); const W = config.WEB_URL; const BACK = 'http://localhost:51234/callback'; let n = 0;
+const form = (b: Record<string, string>) => new URLSearchParams(b).toString(); const token = (b: Record<string, string>) => k.guest().call('POST', '/v1/oauth/token', form(b), { 'content-type': 'application/x-www-form-urlencoded' });
+const proof = () => { const verifier = randomBytes(32).toString('base64url'); return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') }; };
+const register = async (uris = ['http://localhost:3118/callback']) => (await k.guest().ok('POST', '/v1/oauth/register', { client_name: 'Claude Code', redirect_uris: uris })).client_id as string;
+async function connect(p: Person, kind: 'agents' | 'studio', more: Record<string, unknown>) {
+  const client_id = await register(); const { verifier, challenge } = proof(); const q = { client_id, redirect_uri: BACK, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', state: 's1', resource: `${W}/api/v1/mcp${kind === 'studio' ? '/supplier' : ''}` };
+  const { to } = await p.post('/v1/oauth/allow', { ...q, ...more }); const u = new URL(to); expect(u.origin + u.pathname).toBe(BACK); expect(u.searchParams.get('state')).toBe('s1'); expect(u.searchParams.get('iss')).toBe(W); const code = u.searchParams.get('code')!;
+  const take = (x: Record<string, string> = {}) => token({ grant_type: 'authorization_code', client_id, code, redirect_uri: BACK, code_verifier: verifier, ...x }); return { client_id, code, take };
+}
+const rpc = (at: string, t: string, method: string, params?: unknown) => k.guest().call('POST', `/v1/mcp${at}`, { jsonrpc: '2.0', id: 1, method, params }, { authorization: `Bearer ${t}` });
+const tool = async (at: string, t: string, name: string, args: unknown = {}) => { const r = (await rpc(at, t, 'tools/call', { name, arguments: args })).body; if (r.error) return r; if (r.result.isError && process.env.SHOW) console.log(name, r.result.content[0].text); const text = r.result.content[0].text; let v = text; try { v = JSON.parse(text); } catch { /* words */ } return { bad: !!r.result.isError, v }; };
+async function bought(p: Person) { const s = await k.supplier(); const a = await k.make.agent(s.supplier.id, { name: `Program agent ${++n}`, plans: [{ model: 'free', price_month: 0, runs: 100 }] } as any); const { order } = await k.buy(p, a.plans[0].id); await k.ready(p, order.installation.id); return { id: order.installation.id as string, name: a.name as string }; }
+
+describe('programs that sign in', () => {
+  it('a program finds the sign-in page by itself; false addresses and weak requests are refused', async () => {
+    for (const [at, kind] of [['', 'agents'], ['/supplier', 'studio']] as const) { const r = await k.guest().call('POST', `/v1/mcp${at}`, { jsonrpc: '2.0', id: 1, method: 'ping' }); expect(r.status).toBe(401); expect(r.headers.get('www-authenticate')).toContain(`resource_metadata="${W}/.well-known/oauth-protected-resource/api/v1/mcp${at}"`); const m = await k.guest().get(`/v1/oauth/resource/${kind}`); expect(m).toMatchObject({ resource: `${W}/api/v1/mcp${at}`, authorization_servers: [W] }); }
+    expect((await k.guest().get('/v1/oauth/server')).code_challenge_methods_supported).toEqual(['S256']);
+    for (const u of ['http://evil.example/cb', 'javascript:alert(1)', 'data:text/html,x', 'https://a:b@x.example/']) expect((await k.guest().call('POST', '/v1/oauth/register', { redirect_uris: [u] })).body.error).toBe('invalid_redirect_uri');
+    const p = await k.person(); const id = await register(); const q = (x: Record<string, string>) => `/v1/oauth/request?${form({ client_id: id, redirect_uri: BACK, code_challenge: proof().challenge, code_challenge_method: 'S256', resource: `${W}/api/v1/mcp`, ...x })}`;
+    expect(await p.get(q({}))).toMatchObject({ name: 'Claude Code', place: 'computer', kind: 'agents' }); await k.guest().no('GET', q({}));
+    for (const x of [{ client_id: `${id.slice(0, -1)}${id.endsWith('0') ? '1' : '0'}` }, { redirect_uri: 'http://localhost:1/other' }, { redirect_uri: 'https://evil.example/callback' }, { code_challenge_method: 'plain' }, { resource: 'https://other.example/mcp' }]) expect((await p.no('GET', q(x))).code).toBe('program');
+  });
+  it('a buyer lets Claude Code in: only chosen agents, only this address, closed at once', async () => {
+    const p = await k.person(); const a = await bought(p); const b = await bought(p); const other = await k.person(); const theirs = await bought(other);
+    const c0 = proof(); expect((await p.no('POST', '/v1/oauth/allow', { client_id: await register(), redirect_uri: BACK, code_challenge: c0.challenge, code_challenge_method: 'S256', installation_ids: [theirs.id] })).status).toBe(404);
+    const c = await connect(p, 'agents', { installation_ids: [a.id] }); expect((await c.take({ code_verifier: 'x'.repeat(43) })).body.error).toBe('invalid_grant'); const t = (await c.take()).body; expect(t).toMatchObject({ token_type: 'Bearer', scope: 'agents' });
+    const names = (await rpc('', t.access_token, 'tools/list')).body.result.tools.map((x: any) => x.title); expect(names).toContain(a.name); expect(names).not.toContain(b.name);
+    const work = k.work(['run.execute']); const ask = (await rpc('', t.access_token, 'tools/list')).body.result.tools[0].name; const call = tool('', t.access_token, ask, { task: 'Say hello' }); await work; for (let i = 0; i < 20; i++) { await new Promise((r) => setTimeout(r, 100)); await k.work(['run.execute']); } expect((await call).bad).toBe(false);
+    expect((await tool('', t.access_token, 'find_agents', { task: 'program agent' })).v.agents?.[0]?.link).toContain('/agents/');
+    expect((await rpc('/supplier', t.access_token, 'tools/list')).status).toBe(401); await k.guest().no('GET', '/v1/me', undefined, { authorization: `Bearer ${t.access_token}` });
+    const [mine] = (await p.get('/v1/mcp/programs')).items; expect(mine).toMatchObject({ name: 'Claude Code', place: 'computer' }); expect(mine.last_used_at).toBeTruthy(); expect((await other.get('/v1/mcp/programs')).items).toEqual([]); expect((await other.no('DELETE', `/v1/mcp/programs/${mine.id}`)).status).toBe(404);
+    await p.del(`/v1/mcp/programs/${mine.id}`); expect((await rpc('', t.access_token, 'ping')).status).toBe(401); expect((await token({ grant_type: 'refresh_token', client_id: c.client_id, refresh_token: t.refresh_token })).body.error).toBe('invalid_grant');
+    const all = (await (await connect(p, 'agents', { all_agents: true })).take()).body; const late = await bought(p); expect((await rpc('', all.access_token, 'tools/list')).body.result.tools.map((x: any) => x.title)).toContain(late.name);
+  });
+  it('tokens: an hour, rotation, a stolen copy closes the program', async () => {
+    resetRateLimits(); const p = await k.person(); try {
+      const c = await connect(p, 'agents', { all_agents: true }); const t = (await c.take()).body; const next = (r: string, id = c.client_id) => token({ grant_type: 'refresh_token', client_id: id, refresh_token: r }); expect((await next(t.refresh_token, await register(['https://other.example/cb']))).body.error).toBe('invalid_grant');
+      const [x, y] = await Promise.all([next(t.refresh_token), next(t.refresh_token)]); expect([x.status, y.status]).toEqual([200, 200]); await k.travel(HOUR + 1000); expect((await rpc('', x.body.access_token, 'ping')).status).toBe(401); const z = (await next(x.body.refresh_token)).body; expect((await rpc('', z.access_token, 'ping')).status).toBe(200);
+      expect((await next(t.refresh_token)).body.error).toBe('invalid_grant'); expect((await rpc('', z.access_token, 'ping')).status).toBe(401); expect(await k.db.s.one("select 1 from security_events where kind = 'mcp_token_reused' and user_id = $1", [p.id])).toBeTruthy(); await k.back();
+      const d = await connect(p, 'agents', { all_agents: true }); const g = (await d.take()).body; expect((await d.take()).body.error).toBe('invalid_grant'); expect((await rpc('', g.access_token, 'ping')).status).toBe(401);
+      const e = await connect(p, 'agents', { all_agents: true }); await k.travel(6 * 60_000); expect((await e.take()).body.error).toBe('invalid_grant'); await k.travel(90 * DAY); expect((await p.call('GET', '/v1/mcp/programs')).status).toBe(401);
+    } finally { await k.back(); }
+  });
+  it('a supplier makes, tests and changes an agent; price, check and release stay with the person', async () => {
+    resetRateLimits(); const s = await k.supplier(); const stranger = await k.supplier(); const S = '/supplier'; const no = proof(); expect((await stranger.no('POST', '/v1/oauth/allow', { client_id: await register(), redirect_uri: BACK, code_challenge: no.challenge, code_challenge_method: 'S256', resource: `${W}/api/v1/mcp/supplier`, supplier_id: s.supplier.id, may_change: true })).status).toBe(404);
+    const t = (await (await connect(s, 'studio', { supplier_id: s.supplier.id, may_change: true })).take()).body.access_token; const tools = (await rpc(S, t, 'tools/list')).body.result.tools; const names = tools.map((x: any) => x.name); expect(names).toContain('create_agent'); expect(names.join()).not.toMatch(/submit|release|price|payout|team/); expect(tools[0].inputSchema.type).toBe('object');
+    const made = await tool(S, t, 'create_agent', { name: 'Label helper studio', instructions: 'You help to choose short labels for boxes and folders. Answer with three options.', category: 'planning', limitations: ['Works with words only'], support_terms: 'We answer in one day', access: [{ scope: 'calendar.read', reason: 'To see the names of events' }] }); expect(made.bad).toBe(false); const id = made.v.id; expect(made.v.link).toContain(`/supplier/agents/${id}/edit`);
+    expect((await tool(S, t, 'create_agent', { name: 'Key keeper', instructions: 'Use the key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 to call the service every time.' })).bad).toBe(true);
+    await tool(S, t, 'update_agent', { agent_id: id, tagline: 'Short labels for boxes and folders', instructions: 'You help to choose short labels for boxes, shelves and folders. Answer with three options.' }); const one = (await tool(S, t, 'get_agent', { agent_id: id })).v; expect(one.instructions).toContain('shelves'); expect(one.access[0].scope).toBe('calendar.read'); expect(one.missing.length).toBeGreaterThan(0);
+    const examples = Array.from({ length: 5 }, (_, i) => ({ input: `Label for box ${i}`, expected: 'Three short labels' })); expect((await tool(S, t, 'set_examples', { agent_id: id, examples })).v.saved).toBe(5); const run = tool(S, t, 'run_examples', { agent_id: id }); let over = false; void run.then(() => { over = true; }); while (!over) { await k.work(); await new Promise((r) => setTimeout(r, 100)); } const done = (await run).v; expect(done.examples).toHaveLength(5); expect(done.examples.every((e: any) => ['passed', 'failed'].includes(e.result))).toBe(true);
+    const tryIt = tool(S, t, 'try_agent', { agent_id: id, task: 'A box with winter clothes' }); over = false; void tryIt.then(() => { over = true; }); while (!over) { await k.work(); await new Promise((r) => setTimeout(r, 100)); } expect((await tryIt).v.status).toBe('succeeded');
+    expect((await tool(S, t, 'sales')).v.sales).toBe(0); expect((await tool(S, t, 'reviews')).v.reviews).toEqual([]); expect((await tool(S, t, 'get_check', { agent_id: id })).v.status).toBe('not sent yet'); expect((await tool(S, t, 'list_agents')).v.agents).toHaveLength(1); expect((await tool(S, t, 'nothing')).error.code).toBe(-32602);
+    const st = (await (await connect(stranger, 'studio', { supplier_id: stranger.supplier.id, may_change: true })).take()).body.access_token; for (const x of ['get_agent', 'get_examples', 'run_examples', 'get_check']) expect((await tool(S, st, x, { agent_id: id })).bad).toBe(true); expect((await tool(S, st, 'update_agent', { agent_id: id, tagline: 'Not yours any more' })).bad).toBe(true);
+    const look = (await (await connect(s, 'studio', { supplier_id: s.supplier.id })).take()).body.access_token; const few = (await rpc(S, look, 'tools/list')).body.result.tools.map((x: any) => x.name); expect(few).toContain('get_agent'); expect(few).not.toContain('update_agent'); expect((await tool(S, look, 'update_agent', { agent_id: id, tagline: 'Should not change' })).error.code).toBe(-32602);
+    await k.db.s.q('delete from supplier_members where supplier_id = $1 and user_id = $2', [s.supplier.id, s.id]); expect((await rpc(S, t, 'ping')).status).toBe(401);
+  });
+  it('an API key of a supplier opens the workshop too, and a key that may only look changes nothing', async () => {
+    resetRateLimits(); const s = await k.supplier(); const a = await k.make.agent(s.supplier.id, { name: 'Key agent', plans: [{ name: 'Free', model: 'free', price_month: null, runs: 10 }] } as any); const key = async (scopes: string[]) => (await s.post('/v1/supplier/keys', { name: 'CI', scopes })).key as string; const view = await key(['view']); const code = await key(['code', 'view']);
+    expect((await tool('/supplier', view, 'list_agents')).v.agents).toHaveLength(1); expect((await rpc('', view, 'ping')).status).toBe(401); expect((await tool('/supplier', code, 'update_agent', { agent_id: a.id, instructions: 'Answer politely and in one short sentence, whatever the question is.' })).bad).toBe(false);
+    expect((await k.guest().no('PATCH', `/v1/supplier/agents/${a.id}`, { tagline: 'Changed by a key that may only look' }, { authorization: `Bearer ${view}` })).status).toBe(403);
+  });
+});

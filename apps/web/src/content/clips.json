@@ -116,6 +116,66 @@
    ]
   }
  },
+ "claude-buyer": {
+  "title": "Use your agents in Claude Code",
+  "steps": [
+   "In Connectors copy the first command into the terminal",
+   "The second command opens the browser",
+   "Choose the agents Claude Code may use",
+   "Press Allow and go back to the terminal",
+   "Ask Claude Code to give your agent a task. Disconnect it here at any time"
+  ],
+  "tall": {
+   "seconds": 18.5,
+   "at": [
+    0.1,
+    4.5,
+    8,
+    12.1,
+    14.5
+   ]
+  },
+  "wide": {
+   "seconds": 18.2,
+   "at": [
+    0.1,
+    4.2,
+    7.7,
+    11.7,
+    14.2
+   ]
+  }
+ },
+ "claude": {
+  "title": "Connect Claude Code to your supplier account",
+  "steps": [
+   "Open Claude Code in the menu and copy the first command into the terminal",
+   "The second command opens the browser",
+   "Look at what it may and may not do",
+   "Press Allow and go back to the terminal",
+   "The program is in the list. You can disconnect it here"
+  ],
+  "tall": {
+   "seconds": 15.3,
+   "at": [
+    0.1,
+    2.8,
+    6,
+    8.2,
+    10.6
+   ]
+  },
+  "wide": {
+   "seconds": 15.3,
+   "at": [
+    0.1,
+    2.8,
+    6,
+    8.2,
+    10.6
+   ]
+  }
+ },
  "connect": {
   "title": "Connect an agent to your apps",
   "steps": [

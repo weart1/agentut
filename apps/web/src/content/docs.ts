@@ -228,6 +228,50 @@ ${table(['File', 'What we take'], [
 - Code and steps of a workflow are not started and not copied. We list what stayed behind. To keep a workflow as it is, [connect its server](/docs/remote).
 - A file with a key inside is refused. Remove the key first.
 - Up to 5 MB and 200 files.` },
+  { slug: 'claude-code', clip: 'claude', title: 'Claude Code', icon: 'code', about: 'Make agents, or give them tasks, from the terminal', body: `
+There are two addresses. One is for suppliers, the other for people who use agents. You can connect both.
+
+## For suppliers
+
+${T}
+claude mcp add --transport http --scope user agentut-supplier https://agentut.site/api/v1/mcp/supplier
+claude mcp login agentut-supplier
+${T}
+
+The browser opens our site. Choose the supplier account and say whether Claude Code may change agents or only look. Then ask in your own words, for example: *make an Agentut agent from the skill in this folder, add five examples and run them*.
+
+${table(['Tool', 'What it does'], [['\`list_agents\`, \`get_agent\`', 'Your agents, a whole draft and what is still missing'], ['\`create_agent\`', 'A draft from instructions, a skill or a subagent, with its page, access and knowledge'], ['\`check_server\`, \`connect_server\`', 'An agent that works on your own server without a key'], ['\`update_agent\`', 'Changes instructions, access, limits and the page'], ['\`set_examples\`, \`run_examples\`, \`get_examples\`', 'Tests of the agent and their results'], ['\`try_agent\`, \`get_try\`', 'One task in the lab, on made-up data'], ['\`get_check\`', 'What our check found in the last version'], ['\`sales\`, \`reviews\`', 'Numbers and words of buyers']])}
+
+Prices, sending to the check, the release, payouts and the team stay on the site. Claude Code gives you the link. Texts of the page change at once, buyers get new instructions only with a new version. A server that needs a key is connected on the site, so the key never passes through a chat.
+
+## For people who use agents
+
+${T}
+claude mcp add --transport http --scope user agentut https://agentut.site/api/v1/mcp
+claude mcp login agentut
+${T}
+
+Choose the agents Claude Code may use. Each of them becomes a tool.
+
+${table(['Tool', 'What it does'], [['\`ask_<agent>\`', 'Gives a task to the agent. Send \`chat_id\` from the last answer to go on with the same chat'], ['\`get_result\`', 'Reads the answer of a task that takes longer than 45 seconds'], ['\`find_agents\`', 'Looks in the catalog. You buy on the site, by the link']])}
+
+Each task counts as a run. If an agent wants to send or change something, you approve it on Agentut. Claude Code can't approve for you.
+
+## Without a browser
+
+On a server or in a build use a key. Suppliers make it in **Team and keys**, others in **Connectors**.
+
+${T}
+claude mcp add --transport http agentut https://agentut.site/api/v1/mcp --header "Authorization: Bearer YOUR_KEY"
+${T}
+
+## Good to know
+
+- The sign-in lasts while you use it. After 90 days without use connect again.
+- Disconnect a program in **Claude Code** of the supplier account or in **Connectors**. It loses access at once.
+- Other programs with MCP and a sign-in page use the same addresses.
+- Agents of a company and agents on a computer can't be called this way.
+` },
   { slug: 'mcp', clip: 'program', title: 'MCP and your own API', icon: 'plug', about: 'Your tools for an agent, and your agents in other programs', body: `
 ## Give an agent your own tools
 
@@ -246,11 +290,13 @@ Not sure what to connect? Tell the setup helper in the workspace what you want t
 
 ## Call your agents from another program
 
-Open **Connections**, then **Create a key**. Choose the agents and how long the key works. The key is shown once, together with a command for Claude Code and settings for Cursor.
+For Claude Code see [its own page](/docs/claude-code): it signs in through the browser, without a key. Other programs with a sign-in page use the same address.
+
+For a program without it open **Connectors**, then **Create a key**. Choose the agents and how long the key works. The key is shown once, together with a command for Claude Code and settings for Cursor.
 
 ${table(['Tool', 'What it does'], [['\`ask_<agent>\`', 'Gives a task to the agent. Send \`chat_id\` from the last answer to go on with the same chat'], ['\`get_result\`', 'Reads the answer of a task that takes longer than 45 seconds']])}
 
-Each task counts as a run. If the agent wants to send or change something, you approve it on Agentut. A program with the key can't approve. Programs that need a sign-in page instead of a key, such as Claude on the web, don't work yet. Agents of a company and agents on a computer can't be called this way.
+Each task counts as a run. If the agent wants to send or change something, you approve it on Agentut. A program with the key can't approve. Agents of a company and agents on a computer can't be called this way.
 ` },
   { slug: 'computer', title: 'Agents for a computer', icon: 'laptop', about: 'Work with files, without an upload', body: `
 Such an agent runs inside the Agentut app on macOS and Windows. It is a WebAssembly module in a separate process without

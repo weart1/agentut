@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { call, fresh, stateFile } from '../lib';
 import { studio, type Film, type Size } from './film';
+import { programAsks } from '../programs';
 
 /** `npx playwright test --project=clips` films the short lessons again after a change of the screens. */
 test.describe.configure({ retries: 0 });
@@ -52,6 +53,16 @@ lesson('api', 'Connect your own program', 'new', async (f, p) => {
 lesson('program', 'Call your agent from another program', 'maya', async (f, p) => {
   const { items } = await call(p, 'GET', '/v1/installations'); await p.goto(`/work/connections?agent=${items.find((x: any) => x.name === 'Inbox Brief').id}`); const make = p.getByRole('button', { name: 'Create a key' }); await make.first().waitFor(); await f.start(); f.say('In Connectors find Your agents in other programs'); await f.move(make); await f.hold(700); f.say('Press Create a key'); await f.click(make); const d = p.getByRole('dialog');
   f.say('Name the program and choose the agents'); await f.type(d.getByLabel('Program'), f.size === 'wide' ? 'Code editor' : 'My assistant'); f.poster(); await f.hold(700); await f.click(d.getByRole('button', { name: 'Create' }), p.getByRole('heading', { name: 'Copy it now' })); f.say('Copy the address and the key to that program. The key is shown once'); await f.hold(2200);
+});
+lesson('claude', 'Connect Claude Code to your supplier account', 'quiet', async (f, p) => {
+  await p.goto('/supplier/claude'); const copy = p.getByRole('main').getByRole('button', { name: 'Copy' }); await copy.first().waitFor(); await f.start(); f.say('Open Claude Code in the menu and copy the first command into the terminal'); await f.click(copy); await f.hold(900); f.say('The second command opens the browser'); await f.click(copy.nth(1)); await f.hold(700);
+  const ask = await programAsks(p, 'studio'); const yes = p.getByRole('button', { name: 'Allow', exact: true }); await f.cut(async () => { await p.goto(ask.url); await yes.waitFor(); }); f.say('Look at what it may and may not do'); f.poster(); await f.hold(2200); f.say('Press Allow and go back to the terminal'); await f.click(yes); await f.cut(async () => { await ask.finish(); await p.goto('/supplier/claude'); await p.getByText('Connected programs').waitFor(); });
+  f.say('The program is in the list. You can disconnect it here'); await f.move(p.getByRole('button', { name: /^Disconnect/ })); await f.hold(1500);
+});
+lesson('claude-buyer', 'Use your agents in Claude Code', 'maya', async (f, p) => {
+  await p.goto('/work/connections#programs'); const block = p.locator('#programs'); const copy = block.getByRole('button', { name: 'Copy' }); await copy.first().waitFor(); await f.start(); f.say('In Connectors copy the first command into the terminal'); await f.click(copy); await f.hold(900); f.say('The second command opens the browser'); await f.click(copy.nth(1)); await f.hold(700);
+  const ask = await programAsks(p, 'agents'); const yes = p.getByRole('button', { name: 'Allow', exact: true }); await f.cut(async () => { await p.goto(ask.url); await yes.waitFor(); }); f.say('Choose the agents Claude Code may use'); f.poster(); const one = p.getByRole('checkbox').first(); await f.click(one); await f.click(one); await f.hold(700); f.say('Press Allow and go back to the terminal'); await f.click(yes); await f.cut(async () => { await ask.finish(); await p.goto('/work/connections#programs'); await p.getByRole('button', { name: /^Disconnect/ }).first().waitFor(); });
+  f.say('Ask Claude Code to give your agent a task. Disconnect it here at any time'); await f.move(p.getByRole('button', { name: /^Disconnect/ })); await f.hold(1600);
 });
 lesson('sell', 'Make your first agent', 'quiet', async (f, p) => {
   await p.goto('/supplier/agents/new'); const name = p.getByRole('textbox', { name: /^Name/ }); await name.waitFor(); await f.start(); f.say('Name the agent and create a draft'); await f.type(name, `Label ${['Maker', 'Friend', 'Studio', 'Helper', 'Writer', 'Coach', 'Desk', 'Guide', 'Partner', 'Expert'][Math.floor(Math.random() * 10)]} ${fresh().replace(/\D/g, '').slice(-2)}`); await f.click(p.getByRole('button', { name: 'Create draft' }), p.getByText('Step 1 of 10')); f.say('Choose the area and go on'); await f.choose(p.getByLabel('Area'), { index: 1 }); const next = p.getByRole('button', { name: 'Continue', exact: true });

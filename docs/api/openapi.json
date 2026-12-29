@@ -5785,6 +5785,63 @@
     }
    }
   },
+  "/v1/mcp/programs": {
+   "get": {
+    "operationId": "getMcpPrograms",
+    "tags": [
+     "General"
+    ],
+    "summary": "Programs I let in, and the addresses for them",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/mcp/programs/{id}": {
+   "delete": {
+    "operationId": "deleteMcpProgramsId",
+    "tags": [
+     "General"
+    ],
+    "summary": "Disconnect a program at once",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
   "/v1/me": {
    "get": {
     "operationId": "getMe",
@@ -7318,6 +7375,208 @@
       }
      }
     },
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/oauth/allow": {
+   "post": {
+    "operationId": "postOauthAllow",
+    "tags": [
+     "General"
+    ],
+    "summary": "Let a program in with chosen rights",
+    "description": "Any signed-in person. Needs a fresh confirmation of the person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "client_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+         },
+         "redirect_uri": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+         },
+         "response_type": {
+          "default": "code",
+          "type": "string",
+          "maxLength": 20
+         },
+         "code_challenge": {
+          "default": "",
+          "type": "string",
+          "maxLength": 200
+         },
+         "code_challenge_method": {
+          "default": "",
+          "type": "string",
+          "maxLength": 20
+         },
+         "state": {
+          "type": "string",
+          "maxLength": 2000
+         },
+         "scope": {
+          "type": "string",
+          "maxLength": 500
+         },
+         "resource": {
+          "type": "string",
+          "maxLength": 400
+         },
+         "installation_ids": {
+          "default": [],
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+           "type": "string",
+           "format": "uuid",
+           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+         },
+         "all_agents": {
+          "default": false,
+          "type": "boolean"
+         },
+         "supplier_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+         },
+         "may_change": {
+          "default": false,
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "client_id",
+         "redirect_uri"
+        ],
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    }
+   }
+  },
+  "/v1/oauth/request": {
+   "get": {
+    "operationId": "getOauthRequest",
+    "tags": [
+     "General"
+    ],
+    "summary": "Which program asks, and what the person can give it",
+    "description": "Any signed-in person",
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "client_id",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 4000
+      }
+     },
+     {
+      "name": "redirect_uri",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 400
+      }
+     },
+     {
+      "name": "response_type",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "default": "code",
+       "type": "string",
+       "maxLength": 20
+      }
+     },
+     {
+      "name": "code_challenge",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "default": "",
+       "type": "string",
+       "maxLength": 200
+      }
+     },
+     {
+      "name": "code_challenge_method",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "default": "",
+       "type": "string",
+       "maxLength": 20
+      }
+     },
+     {
+      "name": "state",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 2000
+      }
+     },
+     {
+      "name": "scope",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 500
+      }
+     },
+     {
+      "name": "resource",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 400
+      }
+     }
+    ],
     "responses": {
      "200": {
       "description": "Success"

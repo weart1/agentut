@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { Audit } from './audit.js';
 import { Clock, MIN } from './clock.js';
 import { config } from './config.js';
-import type { Ctx } from './context.js';
+import type { Ctx, SupplierMembership } from './context.js';
 import { fingerprint } from './crypto.js';
 import { Db } from './db.js';
 import { ApiError, bad, conflict, forbidden, notFound, reauth, tooMany, unauthorized } from './errors.js';
@@ -53,6 +53,27 @@ export function rateLimit(key: string, perMinute: number) {
 }
 export const resetRateLimits = () => buckets.clear();
 
+function parse(s: z.ZodType, v: unknown, where: string) {
+  const r = s.safeParse(v);
+  if (r.success) return r.data;
+  const fields = Object.fromEntries(r.error.issues.map((i) => [i.path.join('.') || where, i.message]));
+  if (where === 'address') throw notFound();
+  throw bad('invalid_input', Object.values(fields)[0] ?? 'Check the highlighted fields', { fields });
+}
+const autoParams = (path: string): z.ZodObject => z.object(Object.fromEntries([...path.matchAll(/:(\w+)/g)].map((m) => [m[1], /id$/i.test(m[1]) ? uuid : z.string().max(200)])));
+const inputOf = (o: ApiOptions, x: { params?: unknown; query?: unknown; body?: unknown }) => ({ params: parse(o.params ?? autoParams(o.path), x.params ?? {}, 'address'), query: o.query ? parse(o.query, x.query ?? {}, 'query') : {}, body: o.body ? parse(o.body, x.body ?? {}, 'body') : undefined });
+/** The role of the person and, for a key or a connected program, its own rights. */
+function supplierMay(ctx: Ctx, s: SupplierMembership, right: string) {
+  if (!supplierCan(s.role, right as SupplierRight, s.granted)) throw forbidden('Your role in this team doesn’t allow this');
+  if (ctx.apiKey && !ctx.apiKey.scopes.includes(right) && right !== 'view') throw forbidden('This API key doesn’t have the right it needs');
+}
+/** Calls a supplier method from inside, for tools of connected programs. The same rights, limits and checks of the input as over the network. */
+export async function invoke(ctx: Ctx, on: object, method: string, x: { params?: unknown; query?: unknown; body?: unknown }): Promise<unknown> {
+  const f = (on as Record<string, unknown>)[method] as (c: Ctx, i: unknown) => Promise<unknown>; const o = Reflect.getMetadata(API_META, f) as ApiOptions | undefined;
+  if (!o?.access.startsWith('supplier:') || o.reauth || !ctx.supplier) throw forbidden(); supplierMay(ctx, ctx.supplier, o.access.slice(9)); if (o.limit) rateLimit(`${ctx.userId}:${o.m} ${o.path}`, o.limit);
+  return f.call(on, ctx, inputOf(o, x));
+}
+
 /** Access is denied unless a route states who may use it. Rights are checked here, on the server, for every request. */
 @Injectable()
 export class ApiGuard implements CanActivate {
@@ -70,17 +91,9 @@ export class ApiGuard implements CanActivate {
       if (!ctx?.userId) throw unauthorized();
       await this.check(o, ctx, req);
     }
-    req.input = { params: this.parse(o.params ?? this.autoParams(o.path), req.params, 'address'), query: o.query ? this.parse(o.query, req.query, 'query') : {}, body: o.body ? this.parse(o.body, req.body ?? {}, 'body') : undefined };
+    req.input = inputOf(o, req);
     if (o.reauth && !(ctx?.reauthAt && this.clock.ms() - ctx.reauthAt < 10 * MIN)) throw reauth();
     return true;
-  }
-  private autoParams(path: string): z.ZodObject { return z.object(Object.fromEntries([...path.matchAll(/:(\w+)/g)].map((m) => [m[1], /id$/i.test(m[1]) ? uuid : z.string().max(200)]))); }
-  private parse(s: z.ZodType, v: unknown, where: string) {
-    const r = s.safeParse(v);
-    if (r.success) return r.data;
-    const fields = Object.fromEntries(r.error.issues.map((i) => [i.path.join('.') || where, i.message]));
-    if (where === 'address') throw notFound();
-    throw bad('invalid_input', Object.values(fields)[0] ?? 'Check the highlighted fields', { fields });
   }
   private async check(o: ApiOptions, ctx: Ctx, req: Request) {
     const [area, right] = o.access.split(':') as [string, string];
@@ -94,9 +107,7 @@ export class ApiGuard implements CanActivate {
     } else if (area === 'supplier') {
       const wanted = req.header('x-supplier-id'); const s = wanted ? ctx.suppliers.find((x) => x.id === wanted) : ctx.suppliers[0];
       if (!s) { if (wanted) await this.foreign(ctx, 'supplier', wanted); throw forbidden('Create a supplier profile first'); }
-      if (!supplierCan(s.role, right as SupplierRight, s.granted)) throw forbidden('Your role in this team doesn’t allow this');
-      if (ctx.apiKey && !ctx.apiKey.scopes.includes(right) && right !== 'view') throw forbidden('This API key doesn’t have the right it needs');
-      ctx.supplier = s;
+      supplierMay(ctx, s, right); ctx.supplier = s;
     } else if (area === 'staff') {
       if (!ctx.staff || (right !== 'any' && !staffCan(ctx.staff.roles, right as StaffRight))) throw forbidden('Your role doesn’t include this');
     }
