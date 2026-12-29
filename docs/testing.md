@@ -132,3 +132,23 @@ node tests/load/home.mjs https://test.<домен>/
 ## Обучающие ролики
 
 Короткие ролики рядом с инструкциями сняты с настоящих экранов: `tests/e2e/clips/clips.record.ts`. Если экран изменился, поднимите платформу с демо-данными и снимите заново: `cd tests/e2e && npx playwright test --project=clips --trace off`. Нужен `ffmpeg`. Чтобы кнопка Google в ролике была открыта, запустите API с любыми `GOOGLE_CLIENT_ID` и `GOOGLE_CLIENT_SECRET`. Файлы ложатся в `apps/web/public/clips`, шаги и время в `apps/web/src/content/clips.json`.
+
+## Рисованные ролики лендингов
+
+Ролики на `/start/creators` нарисованы кодом: `apps/web/film/film.js` рисует кадр по времени, `sound.mjs` создаёт звук, `render.mjs` собирает файлы в `apps/web/public/film`. Чужой музыки и картинок в них нет. Собрать заново: `node apps/web/film/render.mjs`, один ролик: `node apps/web/film/render.mjs main`. Нужен `ffmpeg`.
+
+## Что считает лендинг
+
+Событие пишется в `analytics_events` только с согласия (в Европе) и без имени и почты. В `props` лежат страница, метка рекламы `utm_source` и место кнопки.
+
+| Событие | Когда |
+| --- | --- |
+| `landing_view` | Открыли страницу |
+| `landing_press` | Нажали кнопку, `spot` говорит какую |
+| `landing_shop` | Создали магазин после лендинга в той же вкладке |
+| `landing_agent` | Создали черновик агента с сервера или из файла |
+
+```sql
+select props->>'source' as source, event, count(distinct anon_id) from analytics_events
+where event like 'landing_%' and at > now() - interval '7 days' group by 1, 2 order by 1, 2;
+```

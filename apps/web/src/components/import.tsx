@@ -1,9 +1,12 @@
 'use client';
 import { CATEGORIES, fmtDateTime, PLATFORMS, type Platform, SCOPE_MAP } from '@agentut/shared';
 import { api, Button, Check, cn, Icon, Input, Note, Radios, Select, TextArea, toBase64, useAct } from '@agentut/ui';
+import { useSearchParams } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
+import { readFrom } from '@/lib/apply';
 import { useRouter } from '@/lib/router';
 import { ServiceIcon } from './connect';
+import { track } from './cookies';
 import { Upload } from './wizard-parts';
 
 const pretty = (x: unknown) => JSON.stringify(x ?? {}, null, 2); const KEYS = [{ value: 'none', label: 'No key' }, { value: 'bearer', label: 'Key or token' }, { value: 'header', label: 'Key in its own header' }, { value: 'oauth', label: 'OAuth client' }];
@@ -12,7 +15,7 @@ const start = (p: Platform | null): Form => ({ url: '', auth: p?.auth ?? 'bearer
 
 /** The address of a server, its key, and what we found there. The same form makes a new agent and changes an old one. */
 function Server({ agent, had, children }: { agent?: string; had?: any; /** What comes after the look. */ children: (r: { look: any; server: any; ready: boolean }) => ReactNode }) {
-  const [pick, setPick] = useState<string | null>(had ? (PLATFORMS.find((p) => p.protocol === had.protocol && ['mcp', 'a2a'].includes(p.id))?.id ?? 'own') : null); const p = PLATFORMS.find((x) => x.id === pick) ?? null; const [f, setF] = useState<Form>(had ? { ...start(null), auth: 'keep', url: had.url, body: pretty(had.body ?? { task: '{{task}}' }), output: had.output ?? '' } : start(null)); const [plain, setPlain] = useState(had?.protocol === 'http'); const [look, setLook] = useState<any>(null); const [use, setUse] = useState(had?.tools ? 'tools' : 'whole'); const [names, setNames] = useState<string[]>(had?.tools?.map((t: any) => t.name) ?? []); const [wrong, setWrong] = useState(''); const { act, busy, error, setError } = useAct();
+  const first = useSearchParams().get('platform'); const [pick, setPick] = useState<string | null>(had ? (PLATFORMS.find((p) => p.protocol === had.protocol && ['mcp', 'a2a'].includes(p.id))?.id ?? 'own') : PLATFORMS.find((x) => x.id === first)?.id ?? null); const p = PLATFORMS.find((x) => x.id === pick) ?? null; const [f, setF] = useState<Form>(had ? { ...start(null), auth: 'keep', url: had.url, body: pretty(had.body ?? { task: '{{task}}' }), output: had.output ?? '' } : start(p)); const [plain, setPlain] = useState((had ?? p)?.protocol === 'http'); const [look, setLook] = useState<any>(null); const [use, setUse] = useState(had?.tools ? 'tools' : 'whole'); const [names, setNames] = useState<string[]>(had?.tools?.map((t: any) => t.name) ?? []); const [wrong, setWrong] = useState(''); const { act, busy, error, setError } = useAct();
   const set = (k: keyof Form) => (e: any) => { setF({ ...f, [k]: e.target.value }); setLook(null); }; const http = p?.protocol === 'http' || plain;
   const choose = (id: string) => { const n = PLATFORMS.find((x) => x.id === id)!; setPick(id); setF({ ...start(n), url: f.url }); setPlain(n.protocol === 'http'); setLook(null); setError(null); setWrong(''); };
   const key = f.auth === 'keep' ? undefined : f.auth === 'none' ? { auth: 'none' } : f.auth === 'bearer' ? { auth: 'bearer', token: f.token.trim() } : f.auth === 'header' ? { auth: 'header', header: f.header.trim(), token: f.token.trim() } : { auth: 'oauth', token_url: f.token_url.trim(), client_id: f.client_id.trim(), client_secret: f.client_secret.trim(), ...(f.scope.trim() ? { scope: f.scope.trim() } : {}) };
@@ -42,7 +45,7 @@ function Server({ agent, had, children }: { agent?: string; had?: any; /** What 
 /** The last part of every import: the name and what we filled in. */
 function Finish({ name: first, listing: l0, filled, extra, ready = true }: { name: string; listing: any; filled: boolean; extra: any; ready?: boolean }) {
   const [name, setName] = useState(first); const [l, setL] = useState<any>({ ...l0, category: l0.category ?? 'planning' }); const { act, busy, error } = useAct(); const router = useRouter();
-  return <form className="flex flex-col gap-5 border-t pt-6" onSubmit={(e) => { e.preventDefault(); void act('go', async () => { const a = await api.post('/v1/supplier/import', { name: name.trim(), ...extra, listing: { ...l, tagline: l.tagline.trim() } }); router.push(`/supplier/agents/${a.id}/edit?step=2`); }, { quiet: true }); }}>
+  return <form className="flex flex-col gap-5 border-t pt-6" onSubmit={(e) => { e.preventDefault(); void act('go', async () => { const a = await api.post('/v1/supplier/import', { name: name.trim(), ...extra, listing: { ...l, tagline: l.tagline.trim() } }); const from = readFrom(); if (from) track('landing_agent', undefined, from); router.push(`/supplier/agents/${a.id}/edit?step=2`); }, { quiet: true }); }}>
     <h2 className="text-block font-bold">{filled ? 'Check what we filled in' : 'Name the agent'}</h2>{!filled && <p className="-mt-3 text-sm text-muted">You fill in the rest in the draft.</p>}
     <Input label="Name" required minLength={3} maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Invoice sorter" error={error?.fields.name ?? (error && ['name_taken', 'brand'].includes(error.code) ? error.message : null)} />
     <Input label="What it does, in one sentence" optional maxLength={140} value={l.tagline ?? ''} onChange={(e) => setL({ ...l, tagline: e.target.value })} /><Select label="Area" value={l.category} onChange={(e) => setL({ ...l, category: e.target.value })} options={CATEGORIES.map((c) => ({ value: c.slug, label: `${c.name} (${c.kind === 'business' ? 'business' : 'personal'})` }))} />

@@ -62,6 +62,14 @@
   --text-promo-sm: 1.75rem;
   --text-promo-sm--line-height: 2.125rem;
 
+  /* landing pages of advertisements: they grow with the screen */
+  --text-mega: clamp(2.75rem, 7.4vw, 6.75rem);
+  --text-mega--line-height: 0.98;
+  --text-giant: clamp(2rem, 4.8vw, 4.25rem);
+  --text-giant--line-height: 1.04;
+  --text-lead: clamp(1.125rem, 1.7vw, 1.5rem);
+  --text-lead--line-height: 1.4;
+
   --radius-*: initial;
   --radius-tick: 0.25rem;
   --radius-ctl: 0.75rem;
@@ -79,6 +87,10 @@
 
   --animate-pulse: pulse 1.6s ease-in-out infinite;
   @keyframes pulse { 50% { opacity: 0.55; } }
+  --animate-bob: bob 4s ease-in-out infinite;
+  @keyframes bob { 50% { transform: translateY(-8px); } }
+  --animate-turns: turns 6s ease-in-out infinite;
+  @keyframes turns { 0%, 100% { opacity: 0; transform: translateY(12px); } 12%, 88% { opacity: 1; transform: none; } }
 }
 
 /* The workspace is a tool for a whole day: neutral greys, thin lines. Blue stays for the main action.

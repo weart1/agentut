@@ -10,10 +10,10 @@ type Choice = { analytics: boolean; marketing: boolean; at: string };
 const BOTH = 'agentut_consent';
 export const readChoice = (): Choice | null => { try { const c = new RegExp(`(?:^|; )${BOTH}=([^;]*)`).exec(document.cookie)?.[1]; return JSON.parse(c ? decodeURIComponent(c) : localStorage.getItem(KEY) ?? 'null'); } catch { return null; } };
 /** Events without names or texts. In Europe they wait for a yes, elsewhere they stop after a no. */
-export function track(event: 'agent_view' | 'search' | 'checkout_start' | 'grant_accept' | 'setup_done', agent?: string) {
+export function track(event: 'agent_view' | 'search' | 'checkout_start' | 'grant_accept' | 'setup_done' | 'landing_view' | 'landing_press' | 'landing_shop' | 'landing_agent', agent?: string, landing?: { page: string; source?: string; spot?: string }) {
   const c = readChoice(); const eu = Intl.DateTimeFormat().resolvedOptions().timeZone.startsWith('Europe/'); if (c ? !c.analytics : eu) return;
   let id = localStorage.getItem('agt_anon'); if (!id) { id = newKey(); localStorage.setItem('agt_anon', id); }
-  void api.post('/v1/events', { event, agent_id: agent, anon_id: id }).catch(() => {});
+  void api.post('/v1/events', { event, agent_id: agent, anon_id: id, landing }).catch(() => {});
 }
 /** Asks once. “Reject” has the same size as “Accept”, and nothing optional is stored before the answer (EU-5). */
 export function CookieChoice() {
